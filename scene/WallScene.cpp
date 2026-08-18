@@ -1,0 +1,1596 @@
+﻿#include    <memory>
+#include	<string>
+#include	<array>
+#include	<cstdint>
+#include	<filesystem>
+#include	<string_view>
+#include	<utility>
+#include	<vector>
+#include	<cmath>
+#include	"WallScene.h"
+#include	"../system/Randomengine.h"
+#include	"../system/CShader.h"
+#include	"../system/MeshManager.h"
+#include	"../system/CStaticMesh.h"
+#include	"../system/CStaticMeshRenderer.h"
+#include	"../system/renderer.h"
+#include	"../system/transform.h"
+#include	"../system/C3DShape.h"
+#include	"../system/commontypes.h"
+#include	"../system/PlaneDrawer.h"
+#include	"../system/imgui/imgui.h"
+#include	"../system/DebugUI.h"
+#include	"../system/CPlane.h"
+#include	"../system/collision.h"
+#include	"../system/SphereDrawer.h"
+#include	"../system/CPolar3D.h"
+#include	"../gameobject/player.h"
+#include	"../gameobject/field.h"
+#include	"../gameobject/wall.h"
+#include <algorithm>
+
+#include <dinput.h>
+#include "../system/Inputmanager.h"
+
+// 無名名前空間
+namespace {
+
+	// Enemyごとの移動速度倍率
+	std::vector<float> g_enemySpeedRates;
+
+	// 壁OBBの奥行き。SetOBBに渡す値と事前判定で同じ値を使う
+	constexpr float WALL_COLLISION_DEPTH = 2.0f;
+	constexpr float WALL_COLLISION_HALF_DEPTH = WALL_COLLISION_DEPTH * 0.5f;
+
+	struct Load3DInfo {
+		std::string meshid{};
+		std::string filename;
+		std::string texdirectoryname;
+		Load3DInfo(std::string id, std::string p1, std::string p2) {
+			meshid = id;
+			filename = p1;
+			texdirectoryname = p2;
+		}
+	};
+
+	std::string getfilename(std::string_view filestring) {
+		auto u8name = std::filesystem::path(filestring).filename().u8string();
+		return { reinterpret_cast<const char*>(u8name.data()), u8name.size() };
+	}
+
+	std::array<Load3DInfo, 3> g_loadmodel =
+	{
+			Load3DInfo(
+				"car000.x",
+				"assets/model/car000.x",			// モデル名
+				"assets/model/"),					// テクスチャのパス
+
+			Load3DInfo(
+				"car001.x",
+				"assets/model/car001.x",			// モデル名
+				"assets/model/"),					// テクスチャのパス
+
+			Load3DInfo(
+				"car002.x",
+				"assets/model/car002.x",			// モデル名
+				"assets/model/"),					// テクスチャのパス
+	};
+
+	// 壁データ
+	struct WallData {
+		Vector3 pos{ 0,0,0 };             // 位置
+		Vector3 rot{ 0,0,0 };             // 姿勢
+		float height{ 0 };                 // 高さ
+		float width{ 0 };                  // 幅
+		CPlane plane{};                    // 平面方程式
+		wall* pwallobj{ nullptr };         // WALL obj
+		bool hitflag{ false };             // 衝突中か
+	};
+
+	// 衝突した壁データ
+	struct WallCollision {
+		WallData walldata;                 // 壁データ
+		Vector3 penetration;               // 侵入ベクトル
+		Vector3 sliding;                   // 壁摺りベクトル
+		Vector3 intersectionPoint;         // 交点（最近接点）
+	};
+
+	// 壁群と球の当たり判定を行う
+	std::vector<WallCollision> checkWallCollision(
+		std::vector<WallData>& walldatas,
+		float radius,
+		Vector3 pos,
+		Vector3 velocity)
+	{
+		std::vector<WallCollision> hitwalls{};
+		hitwalls.reserve(4);
+		Vector3 nextpos = pos + velocity;
+
+		for (auto& wall : walldatas)
+		{
+			wall.hitflag = false;
+
+			PLANEINFO pi = wall.plane.GetPlaneInfo();
+			float lng = pi.plane.a * nextpos.x
+				+ pi.plane.b * nextpos.y
+				+ pi.plane.c * nextpos.z
+				+ pi.plane.d;
+
+			if (fabs(lng) < radius + WALL_COLLISION_HALF_DEPTH)
+			{
+				GM31::GE::Collision::BoundingBoxOBB obb =
+					GM31::GE::Collision::SetOBB(
+						wall.rot, wall.pos, wall.width, wall.height, WALL_COLLISION_DEPTH);
+
+				GM31::GE::Collision::BoundingSphere sphere(nextpos, radius);
+
+				bool sts = GM31::GE::Collision::CollisionSphereOBB(sphere, obb);
+
+				if (sts)
+				{
+					wall.hitflag = true;
+
+					WallCollision wallcollision;
+					wallcollision.walldata = wall;
+					wallcollision.penetration = Vector3(0, 0, 0);
+					wallcollision.sliding = Vector3(0, 0, 0);
+
+					// 壁OBB上で球の中心に最も近い点を取得
+					ClosestPtPointOBB(
+						sphere.center,
+						obb,
+						wallcollision.intersectionPoint);
+
+					hitwalls.push_back(wallcollision);
+				}
+			}
+		}
+
+		return hitwalls;
+	}
+
+	// 壁との衝突有無だけを調べる軽量版
+	// WallDataのコピーや衝突結果vectorの確保を行わない
+	bool hasWallCollision(
+		const std::vector<WallData>& walldatas,
+		float radius,
+		const Vector3& pos,
+		const Vector3& velocity)
+	{
+		const Vector3 nextpos = pos + velocity;
+		GM31::GE::Collision::BoundingSphere sphere(nextpos, radius);
+
+		for (const auto& wall : walldatas)
+		{
+			PLANEINFO pi = wall.plane.GetPlaneInfo();
+			float distance =
+				pi.plane.a * nextpos.x +
+				pi.plane.b * nextpos.y +
+				pi.plane.c * nextpos.z +
+				pi.plane.d;
+
+			if (std::fabs(distance) >= radius + WALL_COLLISION_HALF_DEPTH)
+			{
+				continue;
+			}
+
+			GM31::GE::Collision::BoundingBoxOBB obb =
+				GM31::GE::Collision::SetOBB(
+					wall.rot,
+					wall.pos,
+					wall.width,
+					wall.height,
+					WALL_COLLISION_DEPTH);
+
+			if (GM31::GE::Collision::CollisionSphereOBB(sphere, obb))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+
+	// 壁との衝突を事前の平面距離判定なしで確認する
+	// 埋まり解除処理では確実性を優先してこちらを使う
+	bool hasWallCollisionExact(
+		const std::vector<WallData>& walldatas,
+		float radius,
+		const Vector3& pos)
+	{
+		GM31::GE::Collision::BoundingSphere sphere(pos, radius);
+
+		for (const auto& wall : walldatas)
+		{
+			GM31::GE::Collision::BoundingBoxOBB obb =
+				GM31::GE::Collision::SetOBB(
+					wall.rot,
+					wall.pos,
+					wall.width,
+					wall.height,
+					WALL_COLLISION_DEPTH);
+
+			if (GM31::GE::Collision::CollisionSphereOBB(sphere, obb))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	// XZ平面上のベクトルの長さを取得する
+	float lengthXZ(const Vector3& v)
+	{
+		return std::sqrt(v.x * v.x + v.z * v.z);
+	}
+
+	// XZ平面上で正規化する
+	Vector3 normalizeXZ(const Vector3& v)
+	{
+		float length = lengthXZ(v);
+		if (length <= 0.0001f)
+		{
+			return Vector3(0, 0, 0);
+		}
+
+		return Vector3(v.x / length, 0, v.z / length);
+	}
+
+
+	// 壁の内側に入ってしまった球を、壁の外側へ押し戻す
+	// 戻り値は現在位置へ加算する補正移動量
+	Vector3 calculateWallDepenetrationMove(
+		const std::vector<WallData>& walldatas,
+		float radius,
+		const Vector3& pos)
+	{
+		const Vector3 zeroMove(0, 0, 0);
+
+		// 現在位置が壁と重なっていなければ補正しない
+		if (!hasWallCollisionExact(walldatas, radius, pos))
+		{
+			return zeroMove;
+		}
+
+		Vector3 correctedPos = pos;
+		constexpr float pushOutMargin = 0.5f;
+		constexpr int correctionIterationCount = 8;
+
+		// まずはOBB上の最近接点から離れる方向へ押し出す。
+		// 球の中心がOBB内部にある場合は最近接点と中心が一致することがあるため、
+		// その場合は後段の周囲探索へ移る。
+		for (int iteration = 0;
+			iteration < correctionIterationCount;
+			++iteration)
+		{
+			bool moved = false;
+
+			for (const auto& wall : walldatas)
+			{
+				GM31::GE::Collision::BoundingBoxOBB obb =
+					GM31::GE::Collision::SetOBB(
+						wall.rot,
+						wall.pos,
+						wall.width,
+						wall.height,
+						WALL_COLLISION_DEPTH);
+
+				GM31::GE::Collision::BoundingSphere sphere(
+					correctedPos,
+					radius);
+
+				if (!GM31::GE::Collision::CollisionSphereOBB(
+					sphere,
+					obb))
+				{
+					continue;
+				}
+
+				Vector3 closestPoint;
+				ClosestPtPointOBB(
+					correctedPos,
+					obb,
+					closestPoint);
+
+				Vector3 pushDirection = correctedPos - closestPoint;
+				pushDirection.y = 0.0f;
+
+				float distance = lengthXZ(pushDirection);
+				if (distance <= 0.0001f)
+				{
+					continue;
+				}
+
+				pushDirection = pushDirection * (1.0f / distance);
+
+				// 球表面がOBBから少し離れる位置まで押し出す
+				float pushDistance =
+					std::max(radius - distance + pushOutMargin, pushOutMargin);
+
+				correctedPos =
+					correctedPos +
+					pushDirection * pushDistance;
+
+				moved = true;
+			}
+
+			if (!hasWallCollisionExact(
+				walldatas,
+				radius,
+				correctedPos))
+			{
+				return correctedPos - pos;
+			}
+
+			if (!moved)
+			{
+				break;
+			}
+		}
+
+		// 最近接点による補正で抜けられない場合は、
+		// 周囲を円状に探索して最も近い非衝突位置へ移動する。
+		// 壁の内部・端・複数壁の交差部分でも脱出できるようにする。
+		constexpr int searchDirectionCount = 32;
+		const float searchStep = std::max(radius * 0.2f, 1.0f);
+		const float maxSearchDistance = std::max(
+			radius * 4.0f + WALL_COLLISION_DEPTH * 2.0f,
+			30.0f);
+
+		for (float distance = searchStep;
+			distance <= maxSearchDistance;
+			distance += searchStep)
+		{
+			for (int directionIndex = 0;
+				directionIndex < searchDirectionCount;
+				++directionIndex)
+			{
+				float angle =
+					PI * 2.0f *
+					static_cast<float>(directionIndex) /
+					static_cast<float>(searchDirectionCount);
+
+				Vector3 candidatePos =
+					correctedPos +
+					Vector3(
+						std::cos(angle) * distance,
+						0.0f,
+						std::sin(angle) * distance);
+
+				if (!hasWallCollisionExact(
+					walldatas,
+					radius,
+					candidatePos))
+				{
+					return candidatePos - pos;
+				}
+			}
+		}
+
+		// 通常はここまで来ない。
+		// 探索範囲内に空きがない場合は補正なしとする。
+		return zeroMove;
+	}
+
+	// XZ平面上でベクトルを回転する
+	Vector3 rotateXZ(const Vector3& v, float angle)
+	{
+		float cosAngle = std::cos(angle);
+		float sinAngle = std::sin(angle);
+
+		return Vector3(
+			v.x * cosAngle - v.z * sinAngle,
+			0,
+			v.x * sinAngle + v.z * cosAngle);
+	}
+
+	// 始点から終点までを分割して、途中に壁がないか確認する
+	// checkWallCollisionは終点だけを判定するため、長い先読みでは分割して調べる
+	bool isWallPathBlocked(
+		const std::vector<WallData>& walldatas,
+		float radius,
+		const Vector3& pos,
+		const Vector3& move,
+		int division = 6)
+	{
+		for (int i = 1; i <= division; ++i)
+		{
+			float rate = static_cast<float>(i) / static_cast<float>(division);
+			Vector3 checkMove = move * rate;
+
+			if (hasWallCollision(walldatas, radius, pos, checkMove))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	// 壁へ斜めに当たったとき、壁方向の移動だけを除いて壁沿いに滑らせる
+	Vector3 calculateWallSlidingMove(
+		const std::vector<WallData>& walldatas,
+		float radius,
+		const Vector3& pos,
+		const Vector3& desiredMove)
+	{
+		Vector3 resolvedMove = desiredMove;
+		resolvedMove.y = 0.0f;
+
+		// 呼び出し時点ですでに壁へ埋まっている場合は、
+		// 壁滑りより先に非衝突位置へ脱出させる。
+		Vector3 escapeMove = calculateWallDepenetrationMove(
+			walldatas,
+			radius,
+			pos);
+
+		if (lengthXZ(escapeMove) > 0.0001f)
+		{
+			Vector3 escapedPos = pos + escapeMove;
+
+			// 脱出後に本来の移動も可能なら、同じフレームで移動を続ける
+			if (!hasWallCollision(
+				walldatas,
+				radius,
+				escapedPos,
+				resolvedMove))
+			{
+				return escapeMove + resolvedMove;
+			}
+
+			return escapeMove;
+		}
+
+		if (lengthXZ(resolvedMove) <= 0.0001f)
+		{
+			return Vector3(0, 0, 0);
+		}
+
+		// 通常時は動的配列を作らず、衝突有無だけを調べる
+		if (!hasWallCollision(walldatas, radius, pos, resolvedMove))
+		{
+			return resolvedMove;
+		}
+
+		// 実際に衝突した場合だけ、壁法線計算に必要な詳細情報を取得する
+		std::vector<WallData> firstCheckWalls = walldatas;
+		std::vector<WallCollision> firstHits = checkWallCollision(
+			firstCheckWalls, radius, pos, resolvedMove);
+
+		constexpr float contactMargin = 0.05f;
+
+		// 角で複数の壁に当たる場合があるため数回補正する
+		for (int iteration = 0; iteration < 4; ++iteration)
+		{
+			std::vector<WallData> checkWalls = walldatas;
+			std::vector<WallCollision> hits = checkWallCollision(
+				checkWalls, radius, pos, resolvedMove);
+
+			if (hits.empty())
+			{
+				return resolvedMove;
+			}
+
+			Vector3 nextPos = pos + resolvedMove;
+
+			for (const auto& hit : hits)
+			{
+				// 壁上の最近接点から球中心へ向かう方向を壁の外向き法線として使う
+				Vector3 wallNormal = nextPos - hit.intersectionPoint;
+				wallNormal.y = 0.0f;
+
+				if (lengthXZ(wallNormal) <= 0.0001f)
+				{
+					PLANEINFO planeInfo = hit.walldata.plane.GetPlaneInfo();
+					wallNormal = Vector3(
+						planeInfo.plane.a,
+						0.0f,
+						planeInfo.plane.c);
+
+					// 現在いる側へ法線を向ける
+					float signedDistance =
+						planeInfo.plane.a * pos.x +
+						planeInfo.plane.b * pos.y +
+						planeInfo.plane.c * pos.z +
+						planeInfo.plane.d;
+
+					if (signedDistance < 0.0f)
+					{
+						wallNormal = wallNormal * -1.0f;
+					}
+				}
+
+				wallNormal = normalizeXZ(wallNormal);
+				if (lengthXZ(wallNormal) <= 0.0001f)
+				{
+					continue;
+				}
+
+				// 法線方向成分を除去し、接触面から少しだけ外側へ離す
+				float normalComponent =
+					resolvedMove.x * wallNormal.x +
+					resolvedMove.z * wallNormal.z;
+
+				resolvedMove = resolvedMove - wallNormal * normalComponent;
+				resolvedMove = resolvedMove + wallNormal * contactMargin;
+				nextPos = pos + resolvedMove;
+			}
+		}
+
+		// 最終候補が通れるなら採用する
+		if (!hasWallCollision(walldatas, radius, pos, resolvedMove))
+		{
+			return resolvedMove;
+		}
+
+		// 念のため、各壁の接線方向だけでも移動できるか試す
+		Vector3 bestMove(0, 0, 0);
+		float bestLength = 0.0f;
+
+		for (const auto& hit : firstHits)
+		{
+			PLANEINFO planeInfo = hit.walldata.plane.GetPlaneInfo();
+			Vector3 wallNormal(
+				planeInfo.plane.a, 0.0f, planeInfo.plane.c);
+			wallNormal = normalizeXZ(wallNormal);
+
+			if (lengthXZ(wallNormal) <= 0.0001f)
+			{
+				continue;
+			}
+
+			Vector3 tangent(-wallNormal.z, 0.0f, wallNormal.x);
+			float tangentAmount =
+				desiredMove.x * tangent.x + desiredMove.z * tangent.z;
+			Vector3 candidateMove = tangent * tangentAmount;
+
+			if (!hasWallCollision(
+				walldatas, radius, pos, candidateMove))
+			{
+				float candidateLength = lengthXZ(candidateMove);
+				if (candidateLength > bestLength)
+				{
+					bestLength = candidateLength;
+					bestMove = candidateMove;
+				}
+			}
+		}
+
+		return bestMove;
+	}
+
+	// 指定した左右方向へ回り込める移動方向を探す
+	bool findAvoidMove(
+		const std::vector<WallData>& walldatas,
+		float radius,
+		const Vector3& pos,
+		const Vector3& baseMove,
+		float lookAheadDistance,
+		int side,
+		Vector3& resultMove)
+	{
+		const float moveLength = lengthXZ(baseMove);
+		if (moveLength <= 0.0001f)
+		{
+			resultMove = Vector3(0, 0, 0);
+			return false;
+		}
+
+		const Vector3 baseDirection = normalizeXZ(baseMove);
+		const float avoidAngles[] =
+		{
+			PI * 0.25f,       // 45度
+			PI * 0.375f,      // 67.5度
+			PI * 0.5f,        // 90度
+			PI * 0.625f,      // 112.5度
+			PI * 0.75f        // 135度
+		};
+
+		// まずは少し先まで壁がない方向を探す
+		for (float angle : avoidAngles)
+		{
+			Vector3 direction = rotateXZ(
+				baseDirection, angle * static_cast<float>(side));
+
+			Vector3 candidateMove = direction * moveLength;
+			Vector3 candidateProbe = direction * (lookAheadDistance * 0.75f);
+
+			if (!isWallPathBlocked(
+				walldatas, radius, pos, candidateMove, 2) &&
+				!isWallPathBlocked(
+					walldatas, radius, pos, candidateProbe, 3))
+			{
+				resultMove = candidateMove;
+				return true;
+			}
+		}
+
+		// 曲がり角などで先読み判定が厳しすぎる場合は、
+		// 今フレームに衝突しない方向を採用して停止しにくくする
+		for (float angle : avoidAngles)
+		{
+			Vector3 direction = rotateXZ(
+				baseDirection, angle * static_cast<float>(side));
+			Vector3 candidateMove = direction * moveLength;
+
+			if (!isWallPathBlocked(
+				walldatas, radius, pos, candidateMove, 2))
+			{
+				resultMove = candidateMove;
+				return true;
+			}
+		}
+
+		resultMove = Vector3(0, 0, 0);
+		return false;
+	}
+
+	// ローカルBSをワールドBSにする
+	GM31::GE::Collision::BoundingSphere transformBSphere(
+		const GM31::GE::Collision::BoundingSphere& localSphere,
+		const SRT& transform)
+	{
+		GM31::GE::Collision::BoundingSphere worldSphere;
+		worldSphere.center = Vector3::Transform(
+			localSphere.center, transform.GetMatrix());
+
+		float maxScale = std::max({
+			transform.scale.x,
+			transform.scale.y,
+			transform.scale.z
+			});
+
+		worldSphere.radius = localSphere.radius * maxScale;
+		return worldSphere;
+	}
+
+}
+
+WallScene::WallScene()
+{
+	PlaneDrawerInit();
+}
+
+void WallScene::update(uint64_t deltatime)
+{
+	// =========================
+   // タイトル画面
+   // =========================
+	if (m_isTitle)
+	{
+		auto& input = CInputManager::GetInstance();
+
+		// Enterでゲーム開始
+		if (input.IsKeyPressed(DIK_RETURN))
+		{
+			m_isTitle = false;
+		}
+
+		// タイトル中はゲームを更新しない
+		return;
+	}
+
+	// 壁データを作る
+	std::vector<WallData> walldatas{};
+	walldatas.reserve(WALLNUM);
+	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
+	{
+		WallData wd;
+		wd.height = m_walls[wcnt]->getheight();
+		wd.width = m_walls[wcnt]->getwidth();
+		wd.plane = m_walls[wcnt]->getEquation();
+		wd.pos = m_walls[wcnt]->getSRT().pos;
+		wd.rot = m_walls[wcnt]->getSRT().rot;
+		wd.pwallobj = m_walls[wcnt].get();
+		walldatas.push_back(wd);
+	}
+
+	// プレイヤー更新前の状態
+	SRT beforePlayerSrt = m_player->getSRT();
+	GM31::GE::Collision::BoundingSphere beforePlayerSphere =
+		transformBSphere(m_localbsplayer, beforePlayerSrt);
+
+	// 通常更新
+	m_player->update(deltatime);
+
+	// 更新後の移動量
+	SRT afterPlayerSrt = m_player->getSRT();
+	GM31::GE::Collision::BoundingSphere afterPlayerSphere =
+		transformBSphere(m_localbsplayer, afterPlayerSrt);
+
+	Vector3 playerMove =
+		afterPlayerSphere.center - beforePlayerSphere.center;
+
+	// 壁へ斜めに当たった場合は完全停止せず、壁に沿う方向へ滑らせる
+	Vector3 playerSlidingMove = calculateWallSlidingMove(
+		walldatas,
+		beforePlayerSphere.radius,
+		beforePlayerSphere.center,
+		playerMove);
+
+	SRT resolvedPlayerSrt = afterPlayerSrt;
+	resolvedPlayerSrt.pos.x = beforePlayerSrt.pos.x + playerSlidingMove.x;
+	resolvedPlayerSrt.pos.z = beforePlayerSrt.pos.z + playerSlidingMove.z;
+	m_player->setSRT(resolvedPlayerSrt);
+
+	// 9側の地形追従を残す
+	{
+		GM31::GE::Collision::BoundingSphere playerSphere =
+			transformBSphere(m_localbsplayer, m_player->getSRT());
+
+		SRT playerSrt = m_player->getSRT();
+		playerSrt.pos.y = m_field->GetHeight2(playerSphere.center);
+		m_player->setSRT(playerSrt);
+	}
+
+
+	// 敵更新
+	// 通常敵は左右へ回り込み、ジャンプ型の敵は壁を検知すると上から越える
+	if (m_enemyAvoidSides.size() < m_enemies.size())
+	{
+		m_enemyAvoidSides.resize(m_enemies.size(), 0);
+	}
+
+	for (size_t enemyIndex = 0; enemyIndex < m_enemies.size(); ++enemyIndex)
+	{
+		auto& e = m_enemies[enemyIndex];
+
+		// すでに壁へ埋まっている場合は、追跡移動より先に壁の外へ戻す
+		SRT beforeEnemySrt = e->getSRT();
+		GM31::GE::Collision::BoundingSphere embeddedCheckSphere =
+			transformBSphere(m_localbsplayer, beforeEnemySrt);
+
+		Vector3 depenetrationMove = calculateWallDepenetrationMove(
+			walldatas,
+			embeddedCheckSphere.radius,
+			embeddedCheckSphere.center);
+
+		if (lengthXZ(depenetrationMove) > 0.0001f)
+		{
+			beforeEnemySrt.pos.x += depenetrationMove.x;
+			beforeEnemySrt.pos.z += depenetrationMove.z;
+			e->setSRT(beforeEnemySrt);
+
+			// 押し出した直後は、以前の回避方向を一度解除する
+			m_enemyAvoidSides[enemyIndex] = 0;
+			e->setWallAvoidSide(0);
+		}
+
+		// Enemyクラスが計算する通常の追跡移動を取得する
+		e->update(deltatime);
+		SRT afterEnemySrt = e->getSRT();
+
+		float speedRate = 1.0f;
+		if (enemyIndex < g_enemySpeedRates.size())
+		{
+			speedRate = g_enemySpeedRates[enemyIndex];
+		}
+
+		Vector3 enemyMove = afterEnemySrt.pos - beforeEnemySrt.pos;
+		enemyMove.x *= speedRate;
+		enemyMove.y = 0.0f;
+		enemyMove.z *= speedRate;
+
+		GM31::GE::Collision::BoundingSphere beforeEnemySphere =
+			transformBSphere(m_localbsplayer, beforeEnemySrt);
+
+		Vector3 selectedMove = enemyMove;
+		int avoidSide = m_enemyAvoidSides[enemyIndex];
+
+		float moveLength = lengthXZ(enemyMove);
+		if (moveLength > 0.0001f)
+		{
+			Vector3 moveDirection = normalizeXZ(enemyMove);
+
+			// 数フレーム先を見ることで、接触前に回避またはジャンプを開始する
+			float lookAheadDistance = std::max(
+				moveLength * 10.0f,
+				beforeEnemySphere.radius * 2.5f);
+
+			Vector3 forwardProbe = moveDirection * lookAheadDistance;
+			bool wallAhead = isWallPathBlocked(
+				walldatas,
+				beforeEnemySphere.radius,
+				beforeEnemySphere.center,
+				forwardProbe,
+				4);
+
+			// ジャンプ型は、ジャンプ中もプレイヤーへ向かって前進する
+			if (e->isJumpAvoidEnemy() && e->isJumping())
+			{
+				avoidSide = 0;
+				selectedMove = enemyMove;
+			}
+			else if (!wallAhead)
+			{
+				// プレイヤーへの直進経路が空いたら通常追跡へ戻す
+				avoidSide = 0;
+				selectedMove = enemyMove;
+			}
+			else if (e->isJumpAvoidEnemy())
+			{
+				// ジャンプ型は壁の手前で跳び、左右へ迂回せず前進する
+				e->startWallJump();
+				avoidSide = 0;
+				selectedMove = enemyMove;
+			}
+			else
+			{
+				// 通常型は敵ごとに左右を分散させて回り込む
+				if (avoidSide == 0)
+				{
+					avoidSide = (enemyIndex % 2 == 0) ? 1 : -1;
+				}
+
+				bool foundAvoidMove = findAvoidMove(
+					walldatas,
+					beforeEnemySphere.radius,
+					beforeEnemySphere.center,
+					enemyMove,
+					lookAheadDistance,
+					avoidSide,
+					selectedMove);
+
+				// 選んだ側が塞がっていれば反対側を試す
+				if (!foundAvoidMove)
+				{
+					avoidSide *= -1;
+					foundAvoidMove = findAvoidMove(
+						walldatas,
+						beforeEnemySphere.radius,
+						beforeEnemySphere.center,
+						enemyMove,
+						lookAheadDistance,
+						avoidSide,
+						selectedMove);
+				}
+
+				// 回り込めない場合も完全停止せず、壁に沿える方向へ滑らせる
+				if (!foundAvoidMove)
+				{
+					selectedMove = calculateWallSlidingMove(
+						walldatas,
+						beforeEnemySphere.radius,
+						beforeEnemySphere.center,
+						enemyMove);
+				}
+			}
+		}
+
+		// 現在の高さで壁に当たる場合だけ、壁方向の移動成分を除去する。
+		// ジャンプで壁より高くなれば、判定球がOBBから外れてそのまま通過できる。
+		selectedMove = calculateWallSlidingMove(
+			walldatas,
+			beforeEnemySphere.radius,
+			beforeEnemySphere.center,
+			selectedMove);
+
+		m_enemyAvoidSides[enemyIndex] = avoidSide;
+		e->setWallAvoidSide(avoidSide);
+
+		// Enemy::update後の向きなどは残し、XZ位置だけ回避結果へ差し替える
+		SRT enemySrt = afterEnemySrt;
+		enemySrt.pos.x = beforeEnemySrt.pos.x + selectedMove.x;
+		enemySrt.pos.z = beforeEnemySrt.pos.z + selectedMove.z;
+		enemySrt.pos.y = beforeEnemySrt.pos.y;
+		e->setSRT(enemySrt);
+	}
+
+	// 敵同士の重なりを解消する
+	// 密集時の負荷を抑えるため、補正回数を必要最小限にする
+	constexpr int separationIterationCount = 2;
+	constexpr float separationMargin = 0.5f;
+
+	for (int iteration = 0; iteration < separationIterationCount; ++iteration)
+	{
+		for (size_t enemyIndexA = 0;
+			enemyIndexA < m_enemies.size();
+			++enemyIndexA)
+		{
+			for (size_t enemyIndexB = enemyIndexA + 1;
+				enemyIndexB < m_enemies.size();
+				++enemyIndexB)
+			{
+				auto& enemyA = m_enemies[enemyIndexA];
+				auto& enemyB = m_enemies[enemyIndexB];
+
+				GM31::GE::Collision::BoundingSphere sphereA =
+					transformBSphere(m_localbsplayer, enemyA->getSRT());
+				GM31::GE::Collision::BoundingSphere sphereB =
+					transformBSphere(m_localbsplayer, enemyB->getSRT());
+
+				Vector3 difference = sphereB.center - sphereA.center;
+				const float verticalDistance = std::fabs(difference.y);
+				difference.y = 0.0f;
+
+				const float sphereDistance =
+					sphereA.radius + sphereB.radius + separationMargin;
+
+				// ジャンプ中など、上下に十分離れている敵同士は押し分けない
+				if (verticalDistance >= sphereDistance)
+				{
+					continue;
+				}
+
+				float distance = lengthXZ(difference);
+				float minimumDistance = std::sqrt(std::max(
+					0.0f,
+					sphereDistance * sphereDistance -
+					verticalDistance * verticalDistance));
+
+				if (distance >= minimumDistance)
+				{
+					continue;
+				}
+
+				Vector3 separateDirection;
+				if (distance > 0.0001f)
+				{
+					separateDirection = normalizeXZ(difference);
+				}
+				else
+				{
+					// 完全に同じ位置の場合も、敵番号を使って一定方向へ分離する
+					float angle =
+						static_cast<float>((enemyIndexA + enemyIndexB) % 8)
+						* (PI / 4.0f);
+					separateDirection =
+						Vector3(std::cos(angle), 0.0f, std::sin(angle));
+				}
+
+				float overlap = minimumDistance - distance;
+				Vector3 halfCorrection =
+					separateDirection * (overlap * 0.5f);
+
+				Vector3 moveA = halfCorrection * -1.0f;
+				Vector3 moveB = halfCorrection;
+
+				// 押し分け量は短いため、分割判定せず移動先だけを確認する
+				bool canMoveA = !hasWallCollision(
+					walldatas,
+					sphereA.radius,
+					sphereA.center,
+					moveA);
+
+				bool canMoveB = !hasWallCollision(
+					walldatas,
+					sphereB.radius,
+					sphereB.center,
+					moveB);
+
+				// 両方動ける場合は半分ずつ押し分ける
+				if (canMoveA && canMoveB)
+				{
+					SRT srtA = enemyA->getSRT();
+					srtA.pos = srtA.pos + moveA;
+					enemyA->setSRT(srtA);
+
+					SRT srtB = enemyB->getSRT();
+					srtB.pos = srtB.pos + moveB;
+					enemyB->setSRT(srtB);
+				}
+				// Aだけ動ける場合はAを重なり量すべて押し戻す
+				else if (canMoveA)
+				{
+					Vector3 fullMoveA =
+						separateDirection * -overlap;
+
+					if (!hasWallCollision(
+						walldatas,
+						sphereA.radius,
+						sphereA.center,
+						fullMoveA))
+					{
+						SRT srtA = enemyA->getSRT();
+						srtA.pos = srtA.pos + fullMoveA;
+						enemyA->setSRT(srtA);
+					}
+				}
+				// Bだけ動ける場合はBを重なり量すべて押し出す
+				else if (canMoveB)
+				{
+					Vector3 fullMoveB =
+						separateDirection * overlap;
+
+					if (!hasWallCollision(
+						walldatas,
+						sphereB.radius,
+						sphereB.center,
+						fullMoveB))
+					{
+						SRT srtB = enemyB->getSRT();
+						srtB.pos = srtB.pos + fullMoveB;
+						enemyB->setSRT(srtB);
+					}
+				}
+			}
+		}
+	}
+
+	// 押し分け後に地形追従またはジャンプ処理を行い、壁接触表示を更新する
+	for (auto& e : m_enemies)
+	{
+		GM31::GE::Collision::BoundingSphere enemySphere =
+			transformBSphere(m_localbsplayer, e->getSRT());
+
+		// 敵同士の押し分けなどで壁へ押し込まれた場合も、最後に外へ戻す
+		Vector3 depenetrationMove = calculateWallDepenetrationMove(
+			walldatas,
+			enemySphere.radius,
+			enemySphere.center);
+
+		if (lengthXZ(depenetrationMove) > 0.0001f)
+		{
+			SRT enemySrt = e->getSRT();
+			enemySrt.pos.x += depenetrationMove.x;
+			enemySrt.pos.z += depenetrationMove.z;
+			e->setSRT(enemySrt);
+
+			enemySphere =
+				transformBSphere(m_localbsplayer, e->getSRT());
+		}
+
+		float groundHeight = m_field->GetHeight2(enemySphere.center);
+		e->updateJump(groundHeight);
+
+		enemySphere = transformBSphere(m_localbsplayer, e->getSRT());
+		e->setWallHit(hasWallCollision(
+			walldatas,
+			enemySphere.radius,
+			enemySphere.center,
+			Vector3(0, 0, 0)));
+	}
+
+	// カメラ追従
+	{
+		SRT playerSrt = m_player->getSRT();
+
+		const float cameraDistance = 300.0f;
+		const float cameraHeight = 50.0f;
+
+		// カメラが向きたい角度
+		float targetRot = playerSrt.rot.y + PI;
+
+		// 現在のカメラ位置から現在角度を取得
+		Vector3 cameraPos = m_camera.GetPosition();
+		Vector3 cameraOffset = cameraPos - playerSrt.pos;
+
+		float currentRot = std::atan2(
+			-cameraOffset.x,
+			-cameraOffset.z
+		);
+
+		// 角度差を -PI ～ PI にする
+		float angleDiff = targetRot - currentRot;
+
+		while (angleDiff > PI)
+			angleDiff -= PI * 2.0f;
+
+		while (angleDiff < -PI)
+			angleDiff += PI * 2.0f;
+
+		// カメラの回転速度
+		const float cameraRotateSpeed = 0.05f;
+
+		currentRot += angleDiff * cameraRotateSpeed;
+
+		Vector3 newCameraPos =
+			playerSrt.pos +
+			Vector3(
+				-std::sinf(currentRot) * cameraDistance,
+				cameraHeight,
+				-std::cosf(currentRot) * cameraDistance
+			);
+
+		m_camera.SetPosition(newCameraPos);
+		m_camera.SetLookat(playerSrt.pos);
+	}
+}
+
+void WallScene::draw(uint64_t deltatime)
+{
+	if (m_isTitle)
+	{
+		// とりあえずタイトル中は何も描画しない
+		return;
+	}
+
+	m_camera.Draw();
+
+	Color axiscol[3] = {
+		Color(1, 0, 0, 1),
+		Color(0, 1, 0, 1),
+		Color(0, 1, 1, 1)
+	};
+
+	// world軸
+	/*for (int cnt = 0; cnt < m_segments.size(); ++cnt)
+	{
+		Matrix4x4 worldmtx = Matrix4x4::Identity;
+		m_segments[cnt]->SetWidth(3);
+		m_segments[cnt]->Draw(worldmtx, Color(0, 0, 0, 1));
+	}*/
+
+	// プレイヤーのローカル軸
+	/*for (int cnt = 0; cnt < m_segments.size(); ++cnt)
+	{
+		SRT srt = m_player->getSRT();
+		srt.scale = Vector3(1, 1, 1);
+		m_segments[cnt]->SetWidth(3);
+		m_segments[cnt]->Draw(srt.GetMatrix(), axiscol[cnt]);
+	}*/
+
+	m_field->draw(deltatime);
+
+	// プレイヤーモデル
+	{
+		SRT srt = m_player->getSRT();
+		Matrix4x4 worldmtx = srt.GetMatrix();
+		Renderer::SetWorldMatrix(&worldmtx);
+
+		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
+		MeshManager::getRenderer<CStaticMeshRenderer>("car000.x")->Draw();
+	}
+
+	// 敵モデル
+	// ジャンプ型はcar002.x、通常型はcar001.xで見分けられるようにする
+	for (auto& e : m_enemies)
+	{
+		SRT srt = e->getSRT();
+		Matrix4x4 worldmtx = srt.GetMatrix();
+		Renderer::SetWorldMatrix(&worldmtx);
+
+		const char* enemyMeshId =
+			e->isJumpAvoidEnemy() ? "car002.x" : "car001.x";
+		MeshManager::getRenderer<CStaticMeshRenderer>(enemyMeshId)->Draw();
+	}
+
+	Vector3 playerpos = m_player->getPos();
+
+	// 9側の「プレイヤーが乗っているセル」の表示を残す
+	{
+		std::array<Vector3, 4> cellVerts =
+			m_field->GetCurrentCellVertices(playerpos);
+
+		Matrix4x4 identityMtx = Matrix4x4::Identity;
+		Color lineColor(1.0f, 1.0f, 0.0f, 1.0f);
+
+		for (int i = 0; i < 4; ++i)
+		{
+			Vector3 p1 = cellVerts[i];
+			Vector3 p2 = cellVerts[(i + 1) % 4];
+			p1.y += 0.5f;
+			p2.y += 0.5f;
+
+			Segment seg(p1, p2);
+			seg.SetWidth(1);
+			seg.Draw(identityMtx, lineColor);
+		}
+	}
+
+	// 壁データ
+	std::vector<WallData> walldatas{};
+	walldatas.reserve(WALLNUM);
+	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
+	{
+		WallData wd;
+		wd.height = m_walls[wcnt]->getheight();
+		wd.width = m_walls[wcnt]->getwidth();
+		wd.plane = m_walls[wcnt]->getEquation();
+		wd.pos = m_walls[wcnt]->getSRT().pos;
+		wd.rot = m_walls[wcnt]->getSRT().rot;
+		wd.pwallobj = m_walls[wcnt].get();
+		walldatas.push_back(wd);
+	}
+
+	Vector3 playervel = m_player->getVel();
+	GM31::GE::Collision::BoundingSphere worldbsplayer =
+		transformBSphere(m_localbsplayer, m_player->getSRT());
+
+	std::vector<WallCollision> hittedwalls = checkWallCollision(
+		walldatas,
+		worldbsplayer.radius,
+		worldbsplayer.center,
+		playervel);
+
+	// プレイヤーのBS。壁に当たると赤
+	Color playerSphereColor = hittedwalls.empty()
+		? Color(1, 1, 1, 0.5f)
+		: Color(1, 0, 0, 0.5f);
+
+	SphereDrawerDraw(
+		worldbsplayer.radius,
+		playerSphereColor,
+		worldbsplayer.center.x,
+		worldbsplayer.center.y,
+		worldbsplayer.center.z);
+
+	// 敵のBS
+	for (auto& e : m_enemies)
+	{
+		GM31::GE::Collision::BoundingSphere worldbsenemy =
+			transformBSphere(m_localbsplayer, e->getSRT());
+
+		Color enemySphereColor = e->isWallHit()
+			? Color(1, 0, 0, 0.5f)
+			: Color(1, 1, 1, 0.5f);
+
+		SphereDrawerDraw(
+			worldbsenemy.radius,
+			enemySphereColor,
+			worldbsenemy.center.x,
+			worldbsenemy.center.y,
+			worldbsenemy.center.z);
+	}
+
+	// 衝突した壁だけ赤く描画
+	Renderer::DisableCulling(false);
+	for (const auto& wallData : walldatas)
+	{
+		if (wallData.hitflag)
+		{
+			wallData.pwallobj->drawred(deltatime);
+		}
+		else
+		{
+			wallData.pwallobj->draw(deltatime);
+		}
+	}
+	Renderer::DisableCulling(true);
+}
+
+void WallScene::init()
+{
+	// カメラ(3D)の初期化
+	m_camera.Init();
+	m_camera.SetPosition(Vector3(0, 50, -300));
+	m_camera.SetLookat(Vector3(0, 0, 0));
+	m_camera.SetUP(Vector3(0, 1, 0));
+
+	// ローカル軸表示用線分の初期化
+	m_segments[0] = std::make_unique<Segment>(
+		Vector3(0, 0, 0), Vector3(100, 0, 0));
+	m_segments[1] = std::make_unique<Segment>(
+		Vector3(0, 0, 0), Vector3(0, 100, 0));
+	m_segments[2] = std::make_unique<Segment>(
+		Vector3(0, 0, 0), Vector3(0, 0, 100));
+
+	// シェーダを生成
+	std::unique_ptr<CShader> shader = std::make_unique<CShader>();
+	shader->Create(
+		"shader/vertexLightingVS.hlsl",
+		"shader/vertexLightingPS.hlsl");
+	ShaderManager::Register<CShader>("Shader3D", std::move(shader));
+
+	// メッシュを生成
+	for (int cnt = 0; cnt < g_loadmodel.size(); ++cnt)
+	{
+		std::unique_ptr<CStaticMesh> mesh = std::make_unique<CStaticMesh>();
+		mesh->Load(
+			g_loadmodel[cnt].filename,
+			g_loadmodel[cnt].texdirectoryname);
+
+		std::unique_ptr<CStaticMeshRenderer> meshrenderer =
+			std::make_unique<CStaticMeshRenderer>();
+		meshrenderer->Init(*mesh);
+
+		g_loadmodel[cnt].meshid = getfilename(g_loadmodel[cnt].filename);
+
+		MeshManager::RegisterMesh<CStaticMesh>(
+			g_loadmodel[cnt].meshid, std::move(mesh));
+		MeshManager::RegisterMeshRenderer<CStaticMeshRenderer>(
+			g_loadmodel[cnt].meshid, std::move(meshrenderer));
+	}
+
+	m_player = std::make_unique<player>(this);
+	m_player->init();
+
+	m_field = std::make_unique<field>(this);
+	m_field->init();
+
+	RandomEngine rnd;
+
+	// 広い範囲を残して壁を生成
+	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
+	{
+		m_walls[wcnt] = std::make_unique<wall>(this);
+		m_walls[wcnt]->init();
+
+		m_walls[wcnt]->setPosition(Vector3(
+			static_cast<float>(rnd.uniformReal(-450, 450)),
+			0.0f,
+			static_cast<float>(rnd.uniformReal(-450, 450))));
+
+		m_walls[wcnt]->setheight(
+			static_cast<float>(rnd.uniformReal(50, 100)));
+		m_walls[wcnt]->setwidth(
+			static_cast<float>(rnd.uniformReal(100, 200)));
+
+		SRT wallSrt = m_walls[wcnt]->getSRT();
+		wallSrt.rot.y = static_cast<float>(rnd.uniformReal(-PI, PI));
+		m_walls[wcnt]->setSRT(wallSrt);
+		m_walls[wcnt]->calcEqation();
+	}
+
+	// PLAYER BS作成
+	{
+		CStaticMesh* mesh = MeshManager::getMesh<CStaticMesh>("car000.x");
+		const std::vector<VERTEX_3D>& vertices = mesh->GetVertices();
+
+		std::vector<Vector3> vs;
+		for (const auto& v : vertices)
+		{
+			vs.push_back(v.Position);
+		}
+
+		SRT srt{};
+		m_localbsplayer = GM31::GE::Collision::calcBSphere(vs, srt);
+	}
+
+	// 8側の壁選択式デバッグ
+	DebugUI::RedistDebugFunction([this]() {
+		DebugWalls();
+		});
+
+	// 9側のフリーカメラ
+	DebugUI::RedistDebugFunction([this]() {
+		DebugFreeCamera();
+		});
+
+	// 9側の地形凹凸
+	DebugUI::RedistDebugFunction([this]() {
+		DebugFieldUnduration();
+		});
+
+	// 敵初期化
+	// initが複数回呼ばれても敵が25体ずつ増え続けないようにする
+	m_enemies.clear();
+	m_enemies.reserve(ENEMYMAX);
+
+	// Enemyごとの速度倍率を設定する
+	g_enemySpeedRates.clear();
+	g_enemySpeedRates.reserve(ENEMYMAX);
+	m_enemyAvoidSides.clear();
+	m_enemyAvoidSides.reserve(ENEMYMAX);
+
+	for (int cnt = 0; cnt < ENEMYMAX; ++cnt)
+	{
+		std::unique_ptr<enemy> e = std::make_unique<enemy>(this);
+
+		float x = static_cast<float>(rnd.uniformReal(-500, 500));
+		float z = static_cast<float>(rnd.uniformReal(-500, 500));
+		float scale = static_cast<float>(rnd.uniformReal(0.5f, 0.8f));
+		float speedRate = static_cast<float>(rnd.uniformReal(0.3f, 2.0f));
+
+		SRT srt{};
+		srt.pos = Vector3(x, 0, z);
+		srt.rot.y = static_cast<float>(rnd.uniformReal(-PI, PI));
+		srt.scale = Vector3(scale, scale, scale);
+
+		e->setSRT(srt);
+
+		// 3体に1体を、壁をジャンプで越える敵にする
+		e->setJumpAvoidEnemy(cnt % 3 == 0);
+
+		m_enemies.push_back(std::move(e));
+		g_enemySpeedRates.push_back(speedRate);
+		m_enemyAvoidSides.push_back(0);
+	}
+
+	SphereDrawerInit();
+}
+
+void WallScene::dispose()
+{
+
+}
+
+// 壁パラメータ調整
+void WallScene::DebugWalls()
+{
+	static int selected_model = 0;
+
+	ImGui::Begin("debug Walls");
+
+	std::string preview_str = std::to_string(selected_model);
+	if (preview_str.length() < 3)
+	{
+		preview_str.insert(0, 3 - preview_str.length(), '0');
+	}
+	std::string preview_name = "Wall_" + preview_str;
+
+	if (ImGui::BeginCombo("Wall", preview_name.c_str()))
+	{
+		for (int i = 0; i < WALLNUM; ++i)
+		{
+			const bool is_selected = (selected_model == i);
+
+			std::string str = std::to_string(i);
+			if (str.length() < 3)
+			{
+				str.insert(0, 3 - str.length(), '0');
+			}
+
+			std::string item_name = "Wall_" + str;
+
+			if (ImGui::Selectable(item_name.c_str(), is_selected))
+			{
+				selected_model = i;
+			}
+
+			if (is_selected)
+			{
+				ImGui::SetItemDefaultFocus();
+			}
+		}
+		ImGui::EndCombo();
+	}
+
+	auto& currentWall = m_walls[selected_model];
+	if (!currentWall)
+	{
+		ImGui::End();
+		return;
+	}
+
+	SRT srt = currentWall->getSRT();
+	float wallheight = currentWall->getheight();
+	float wallwidth = currentWall->getwidth();
+	float wallrotationy = srt.rot.y;
+	Vector3 wallposition = srt.pos;
+
+	bool isChanged = false;
+	isChanged |= ImGui::SliderFloat(
+		"height", &wallheight, 1.0f, 500.0f);
+	isChanged |= ImGui::SliderFloat(
+		"width", &wallwidth, 1.0f, 1000.0f);
+	isChanged |= ImGui::SliderFloat(
+		"rotation Y", &wallrotationy, -PI, PI);
+	isChanged |= ImGui::SliderFloat3(
+		"position", &wallposition.x, -1000.0f, 1000.0f);
+
+	if (isChanged)
+	{
+		srt.pos = wallposition;
+		srt.rot.y = wallrotationy;
+
+		currentWall->setSRT(srt);
+		currentWall->setwidth(wallwidth);
+		currentWall->setheight(wallheight);
+		currentWall->calcEqation();
+	}
+
+	ImGui::End();
+}
+
+void WallScene::DebugFreeCamera()
+{
+	ImGui::Begin("Debug Free Camera");
+
+	static struct {
+		bool initialized = false;
+
+		float elevation = -PI / 2.0f;
+		float azimuth = 0.0f;
+		float radius = 100.0f;
+		Vector3 position = { 0.0f, 0.0f, 0.0f };
+		Vector3 lookat = { 0.0f, 0.0f, 0.0f };
+		Vector3 up = { 0.0f, 1.0f, 0.0f };
+		Vector3 dir;
+	} s_camState;
+
+	// 初回のみ現在のカメラのLookatで初期化する
+	if (!s_camState.initialized)
+	{
+		s_camState.lookat = m_camera.GetLookat();
+		s_camState.position = m_camera.GetPosition();
+		s_camState.up = m_camera.GetUP();
+		s_camState.initialized = true;
+		s_camState.lookat = m_camera.GetLookat();
+		s_camState.dir = s_camState.position - s_camState.lookat;
+	}
+
+	// 2. カメラ → UIへの同期
+	if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+	{
+		Vector3 pos = m_camera.GetPosition();
+		s_camState.lookat = m_camera.GetLookat();
+		Vector3 dir = pos - s_camState.lookat;
+		s_camState.elevation = std::atan2(dir.y, std::sqrt(dir.x * dir.x + dir.z * dir.z));
+		s_camState.azimuth = std::atan2(dir.x, dir.z);
+	}
+
+	// 3. UIの描画と入力受付
+	bool isChanged = false;
+
+	// isChanged に |= を使って、どれか1つでも変更されたか検知する
+	isChanged |= ImGui::SliderFloat("Radius", &s_camState.radius, 1.0f, 1000.0f);
+	isChanged |= ImGui::SliderFloat("Elevation", &s_camState.elevation, -PI, PI);
+	isChanged |= ImGui::SliderFloat("Azimuth", &s_camState.azimuth, -PI, PI);
+
+	// 【修正箇所】lookatの変更も isChanged に含める
+	isChanged |= ImGui::SliderFloat3("Lookat", &s_camState.lookat.x, -200.0f, 200.0f);
+
+	// 4. UI → カメラへの同期
+	if (isChanged)
+	{
+		CPolor3D polar(s_camState.radius, s_camState.elevation, s_camState.azimuth);
+
+		Vector3 target = s_camState.lookat;
+		Vector3 pos = polar.ToCartesian() + target;
+
+		m_camera.SetPosition(pos);
+		m_camera.SetLookat(target);
+
+		CPolor3D up(s_camState.radius, s_camState.elevation + PI / 2.0f, s_camState.azimuth);
+		m_camera.SetUP(up.ToCartesian());
+	}
+
+	ImGui::End();
+}
+
+// フィールド調整
+void WallScene::DebugField()
+{
+	ImGui::Begin("debug Field");
+
+	bool isChanged = false;
+
+	static float fieldxsize = 1000;
+	static float fieldzsize = 1000;
+	static int32_t divx = 10;
+	static int32_t divz = 10;
+
+	// スライダーが操作されて値が変わった場合、isChanged が true になる
+	isChanged |= ImGui::SliderFloat("xsize", &fieldxsize, 1.0f, 2000.0f);
+	isChanged |= ImGui::SliderFloat("zsize", &fieldzsize, 1.0f, 2000.0f);
+	isChanged |= ImGui::SliderInt("div x", &divx, 1, 100);
+	isChanged |= ImGui::SliderInt("div z", &divz, 1, 100);
+
+	// パラメータに変更があった場合のみ、壁の更新処理を行う
+	if (isChanged)
+	{
+		m_field = std::make_unique<field>(this);
+		m_field->setsize(fieldxsize, fieldzsize);
+		m_field->setdivide(divx, divz);
+		m_field->init();
+
+	}
+
+	ImGui::End();
+}
+
+// フィールドに凸凹にする
+void WallScene::DebugFieldUnduration() {
+
+	ImGui::Begin("debug Field Remake with unduration");
+
+	static float minheight = 0.0f;
+	static float maxheight = 100.0f;
+
+	ImGui::SliderFloat("low height", &minheight, 0.0f, 10.0f);
+	ImGui::SliderFloat("max hight", &maxheight, 0.0f, 100.0f);
+
+	static float perlinscale = 0.5f;     // ノイズの細かさ（お好みで 0.02～0.2 くらい）
+	static float perlinoffsetX = 10.0f;   // シード代わりのオフセット（任意）
+	static float perlinoffsetZ = 10.0f;
+
+	ImGui::SliderFloat("perlin scale", &perlinscale, 0.0f, 5.0f);
+	ImGui::SliderFloat("perlin offset x", &perlinoffsetX, 10.0f, 800.0f);
+	ImGui::SliderFloat("perlin offset z", &perlinoffsetZ, 10.0f, 800.0f);
+
+	if (ImGui::Button("remake field with random")) {
+		m_field->makeundulationwithrandom(minheight, minheight + maxheight);
+	}
+	if (ImGui::Button("remake field with perlin")) {
+
+		m_field->makeundulationwithperlin(minheight, minheight + maxheight,
+			perlinscale, perlinoffsetX, perlinoffsetZ);
+
+
+	}
+
+	ImGui::End();
+}

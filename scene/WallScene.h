@@ -1,0 +1,59 @@
+﻿#pragma once
+#include <memory>
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include "../system/SceneClassFactory.h"
+#include "../system/IScene.h"
+#include "../system/C3DShape.h"
+#include "../system/Camera.h"
+#include "../system/collision.h"
+#include "../gameobject/player.h"
+#include "../gameobject/field.h"
+#include "../gameobject/wall.h"
+#include "../gameobject/enemy.h"
+
+
+class WallScene : public IScene
+{
+public:
+	static constexpr uint8_t WALLNUM = 25;
+	static constexpr int ENEMYMAX = 25;
+
+	explicit WallScene();
+	void update(uint64_t deltatime) override;
+	void draw(uint64_t deltatime) override;
+	void init() override;
+	void dispose() override;
+
+	player* getplayer() {
+		return m_player.get();
+	}
+
+	Camera* getcamera() {
+		return &m_camera;
+	}
+
+	void DebugWalls();
+	void DebugFreeCamera();
+	void DebugField();
+	void DebugFieldUnduration();
+
+private:
+	bool m_isTitle = true;
+
+	Camera m_camera;									// 固定カメラ
+	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
+
+	std::unique_ptr<player>	m_player;			//	プレイヤ
+	std::unique_ptr<field>	m_field;			//	フィールド
+	std::array<std::unique_ptr<wall>, WALLNUM>	m_walls;	//	ｗａｌｌ
+	std::vector<std::unique_ptr<enemy>>	m_enemies;
+	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
+
+	GM31::GE::Collision::BoundingSphere m_localbsplayer{};		// BS PLAYER
+
+};
+
+REGISTER_CLASS(WallScene)
