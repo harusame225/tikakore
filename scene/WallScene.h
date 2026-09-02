@@ -53,6 +53,7 @@ private:
 	std::vector<std::unique_ptr<enemy>>	m_enemies;
 	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 衝突開始時だけ演出を出すための前フレーム状態
+	std::array<uint8_t, WALLNUM> m_playerWallCollisionStates{};	// プレイヤーと各壁の前フレーム接触状態
 
 	CollisionParticleSystem m_collisionParticles;
 
