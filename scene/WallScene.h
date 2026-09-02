@@ -9,6 +9,7 @@
 #include "../system/C3DShape.h"
 #include "../system/Camera.h"
 #include "../system/collision.h"
+#include "../system/CollisionParticleSystem.h"
 #include "../gameobject/player.h"
 #include "../gameobject/field.h"
 #include "../gameobject/wall.h"
@@ -51,6 +52,10 @@ private:
 	std::array<std::unique_ptr<wall>, WALLNUM>	m_walls;	//	ｗａｌｌ
 	std::vector<std::unique_ptr<enemy>>	m_enemies;
 	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
+	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 衝突開始時だけ演出を出すための前フレーム状態
+	std::array<uint8_t, WALLNUM> m_playerWallCollisionStates{};	// プレイヤーと各壁の前フレーム接触状態
+
+	CollisionParticleSystem m_collisionParticles;
 
 	GM31::GE::Collision::BoundingSphere m_localbsplayer{};		// BS PLAYER
 

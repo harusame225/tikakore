@@ -177,6 +177,7 @@
     <ClInclude Include="system\CMesh.h" />
     <ClInclude Include="system\CMeshRenderer.h" />
     <ClInclude Include="system\collision.h" />
+    <ClInclude Include="system\CollisionParticleSystem.h" />
     <ClInclude Include="system\commontypes.h" />
     <ClInclude Include="system\ConeDrawer.h" />
     <ClInclude Include="system\CPlane.h" />
@@ -242,6 +243,7 @@
     <ClCompile Include="system\CCylinderMesh.cpp" />
     <ClCompile Include="system\CLineMesh.cpp" />
     <ClCompile Include="system\collision.cpp" />
+    <ClCompile Include="system\CollisionParticleSystem.cpp" />
     <ClCompile Include="system\ConeDrawer.cpp" />
     <ClCompile Include="system\CPlane.cpp" />
     <ClCompile Include="system\CPlaneMesh.cpp" />

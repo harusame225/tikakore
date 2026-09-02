@@ -96,6 +96,9 @@
     <ClInclude Include="system\collision.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\CollisionParticleSystem.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\commontypes.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -291,6 +294,9 @@
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\collision.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="system\CollisionParticleSystem.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\ConeDrawer.cpp">

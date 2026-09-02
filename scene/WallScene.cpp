@@ -703,6 +703,48 @@ void WallScene::update(uint64_t deltatime)
 	Vector3 playerMove =
 		afterPlayerSphere.center - beforePlayerSphere.center;
 
+	// 壁滑りで位置を補正する前に、プレイヤーが実際に当たろうとした壁を取得する。
+	// 接触開始時だけ火花を出し、壁へ押し続けても毎フレーム増殖しないようにする。
+	std::vector<WallData> playerWallCheckData = walldatas;
+	std::vector<WallCollision> playerWallCollisions =
+		checkWallCollision(
+			playerWallCheckData,
+			beforePlayerSphere.radius,
+			beforePlayerSphere.center,
+			playerMove);
+
+	std::array<uint8_t, WALLNUM> currentPlayerWallCollisionStates{};
+
+	for (const WallCollision& collision : playerWallCollisions)
+	{
+		for (size_t wallIndex = 0;
+			wallIndex < m_walls.size();
+			++wallIndex)
+		{
+			if (collision.walldata.pwallobj != m_walls[wallIndex].get())
+			{
+				continue;
+			}
+
+			currentPlayerWallCollisionStates[wallIndex] = 1;
+
+			if (!m_playerWallCollisionStates[wallIndex])
+			{
+				Vector3 sparkPosition = collision.intersectionPoint;
+				Vector3 wallToPlayer =
+					beforePlayerSphere.center - collision.intersectionPoint;
+
+				// 壁面と完全に同じ位置を避け、火花を見えやすくする。
+				sparkPosition.y += beforePlayerSphere.radius * 0.15f;
+				m_collisionParticles.Emit(sparkPosition, wallToPlayer);
+			}
+
+			break;
+		}
+	}
+
+	m_playerWallCollisionStates = currentPlayerWallCollisionStates;
+
 	// 壁へ斜めに当たった場合は完全停止せず、壁に沿う方向へ滑らせる
 	Vector3 playerSlidingMove = calculateWallSlidingMove(
 		walldatas,
@@ -1043,6 +1085,56 @@ void WallScene::update(uint64_t deltatime)
 			Vector3(0, 0, 0)));
 	}
 
+	// プレイヤー車と敵車が接触した瞬間に、接触位置から火花を発生させる。
+	if (m_playerEnemyCollisionStates.size() != m_enemies.size())
+	{
+		m_playerEnemyCollisionStates.assign(m_enemies.size(), 0);
+	}
+
+	GM31::GE::Collision::BoundingSphere playerCollisionSphere =
+		transformBSphere(m_localbsplayer, m_player->getSRT());
+
+	for (size_t enemyIndex = 0;
+		enemyIndex < m_enemies.size();
+		++enemyIndex)
+	{
+		GM31::GE::Collision::BoundingSphere enemyCollisionSphere =
+			transformBSphere(
+				m_localbsplayer,
+				m_enemies[enemyIndex]->getSRT());
+
+		Vector3 difference =
+			enemyCollisionSphere.center - playerCollisionSphere.center;
+		const float distanceSquared =
+			difference.x * difference.x +
+			difference.y * difference.y +
+			difference.z * difference.z;
+		const float collisionDistance =
+			playerCollisionSphere.radius + enemyCollisionSphere.radius;
+		const bool isColliding =
+			distanceSquared <= collisionDistance * collisionDistance;
+
+		if (isColliding && !m_playerEnemyCollisionStates[enemyIndex])
+		{
+			Vector3 collisionPosition =
+				(playerCollisionSphere.center + enemyCollisionSphere.center)
+				* 0.5f;
+
+			// 車体中央より少し上から出すと、地面やモデルに隠れにくい。
+			collisionPosition.y +=
+				std::min(
+					playerCollisionSphere.radius,
+					enemyCollisionSphere.radius) * 0.15f;
+
+			m_collisionParticles.Emit(collisionPosition, difference);
+		}
+
+		m_playerEnemyCollisionStates[enemyIndex] =
+			isColliding ? 1 : 0;
+	}
+
+	m_collisionParticles.Update(deltatime);
+
 	// カメラ追従
 	{
 		SRT playerSrt = m_player->getSRT();
@@ -1239,6 +1331,9 @@ void WallScene::draw(uint64_t deltatime)
 		}
 	}
 	Renderer::DisableCulling(true);
+
+	// 半透明の当たり判定表示や壁より後に描き、火花を見えやすくする。
+	m_collisionParticles.Draw();
 }
 
 void WallScene::init()
@@ -1354,6 +1449,10 @@ void WallScene::init()
 	g_enemySpeedRates.reserve(ENEMYMAX);
 	m_enemyAvoidSides.clear();
 	m_enemyAvoidSides.reserve(ENEMYMAX);
+	m_playerEnemyCollisionStates.clear();
+	m_playerEnemyCollisionStates.reserve(ENEMYMAX);
+	m_playerWallCollisionStates.fill(0);
+	m_collisionParticles.Clear();
 
 	for (int cnt = 0; cnt < ENEMYMAX; ++cnt)
 	{
@@ -1377,6 +1476,7 @@ void WallScene::init()
 		m_enemies.push_back(std::move(e));
 		g_enemySpeedRates.push_back(speedRate);
 		m_enemyAvoidSides.push_back(0);
+		m_playerEnemyCollisionStates.push_back(0);
 	}
 
 	SphereDrawerInit();
