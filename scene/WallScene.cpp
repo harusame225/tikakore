@@ -703,6 +703,48 @@ void WallScene::update(uint64_t deltatime)
 	Vector3 playerMove =
 		afterPlayerSphere.center - beforePlayerSphere.center;
 
+	// 壁滑りで位置を補正する前に、プレイヤーが実際に当たろうとした壁を取得する。
+	// 接触開始時だけ火花を出し、壁へ押し続けても毎フレーム増殖しないようにする。
+	std::vector<WallData> playerWallCheckData = walldatas;
+	std::vector<WallCollision> playerWallCollisions =
+		checkWallCollision(
+			playerWallCheckData,
+			beforePlayerSphere.radius,
+			beforePlayerSphere.center,
+			playerMove);
+
+	std::array<uint8_t, WALLNUM> currentPlayerWallCollisionStates{};
+
+	for (const WallCollision& collision : playerWallCollisions)
+	{
+		for (size_t wallIndex = 0;
+			wallIndex < m_walls.size();
+			++wallIndex)
+		{
+			if (collision.walldata.pwallobj != m_walls[wallIndex].get())
+			{
+				continue;
+			}
+
+			currentPlayerWallCollisionStates[wallIndex] = 1;
+
+			if (!m_playerWallCollisionStates[wallIndex])
+			{
+				Vector3 sparkPosition = collision.intersectionPoint;
+				Vector3 wallToPlayer =
+					beforePlayerSphere.center - collision.intersectionPoint;
+
+				// 壁面と完全に同じ位置を避け、火花を見えやすくする。
+				sparkPosition.y += beforePlayerSphere.radius * 0.15f;
+				m_collisionParticles.Emit(sparkPosition, wallToPlayer);
+			}
+
+			break;
+		}
+	}
+
+	m_playerWallCollisionStates = currentPlayerWallCollisionStates;
+
 	// 壁へ斜めに当たった場合は完全停止せず、壁に沿う方向へ滑らせる
 	Vector3 playerSlidingMove = calculateWallSlidingMove(
 		walldatas,
@@ -1409,6 +1451,7 @@ void WallScene::init()
 	m_enemyAvoidSides.reserve(ENEMYMAX);
 	m_playerEnemyCollisionStates.clear();
 	m_playerEnemyCollisionStates.reserve(ENEMYMAX);
+	m_playerWallCollisionStates.fill(0);
 	m_collisionParticles.Clear();
 
 	for (int cnt = 0; cnt < ENEMYMAX; ++cnt)
