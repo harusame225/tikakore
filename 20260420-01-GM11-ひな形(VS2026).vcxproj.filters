@@ -252,6 +252,9 @@
     <ClInclude Include="gameobject\enemy.h">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClInclude>
+    <ClInclude Include="gameobject\FollowerCar.h">
+      <Filter>ソース ファイル\gameobject</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="system\AssimpPerse.cpp">
@@ -408,6 +411,9 @@
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="gameobject\enemy.cpp">
+      <Filter>ソース ファイル\gameobject</Filter>
+    </ClCompile>
+    <ClCompile Include="gameobject\FollowerCar.cpp">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClCompile>
   </ItemGroup>
