@@ -65,7 +65,7 @@ namespace {
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 350;
 	// 遠距離呼び戻しの半径は、赤いサークルの半径にこの倍率を掛ける。
-	constexpr float LONG_RECALL_RADIUS_MULTIPLIER = 3.0f;
+	constexpr float LONG_RECALL_RADIUS_MULTIPLIER = 2.5f;
 
 	struct Load3DInfo {
 		std::string meshid{};
@@ -2113,7 +2113,7 @@ void WallScene::draw(uint64_t deltatime)
 	Vector3 playerpos = m_player->getPos();
 
 	// 赤は常時発動する近距離範囲、青は右クリック中の遠距離呼び戻し範囲。
-	constexpr int FOLLOWER_RANGE_CIRCLE_SEGMENTS = 64;
+	constexpr int FOLLOWER_RANGE_CIRCLE_SEGMENTS = 30;
 	auto drawFollowerRangeCircle = [&](float radius, const Color& circleColor)
 	{
 		Matrix4x4 identityMtx = Matrix4x4::Identity;
