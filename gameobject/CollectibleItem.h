@@ -11,7 +11,7 @@ struct CollectibleItemSettings
 	int requiredFollowerCount;
 	float playerSizeMultiplier;
 	float attachmentRadiusMultiplier;
-	float transportSpeed;
+	float connectionRadiusMultiplier;
 	float arrivalDistance;
 	float labelHeightOffset;
 };
@@ -39,7 +39,10 @@ public:
 	void dispose() override;
 
 	bool tryAttachFollower(size_t followerIndex);
-	bool updateTransport(uint64_t delta, const Vector3& targetPosition);
+	bool updateTransport(
+		uint64_t delta,
+		const Vector3& targetPosition,
+		float transportSpeedPerSecond);
 
 	bool isAcceptingFollowers() const;
 	bool isTransporting() const;
