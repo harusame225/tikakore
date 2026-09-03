@@ -1403,11 +1403,67 @@ void WallScene::init()
 
 	RandomEngine rnd;
 
-	// 広い範囲を残して壁を生成
+	// 地面の外周4辺を壁で囲み、残りは従来どおり内部障害物として生成
+	constexpr int BOUNDARY_WALL_COUNT = 4;
+	constexpr float FIELD_SIZE_X = 1000.0f;
+	constexpr float FIELD_SIZE_Z = 1000.0f;
+	constexpr float BOUNDARY_WALL_HEIGHT = 100.0f;
+	constexpr float BOUNDARY_WALL_CENTER_Y = BOUNDARY_WALL_HEIGHT * 0.5f;
+	constexpr float FIELD_HALF_SIZE_X = FIELD_SIZE_X * 0.5f;
+	constexpr float FIELD_HALF_SIZE_Z = FIELD_SIZE_Z * 0.5f;
+
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
 		m_walls[wcnt] = std::make_unique<wall>(this);
 		m_walls[wcnt]->init();
+
+		if (wcnt < BOUNDARY_WALL_COUNT)
+		{
+			SRT wallSrt = m_walls[wcnt]->getSRT();
+			wallSrt.rot.y = 0.0f;
+
+			switch (wcnt)
+			{
+			case 0:
+				// 奥側（-Z）
+				wallSrt.pos = Vector3(
+					0.0f, BOUNDARY_WALL_CENTER_Y, -FIELD_HALF_SIZE_Z);
+				m_walls[wcnt]->setwidth(
+					FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
+				break;
+
+			case 1:
+				// 手前側（+Z）
+				wallSrt.pos = Vector3(
+					0.0f, BOUNDARY_WALL_CENTER_Y, FIELD_HALF_SIZE_Z);
+				m_walls[wcnt]->setwidth(
+					FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
+				break;
+
+			case 2:
+				// 左側（-X）
+				wallSrt.pos = Vector3(
+					-FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
+				wallSrt.rot.y = PI * 0.5f;
+				m_walls[wcnt]->setwidth(
+					FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
+				break;
+
+			case 3:
+				// 右側（+X）
+				wallSrt.pos = Vector3(
+					FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
+				wallSrt.rot.y = PI * 0.5f;
+				m_walls[wcnt]->setwidth(
+					FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
+				break;
+			}
+
+			m_walls[wcnt]->setheight(BOUNDARY_WALL_HEIGHT);
+			m_walls[wcnt]->setSRT(wallSrt);
+			m_walls[wcnt]->calcEqation();
+			continue;
+		}
 
 		m_walls[wcnt]->setPosition(Vector3(
 			static_cast<float>(rnd.uniformReal(-450, 450)),
