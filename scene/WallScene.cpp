@@ -1149,8 +1149,6 @@ void WallScene::update(uint64_t deltatime)
 		static_cast<float>(deltatime) / (1000.0f / 60.0f),
 		0.0f,
 		4.0f);
-	m_swarmTime += static_cast<float>(deltatime) / 1000.0f;
-
 	const SRT currentPlayerSrt = m_player->getSRT();
 	const Vector3 currentPlayerPosition = currentPlayerSrt.pos;
 	const Vector3 playerBackDirection(
@@ -1179,14 +1177,14 @@ void WallScene::update(uint64_t deltatime)
 				continue;
 			}
 
-			Vector3 playerToEnemy =
+			Vector3 playerToFollower =
 				m_followerCars[followerIndex]->getSRT().pos -
 				currentPlayerPosition;
-			playerToEnemy.y = 0.0f;
+			playerToFollower.y = 0.0f;
 
 			const float distanceSquared =
-				playerToEnemy.x * playerToEnemy.x +
-				playerToEnemy.z * playerToEnemy.z;
+				playerToFollower.x * playerToFollower.x +
+				playerToFollower.z * playerToFollower.z;
 
 			if (distanceSquared < nearestDistanceSquared)
 			{
@@ -1237,7 +1235,7 @@ void WallScene::update(uint64_t deltatime)
 		}
 	}
 
-	// 10台をプレイヤー後方の円形範囲へ、少し揺らぎながら集める。
+	// 10台をプレイヤー後方の円形範囲へ集める。
 	for (size_t followerIndex = 0;
 		followerIndex < m_followerCars.size();
 		++followerIndex)
@@ -1316,33 +1314,23 @@ void WallScene::update(uint64_t deltatime)
 			continue;
 		}
 
-		// 黄金角で10台を重なりにくい円形の集団へ散らし、
-		// 小さな揺らぎを加えて整列しすぎない動きにする。
+		// 黄金角で10台を重なりにくい円形の集団へ固定配置する。
+		// 目標位置を時間で動かさないため、停止中にフォロワーが揺れ続けない。
 		constexpr float GOLDEN_ANGLE = 2.39996323f;
 		const float followerRatio =
 			(static_cast<float>(followerIndex) + 0.5f) /
 			static_cast<float>(m_followerCars.size());
-		const float baseRadius =
+		const float followerRadius =
 			m_followGroupRadius * std::sqrt(followerRatio);
-		const float angleWobble =
-			std::sinf(
-				m_swarmTime * 1.7f +
-				static_cast<float>(followerIndex) * 0.83f) * 0.18f;
 		const float followerAngle =
-			GOLDEN_ANGLE * static_cast<float>(followerIndex) +
-			angleWobble;
-		const float radiusWobble =
-			0.92f +
-			std::sinf(
-				m_swarmTime * 1.3f +
-				static_cast<float>(followerIndex)) * 0.08f;
+			GOLDEN_ANGLE * static_cast<float>(followerIndex);
 
 		Vector3 targetPosition =
 			followGroupCenter +
 			Vector3(
-				std::cosf(followerAngle) * baseRadius * radiusWobble,
+				std::cosf(followerAngle) * followerRadius,
 				0.0f,
-				std::sinf(followerAngle) * baseRadius * radiusWobble);
+				std::sinf(followerAngle) * followerRadius);
 		Vector3 targetDirection =
 			targetPosition - followerSrt.pos;
 		targetDirection.y = 0.0f;
@@ -1857,7 +1845,6 @@ void WallScene::init()
 	m_playerWallCollisionStates.fill(0);
 	m_playerKnockbackVelocity = Vector3(0, 0, 0);
 	m_collisionParticles.Clear();
-	m_swarmTime = 0.0f;
 
 	for (auto& followerState : m_followerCarStates)
 	{
