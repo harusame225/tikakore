@@ -1596,7 +1596,9 @@ void WallScene::update(uint64_t deltatime)
 		m_aimedFollowerIndex = -1;
 	}
 
-	// 10台をプレイヤー後方の円形範囲へ集める。
+	// 投擲中の車を隊列から除外し、残った車を先頭側から詰め直す。
+	// 投げた車が着地すると、次のフレームから再び隊列へ加わる。
+	size_t nextFollowerFormationIndex = 0;
 	for (size_t followerIndex = 0;
 		followerIndex < m_followerCars.size();
 		++followerIndex)
@@ -1717,13 +1719,14 @@ void WallScene::update(uint64_t deltatime)
 		// 黄金角で10台を重なりにくい円形の集団へ固定配置する。
 		// 目標位置を時間で動かさないため、停止中にフォロワーが揺れ続けない。
 		constexpr float GOLDEN_ANGLE = 2.39996323f;
+		const size_t formationIndex = nextFollowerFormationIndex++;
 		const float followerRatio =
-			(static_cast<float>(followerIndex) + 0.5f) /
+			(static_cast<float>(formationIndex) + 0.5f) /
 			static_cast<float>(m_followerCars.size());
 		const float followerRadius =
 			followerSettings.followGroupRadius * std::sqrt(followerRatio);
 		const float followerAngle =
-			GOLDEN_ANGLE * static_cast<float>(followerIndex);
+			GOLDEN_ANGLE * static_cast<float>(formationIndex);
 
 		Vector3 targetPosition =
 			followGroupCenter +
