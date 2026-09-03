@@ -21,7 +21,9 @@ public:
 	inline static float RATE_MOVE_MODEL = 0.2f;					// 移動減衰割合
 
 public:
-	
+	// 投擲可能範囲の半径。数値は player.cpp で設定する。
+	static float getThrowSelectionRadius();
+
 	// ISceneのポインタを受け取るコンストラクタを追加
 	player(IScene* scene) :gameobject(scene) {}
 

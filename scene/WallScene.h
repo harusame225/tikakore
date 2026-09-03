@@ -80,18 +80,6 @@ private:
 	int m_aimedFollowerIndex{ -1 };
 	Vector3 m_throwAimPosition{ 0, 0, 0 };
 
-	// フォロワーの詳細設定。ゲーム内UIではなく、ここで数値を変更する。
-	float m_throwSelectionRadius{ 90.0f };	// 投げられるフォロワーを探す赤い円の半径
-	float m_followDistance{ 45.0f };
-	float m_followGroupRadius{ 28.0f };
-	float m_followerScale{ 0.45f };
-	float m_followSpeed{ 1.2f };
-	float m_followCatchUpRate{ 0.025f };
-	float m_followMaxSpeed{ 4.0f };
-	float m_throwHorizontalSpeed{ 6.0f };
-	float m_throwVerticalSpeed{ 5.0f };
-	float m_throwGravity{ 0.25f };
-
 	// 衝突で受ける外力。強さと減衰率はデバッグUIから調整できる。
 	Vector3 m_playerKnockbackVelocity{ 0, 0, 0 };
 	float m_wallKnockbackPower{ 8.0f };

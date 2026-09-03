@@ -1,5 +1,27 @@
 #include "FollowerCar.h"
 
+namespace
+{
+	// フォロワーの詳細設定はここで変更する。
+	const FollowerCarSettings FOLLOWER_CAR_SETTINGS
+	{
+		45.0f,		// followDistance: プレイヤー後方の集団中心までの距離
+		28.0f,		// followGroupRadius: フォロワーが固まる範囲
+		0.45f,		// followerScale: フォロワー車の大きさ
+		1.2f,		// followSpeed: 通常の追従速度
+		0.025f,	// followCatchUpRate: 距離に応じた加速率
+		4.0f,		// followMaxSpeed: 追従時の最高速度
+		6.0f,		// throwHorizontalSpeed: 投擲の最大水平速度
+		5.0f,		// throwVerticalSpeed: 投擲の上向き速度
+		0.25f		// throwGravity: 投擲中の重力
+	};
+}
+
+const FollowerCarSettings& FollowerCar::getSettings()
+{
+	return FOLLOWER_CAR_SETTINGS;
+}
+
 void FollowerCar::init()
 {
 	m_srt.pos = Vector3(0, 0, 0);

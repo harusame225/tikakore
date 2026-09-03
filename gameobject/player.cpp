@@ -7,6 +7,17 @@
 #include	"../system/Inputmanager.h"	
 #include "..\system\camera.h"
 
+namespace
+{
+	// プレイヤーを中心とした赤い投擲可能範囲の半径。
+	constexpr float THROW_SELECTION_RADIUS = 90.0f;
+}
+
+float player::getThrowSelectionRadius()
+{
+	return THROW_SELECTION_RADIUS;
+}
+
 void player::init() {
 
 	m_srt.pos = Vector3(0, 0, 0);
