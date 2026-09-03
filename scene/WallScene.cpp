@@ -240,6 +240,159 @@ namespace {
 		return Vector3(v.x / length, 0, v.z / length);
 	}
 
+	// 現在の投擲パラメータで、元の投擲より遠くならない最大水平距離を求める。
+	float calculateMaximumThrowDistance(
+		float horizontalSpeed,
+		float verticalSpeed,
+		float gravity,
+		float launchHeight)
+	{
+		const float safeHorizontalSpeed =
+			std::max(horizontalSpeed, 0.0f);
+		const float safeVerticalSpeed =
+			std::max(verticalSpeed, 0.0f);
+		const float safeGravity = std::max(gravity, 0.0001f);
+		const float safeLaunchHeight =
+			std::max(launchHeight, 0.0f);
+
+		// 更新順が「位置へ速度を加算→重力を減算」なので、
+		// 半フレーム分の重力を足した二次方程式で飛行時間を近似する。
+		const float adjustedVerticalSpeed =
+			safeVerticalSpeed + safeGravity * 0.5f;
+		const float flightFrameCount =
+			(adjustedVerticalSpeed +
+				std::sqrt(
+					adjustedVerticalSpeed * adjustedVerticalSpeed +
+					2.0f * safeGravity * safeLaunchHeight)) /
+			safeGravity;
+
+		return safeHorizontalSpeed * flightFrameCount;
+	}
+
+	// マウスの画面座標から、プレイヤーと同じ高さの水平面上の位置を求める。
+	bool calculateMouseGroundPosition(
+		const CInputManager& input,
+		const Camera& camera,
+		float groundHeight,
+		Vector3& resultPosition)
+	{
+		const float viewportWidth =
+			static_cast<float>(Application::GetWidth());
+		const float viewportHeight =
+			static_cast<float>(Application::GetHeight());
+
+		if (viewportWidth <= 1.0f || viewportHeight <= 1.0f)
+		{
+			return false;
+		}
+
+		const float mouseX = std::clamp(
+			static_cast<float>(input.GetMouseX()),
+			0.0f,
+			viewportWidth - 1.0f);
+		const float mouseY = std::clamp(
+			static_cast<float>(input.GetMouseY()),
+			0.0f,
+			viewportHeight - 1.0f);
+
+		const Vector3 cameraPosition = camera.GetPosition();
+		const Vector3 cameraLookat = camera.GetLookat();
+		const Vector3 cameraUp = camera.GetUP();
+
+		const DirectX::XMMATRIX viewMatrix =
+			DirectX::XMMatrixLookAtLH(
+				DirectX::XMVectorSet(
+					cameraPosition.x,
+					cameraPosition.y,
+					cameraPosition.z,
+					1.0f),
+				DirectX::XMVectorSet(
+					cameraLookat.x,
+					cameraLookat.y,
+					cameraLookat.z,
+					1.0f),
+				DirectX::XMVectorSet(
+					cameraUp.x,
+					cameraUp.y,
+					cameraUp.z,
+					0.0f));
+		const DirectX::XMMATRIX projectionMatrix =
+			DirectX::XMMatrixPerspectiveFovLH(
+				DirectX::XMConvertToRadians(45.0f),
+				viewportWidth / viewportHeight,
+				1.0f,
+				10000.0f);
+		const DirectX::XMMATRIX worldMatrix =
+			DirectX::XMMatrixIdentity();
+
+		const DirectX::XMVECTOR nearWorldVector =
+			DirectX::XMVector3Unproject(
+				DirectX::XMVectorSet(mouseX, mouseY, 0.0f, 1.0f),
+				0.0f,
+				0.0f,
+				viewportWidth,
+				viewportHeight,
+				0.0f,
+				1.0f,
+				projectionMatrix,
+				viewMatrix,
+				worldMatrix);
+		const DirectX::XMVECTOR farWorldVector =
+			DirectX::XMVector3Unproject(
+				DirectX::XMVectorSet(mouseX, mouseY, 1.0f, 1.0f),
+				0.0f,
+				0.0f,
+				viewportWidth,
+				viewportHeight,
+				0.0f,
+				1.0f,
+				projectionMatrix,
+				viewMatrix,
+				worldMatrix);
+
+		DirectX::XMFLOAT3 nearWorldData{};
+		DirectX::XMFLOAT3 farWorldData{};
+		DirectX::XMStoreFloat3(&nearWorldData, nearWorldVector);
+		DirectX::XMStoreFloat3(&farWorldData, farWorldVector);
+
+		const Vector3 nearWorld(
+			nearWorldData.x,
+			nearWorldData.y,
+			nearWorldData.z);
+		const Vector3 farWorld(
+			farWorldData.x,
+			farWorldData.y,
+			farWorldData.z);
+		Vector3 rayDirection = farWorld - nearWorld;
+		const float rayLength = std::sqrt(
+			rayDirection.x * rayDirection.x +
+			rayDirection.y * rayDirection.y +
+			rayDirection.z * rayDirection.z);
+
+		if (rayLength <= 0.0001f)
+		{
+			return false;
+		}
+
+		rayDirection = rayDirection * (1.0f / rayLength);
+		if (std::fabs(rayDirection.y) <= 0.0001f)
+		{
+			return false;
+		}
+
+		const float intersectionDistance =
+			(groundHeight - nearWorld.y) / rayDirection.y;
+		if (intersectionDistance < 0.0f)
+		{
+			return false;
+		}
+
+		resultPosition =
+			nearWorld + rayDirection * intersectionDistance;
+		resultPosition.y = groundHeight;
+		return true;
+	}
+
 	// 高速で投げた球が薄い壁を1フレームで飛び越えないよう、
 	// 移動経路を球の半径より短い間隔に分けて最初の衝突まで進める。
 	bool calculateSweptWallMove(
@@ -1210,7 +1363,7 @@ void WallScene::update(uint64_t deltatime)
 		currentPlayerPosition +
 		playerBackDirection * m_followDistance;
 
-	// 左クリック時、まだ追従中の車からプレイヤーに最も近い1台を選ぶ。
+	// 左ボタンを押した瞬間に、追従中で最も近い1台を投擲対象として固定する。
 	auto& gameplayInput = CInputManager::GetInstance();
 	if (gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT) &&
 		!ImGui::GetIO().WantCaptureMouse)
@@ -1246,21 +1399,133 @@ void WallScene::update(uint64_t deltatime)
 
 		if (nearestFollowerIndex < m_followerCars.size())
 		{
+			m_isAimingThrow = true;
+			m_aimedFollowerIndex =
+				static_cast<int>(nearestFollowerIndex);
+
+			const GM31::GE::Collision::BoundingSphere playerSphere =
+				transformBSphere(m_localbsplayer, currentPlayerSrt);
+			const float maximumThrowDistance =
+				calculateMaximumThrowDistance(
+					m_throwHorizontalSpeed,
+					m_throwVerticalSpeed,
+					m_throwGravity,
+					playerSphere.radius * 0.75f);
+			const Vector3 playerForward = normalizeXZ(Vector3(
+				-std::sin(currentPlayerSrt.rot.y),
+				0.0f,
+				-std::cos(currentPlayerSrt.rot.y)));
+
+			// マウス位置を取得できない場合も、従来と同じ最大距離を初期値にする。
+			m_throwAimPosition =
+				currentPlayerPosition +
+				playerForward * maximumThrowDistance;
+			m_throwAimPosition.y =
+				m_field->GetHeight2(m_throwAimPosition);
+		}
+	}
+
+	// 長押し中はマウスが示す地面上の位置を更新する。
+	if (m_isAimingThrow &&
+		gameplayInput.IsMousePressed(CInputManager::MOUSE_LEFT))
+	{
+		const SRT aimingPlayerSrt = m_player->getSRT();
+		const GM31::GE::Collision::BoundingSphere playerSphere =
+			transformBSphere(m_localbsplayer, aimingPlayerSrt);
+		const float maximumThrowDistance =
+			calculateMaximumThrowDistance(
+				m_throwHorizontalSpeed,
+				m_throwVerticalSpeed,
+				m_throwGravity,
+				playerSphere.radius * 0.75f);
+
+		Vector3 mouseGroundPosition;
+		if (calculateMouseGroundPosition(
+			gameplayInput,
+			m_camera,
+			aimingPlayerSrt.pos.y,
+			mouseGroundPosition))
+		{
+			Vector3 playerToAim =
+				mouseGroundPosition - aimingPlayerSrt.pos;
+			playerToAim.y = 0.0f;
+			const float requestedDistance = lengthXZ(playerToAim);
+			const float limitedDistance = std::min(
+				requestedDistance,
+				maximumThrowDistance);
+			Vector3 aimDirection = normalizeXZ(playerToAim);
+
+			if (lengthXZ(aimDirection) <= 0.0001f)
+			{
+				aimDirection = normalizeXZ(Vector3(
+					-std::sin(aimingPlayerSrt.rot.y),
+					0.0f,
+					-std::cos(aimingPlayerSrt.rot.y)));
+			}
+
+			m_throwAimPosition =
+				aimingPlayerSrt.pos +
+				aimDirection * limitedDistance;
+			m_throwAimPosition.y =
+				m_field->GetHeight2(m_throwAimPosition);
+		}
+	}
+
+	// 左ボタンを離した瞬間に、選んだ距離に合わせて水平速度を弱めて投げる。
+	if (m_isAimingThrow &&
+		gameplayInput.IsMouseReleased(CInputManager::MOUSE_LEFT))
+	{
+		const int aimedFollowerIndex = m_aimedFollowerIndex;
+		const bool canThrow =
+			aimedFollowerIndex >= 0 &&
+			aimedFollowerIndex < static_cast<int>(m_followerCars.size()) &&
+			!m_followerCarStates[aimedFollowerIndex].isThrown &&
+			!ImGui::GetIO().WantCaptureMouse;
+
+		if (canThrow)
+		{
 			SRT playerSrt = m_player->getSRT();
 			GM31::GE::Collision::BoundingSphere playerSphere =
 				transformBSphere(m_localbsplayer, playerSrt);
-			Vector3 throwDirection = normalizeXZ(Vector3(
-				-std::sin(playerSrt.rot.y),
-				0.0f,
-				-std::cos(playerSrt.rot.y)));
+			const float maximumThrowDistance =
+				calculateMaximumThrowDistance(
+					m_throwHorizontalSpeed,
+					m_throwVerticalSpeed,
+					m_throwGravity,
+					playerSphere.radius * 0.75f);
+
+			Vector3 playerToAim =
+				m_throwAimPosition - playerSrt.pos;
+			playerToAim.y = 0.0f;
+			const float selectedThrowDistance = std::min(
+				lengthXZ(playerToAim),
+				maximumThrowDistance);
+			Vector3 throwDirection = normalizeXZ(playerToAim);
+
+			if (lengthXZ(throwDirection) <= 0.0001f)
+			{
+				throwDirection = normalizeXZ(Vector3(
+					-std::sin(playerSrt.rot.y),
+					0.0f,
+					-std::cos(playerSrt.rot.y)));
+			}
+
+			const float distanceRate =
+				(maximumThrowDistance > 0.0001f)
+				? std::clamp(
+					selectedThrowDistance / maximumThrowDistance,
+					0.0f,
+					1.0f)
+				: 0.0f;
 
 			FollowerCarState& followerState =
-				m_followerCarStates[nearestFollowerIndex];
+				m_followerCarStates[aimedFollowerIndex];
 			followerState.isThrown = true;
 			followerState.throwTime = 0.0f;
-			m_followerAvoidSides[nearestFollowerIndex] = 0;
+			m_followerAvoidSides[aimedFollowerIndex] = 0;
 			followerState.throwVelocity =
-				throwDirection * m_throwHorizontalSpeed;
+				throwDirection *
+				(m_throwHorizontalSpeed * distanceRate);
 			followerState.throwVelocity.y =
 				m_throwVerticalSpeed;
 
@@ -1274,16 +1539,19 @@ void WallScene::update(uint64_t deltatime)
 				launchMove);
 
 			SRT thrownCarSrt =
-				m_followerCars[nearestFollowerIndex]->getSRT();
+				m_followerCars[aimedFollowerIndex]->getSRT();
 			thrownCarSrt.pos.x = playerSrt.pos.x + launchMove.x;
 			thrownCarSrt.pos.z = playerSrt.pos.z + launchMove.z;
 			thrownCarSrt.pos.y =
 				playerSrt.pos.y + playerSphere.radius * 0.75f;
 			thrownCarSrt.rot = playerSrt.rot;
-			m_followerCars[nearestFollowerIndex]->setSRT(thrownCarSrt);
-			m_followerCars[nearestFollowerIndex]->setMove(
+			m_followerCars[aimedFollowerIndex]->setSRT(thrownCarSrt);
+			m_followerCars[aimedFollowerIndex]->setMove(
 				followerState.throwVelocity);
 		}
+
+		m_isAimingThrow = false;
+		m_aimedFollowerIndex = -1;
 	}
 
 	// 10台をプレイヤー後方の円形範囲へ集める。
@@ -1703,6 +1971,27 @@ void WallScene::draw(uint64_t deltatime)
 
 	Vector3 playerpos = m_player->getPos();
 
+	// 投擲照準中は、プレイヤーから選択中の着地点までを表示する。
+	if (m_isAimingThrow)
+	{
+		Vector3 aimStart = playerpos;
+		aimStart.y += 3.0f;
+		Vector3 aimMarker = m_throwAimPosition;
+		aimMarker.y = m_field->GetHeight2(aimMarker) + 3.0f;
+
+		Matrix4x4 identityMtx = Matrix4x4::Identity;
+		Segment aimLine(aimStart, aimMarker);
+		aimLine.SetWidth(3);
+		aimLine.Draw(identityMtx, Color(1.0f, 0.75f, 0.0f, 0.9f));
+
+		SphereDrawerDraw(
+			5.0f,
+			Color(1.0f, 0.5f, 0.0f, 0.85f),
+			aimMarker.x,
+			aimMarker.y,
+			aimMarker.z);
+	}
+
 	// 9側の「プレイヤーが乗っているセル」の表示を残す
 	{
 		std::array<Vector3, 4> cellVerts =
@@ -1968,6 +2257,9 @@ void WallScene::init()
 	m_playerWallCollisionStates.fill(0);
 	m_playerKnockbackVelocity = Vector3(0, 0, 0);
 	m_collisionParticles.Clear();
+	m_isAimingThrow = false;
+	m_aimedFollowerIndex = -1;
+	m_throwAimPosition = Vector3(0, 0, 0);
 
 	for (auto& followerState : m_followerCarStates)
 	{
