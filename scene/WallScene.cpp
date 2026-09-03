@@ -2068,6 +2068,8 @@ void WallScene::draw(uint64_t deltatime)
 		Matrix4x4 worldmtx = srt.GetMatrix();
 		Renderer::SetWorldMatrix(&worldmtx);
 
+		// 直前の体力バー描画から3Dモデル用シェーダへ戻す。
+		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
 		const char* followerMeshId =
 			(followerIndex % 2 == 0) ? "car001.x" : "car002.x";
 		MeshManager::getRenderer<CStaticMeshRenderer>(
