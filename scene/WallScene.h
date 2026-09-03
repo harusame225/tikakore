@@ -15,13 +15,15 @@
 #include "../gameobject/field.h"
 #include "../gameobject/wall.h"
 #include "../gameobject/enemy.h"
+#include "../gameobject/FollowerCar.h"
 
 
 class WallScene : public IScene
 {
 public:
 	static constexpr uint8_t WALLNUM = 4;
-	static constexpr int ENEMYMAX = 10;
+	static constexpr int ENEMYMAX = 25;
+	static constexpr int FOLLOWER_CAR_MAX = 10;
 
 	explicit WallScene();
 	void update(uint64_t deltatime) override;
@@ -54,9 +56,14 @@ private:
 	std::unique_ptr<player>	m_player;			//	プレイヤ
 	std::unique_ptr<field>	m_field;			//	フィールド
 	std::array<std::unique_ptr<wall>, WALLNUM>	m_walls;	//	ｗａｌｌ
-	std::vector<std::unique_ptr<enemy>>	m_enemies;
+
+	// 将来追加する敵AIと、現在プレイヤーへ追従する車を別管理する。
+	std::vector<std::unique_ptr<enemy>> m_enemies;
+	std::vector<std::unique_ptr<FollowerCar>> m_followerCars;
+
 	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
-	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 衝突開始時だけ演出を出すための前フレーム状態
+	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態
+	std::vector<uint8_t> m_playerFollowerCollisionStates;	// 追従車との接触状態
 	std::array<uint8_t, WALLNUM> m_playerWallCollisionStates{};	// プレイヤーと各壁の前フレーム接触状態
 
 	struct FollowerCarState
@@ -66,7 +73,7 @@ private:
 		float throwTime{ 0.0f };
 	};
 
-	std::array<FollowerCarState, ENEMYMAX> m_followerCarStates{};
+	std::array<FollowerCarState, FOLLOWER_CAR_MAX> m_followerCarStates{};
 	std::vector<Vector3> m_playerTrail;
 
 	// 追従と投擲の調整値。Debug Follower Carsから実行中に変更できる。
@@ -82,7 +89,7 @@ private:
 	// 衝突で受ける外力。強さと減衰率はデバッグUIから調整できる。
 	Vector3 m_playerKnockbackVelocity{ 0, 0, 0 };
 	float m_wallKnockbackPower{ 8.0f };
-	float m_enemyKnockbackPower{ 12.0f };
+	float m_followerKnockbackPower{ 12.0f };
 	float m_knockbackDamping{ 0.85f };
 
 	CollisionParticleSystem m_collisionParticles;
