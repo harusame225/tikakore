@@ -1663,7 +1663,7 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	// 投擲中と待機中の車を隊列から除外し、残った車を先頭側から詰め直す。
-	// 投げた車が着地すると、次のフレームから再び隊列へ加わる。
+	// 待機車は右クリック長押しで呼び戻した次のフレームから隊列へ加わる。
 	size_t nextFollowerFormationIndex = 0;
 	for (size_t followerIndex = 0;
 		followerIndex < m_followerCars.size();
