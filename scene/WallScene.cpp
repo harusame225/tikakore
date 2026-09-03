@@ -1203,7 +1203,8 @@ void WallScene::update(uint64_t deltatime)
 
 	// 左クリック時、まだ追従中の車からプレイヤーに最も近い1台を選ぶ。
 	auto& gameplayInput = CInputManager::GetInstance();
-	if (gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT))
+	if (gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT) &&
+		!ImGui::GetIO().WantCaptureMouse)
 	{
 		size_t nearestEnemyIndex = m_enemies.size();
 		float nearestDistanceSquared =
@@ -1339,10 +1340,13 @@ void WallScene::update(uint64_t deltatime)
 
 			follower->setSRT(followerSrt);
 			follower->setMove(followerState.throwVelocity);
+
+			GM31::GE::Collision::BoundingSphere updatedThrownSphere =
+				transformBSphere(m_localbsplayer, followerSrt);
 			follower->setWallHit(hasWallCollision(
 				walldatas,
-				followerSphere.radius,
-				followerSphere.center,
+				updatedThrownSphere.radius,
+				updatedThrownSphere.center,
 				Vector3(0, 0, 0)));
 			continue;
 		}
