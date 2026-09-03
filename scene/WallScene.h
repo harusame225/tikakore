@@ -49,7 +49,8 @@ private:
 	bool m_isTitle = true;
 	std::unique_ptr<CSprite> m_titleSprite;
 
-	Camera m_camera;									// 固定カメラ
+	Camera m_camera;									// プレイヤー追従カメラ
+	bool m_isTopDownCamera{ false };				// Cキーで切り替える見下ろし視点
 	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
 
 	std::unique_ptr<player>	m_player;			//	プレイヤ

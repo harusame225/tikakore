@@ -98,6 +98,23 @@ namespace {
 		Color(0.015f, 0.020f, 0.035f, 1.0f)	// 背景色
 	};
 
+	struct GameplayCameraSettings
+	{
+		float followDistance;
+		float followHeight;
+		float followRotateSpeed;
+		float topDownHeight;
+	};
+
+	// 通常視点と見下ろし視点の距離・高さはここで調整する。
+	const GameplayCameraSettings GAMEPLAY_CAMERA_SETTINGS
+	{
+		300.0f,	// followDistance: 通常視点のプレイヤー後方距離
+		50.0f,	// followHeight: 通常視点の高さ
+		0.05f,	// followRotateSpeed: 通常視点が旋回する速さ
+		500.0f	// topDownHeight: 見下ろし視点の高さ
+	};
+
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
 	// 遠距離呼び戻しの半径は、赤いサークルの半径にこの倍率を掛ける。
@@ -940,6 +957,14 @@ void WallScene::update(uint64_t deltatime)
 
 		// タイトル中はゲームを更新しない
 		return;
+	}
+
+	// Cキーを押した瞬間に、通常追従と見下ろし視点を切り替える。
+	// デバッグUIへ文字入力中は誤操作を防ぐため切り替えない。
+	if (!ImGui::GetIO().WantCaptureKeyboard &&
+		CInputManager::GetInstance().IsKeyTriggered(DIK_C))
+	{
+		m_isTopDownCamera = !m_isTopDownCamera;
 	}
 
 	// 壁データを作る
@@ -1886,49 +1911,67 @@ void WallScene::update(uint64_t deltatime)
 
 	m_collisionParticles.Update(deltatime);
 
-	// カメラ追従
+	// Cキーで切り替えたモードに合わせて、プレイヤーを追従する。
 	{
-		SRT playerSrt = m_player->getSRT();
+		const SRT playerSrt = m_player->getSRT();
 
-		const float cameraDistance = 300.0f;
-		const float cameraHeight = 50.0f;
+		if (m_isTopDownCamera)
+		{
+			// 真上から見下ろす場合、Y軸のUPベクトルは視線と平行になるため
+			// Z軸を画面上方向として使用する。
+			const Vector3 topDownCameraPosition =
+				playerSrt.pos +
+				Vector3(
+					0.0f,
+					GAMEPLAY_CAMERA_SETTINGS.topDownHeight,
+					0.0f);
 
-		// カメラが向きたい角度
-		float targetRot = playerSrt.rot.y + PI;
+			m_camera.SetPosition(topDownCameraPosition);
+			m_camera.SetLookat(playerSrt.pos);
+			m_camera.SetUP(Vector3(0.0f, 0.0f, 1.0f));
+		}
+		else
+		{
+			// カメラが向きたい角度
+			float targetRot = playerSrt.rot.y + PI;
 
-		// 現在のカメラ位置から現在角度を取得
-		Vector3 cameraPos = m_camera.GetPosition();
-		Vector3 cameraOffset = cameraPos - playerSrt.pos;
+			// 現在のカメラ位置から現在角度を取得
+			const Vector3 cameraPos = m_camera.GetPosition();
+			const Vector3 cameraOffset = cameraPos - playerSrt.pos;
 
-		float currentRot = std::atan2(
-			-cameraOffset.x,
-			-cameraOffset.z
-		);
+			float currentRot = std::atan2(
+				-cameraOffset.x,
+				-cameraOffset.z);
 
-		// 角度差を -PI ～ PI にする
-		float angleDiff = targetRot - currentRot;
+			// 角度差を -PI ～ PI にする
+			float angleDiff = targetRot - currentRot;
 
-		while (angleDiff > PI)
-			angleDiff -= PI * 2.0f;
+			while (angleDiff > PI)
+			{
+				angleDiff -= PI * 2.0f;
+			}
+			while (angleDiff < -PI)
+			{
+				angleDiff += PI * 2.0f;
+			}
 
-		while (angleDiff < -PI)
-			angleDiff += PI * 2.0f;
+			currentRot +=
+				angleDiff *
+				GAMEPLAY_CAMERA_SETTINGS.followRotateSpeed;
 
-		// カメラの回転速度
-		const float cameraRotateSpeed = 0.05f;
+			const Vector3 newCameraPos =
+				playerSrt.pos +
+				Vector3(
+					-std::sin(currentRot) *
+					GAMEPLAY_CAMERA_SETTINGS.followDistance,
+					GAMEPLAY_CAMERA_SETTINGS.followHeight,
+					-std::cos(currentRot) *
+					GAMEPLAY_CAMERA_SETTINGS.followDistance);
 
-		currentRot += angleDiff * cameraRotateSpeed;
-
-		Vector3 newCameraPos =
-			playerSrt.pos +
-			Vector3(
-				-std::sin(currentRot) * cameraDistance,
-				cameraHeight,
-				-std::cos(currentRot) * cameraDistance
-			);
-
-		m_camera.SetPosition(newCameraPos);
-		m_camera.SetLookat(playerSrt.pos);
+			m_camera.SetPosition(newCameraPos);
+			m_camera.SetLookat(playerSrt.pos);
+			m_camera.SetUP(Vector3(0.0f, 1.0f, 0.0f));
+		}
 	}
 }
 
@@ -2298,7 +2341,8 @@ void WallScene::init()
 		static_cast<int>(Application::GetHeight()),
 		"assets/texture/Title.png");
 
-	// カメラ(3D)の初期化
+	// カメラ(3D)の初期化。ゲーム開始時は従来の通常追従視点にする。
+	m_isTopDownCamera = false;
 	m_camera.Init();
 	m_camera.SetPosition(Vector3(0, 50, -300));
 	m_camera.SetLookat(Vector3(0, 0, 0));
