@@ -2258,13 +2258,21 @@ void WallScene::init()
 	m_field->init();
 
 
-	// 地面を囲む外周4枚だけを生成する。
+	// 外周4枚と、フィールド中央の障害物1枚を生成する。
 	constexpr float FIELD_SIZE_X = 1000.0f;
 	constexpr float FIELD_SIZE_Z = 1000.0f;
 	constexpr float BOUNDARY_WALL_HEIGHT = 100.0f;
 	constexpr float BOUNDARY_WALL_CENTER_Y = BOUNDARY_WALL_HEIGHT * 0.5f;
 	constexpr float FIELD_HALF_SIZE_X = FIELD_SIZE_X * 0.5f;
 	constexpr float FIELD_HALF_SIZE_Z = FIELD_SIZE_Z * 0.5f;
+	constexpr float CENTER_WALL_WIDTH = 300.0f;
+	constexpr float PLAYER_START_Z = 200.0f;
+
+	// 中央壁の中から開始しないよう、プレイヤーを手前側へ移動する。
+	SRT playerStartSrt = m_player->getSRT();
+	playerStartSrt.pos = Vector3(0.0f, 0.0f, PLAYER_START_Z);
+	playerStartSrt.pos.y = m_field->GetHeight2(playerStartSrt.pos);
+	m_player->setSRT(playerStartSrt);
 
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
@@ -2308,6 +2316,13 @@ void WallScene::init()
 			wallSrt.rot.y = PI * 0.5f;
 			m_walls[wcnt]->setwidth(
 				FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
+			break;
+
+		case 4:
+			// フィールド中央の障害物
+			wallSrt.pos = Vector3(
+				0.0f, BOUNDARY_WALL_CENTER_Y, 0.0f);
+			m_walls[wcnt]->setwidth(CENTER_WALL_WIDTH);
 			break;
 		}
 
