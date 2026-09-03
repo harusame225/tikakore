@@ -1,0 +1,174 @@
+#include "CollectibleItem.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+	// 収集アイテムの必要台数・大きさ・運搬速度はここで調整する。
+	const CollectibleItemSettings COLLECTIBLE_ITEM_SETTINGS
+	{
+		2,		// requiredFollowerCount: 運搬開始に必要な車の台数
+		1.2f,	// playerSizeMultiplier: プレイヤーに対するモデルの大きさ
+		1.8f,	// attachmentRadiusMultiplier: 車を円形配置する半径
+		55.0f,	// transportSpeed: リスポーン地点へ運ぶ速度（1秒あたり）
+		10.0f,	// arrivalDistance: 納品完了と判定する距離
+		10.0f	// labelHeightOffset: モデル上端から台数表示までの高さ
+	};
+
+	constexpr float TWO_PI = 6.28318530718f;
+}
+
+const CollectibleItemSettings& CollectibleItem::getSettings()
+{
+	return COLLECTIBLE_ITEM_SETTINGS;
+}
+
+void CollectibleItem::init()
+{
+	m_state = State::WaitingForFollowers;
+	m_attachedFollowerIndices.clear();
+	m_srt = SRT{};
+}
+
+void CollectibleItem::update(uint64_t delta)
+{
+	// 運搬先と地形高さが必要なため、移動更新はupdateTransportで行う。
+}
+
+void CollectibleItem::draw(uint64_t delta)
+{
+	// モデルと台数表示はWallSceneでまとめて描画する。
+}
+
+void CollectibleItem::dispose()
+{
+	m_attachedFollowerIndices.clear();
+	m_state = State::Delivered;
+}
+
+bool CollectibleItem::tryAttachFollower(size_t followerIndex)
+{
+	if (!isAcceptingFollowers())
+	{
+		return false;
+	}
+
+	if (std::find(
+		m_attachedFollowerIndices.begin(),
+		m_attachedFollowerIndices.end(),
+		followerIndex) != m_attachedFollowerIndices.end())
+	{
+		return false;
+	}
+
+	m_attachedFollowerIndices.push_back(followerIndex);
+	if (getAttachedFollowerCount() >= getRequiredFollowerCount())
+	{
+		m_state = State::Transporting;
+	}
+
+	return true;
+}
+
+bool CollectibleItem::updateTransport(
+	uint64_t delta,
+	const Vector3& targetPosition)
+{
+	if (!isTransporting())
+	{
+		return false;
+	}
+
+	Vector3 toTarget = targetPosition - m_srt.pos;
+	toTarget.y = 0.0f;
+	const float distance =
+		std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+	const float moveDistance =
+		COLLECTIBLE_ITEM_SETTINGS.transportSpeed *
+		(static_cast<float>(delta) / 1000.0f);
+
+	if (distance <= COLLECTIBLE_ITEM_SETTINGS.arrivalDistance ||
+		moveDistance >= distance)
+	{
+		m_srt.pos.x = targetPosition.x;
+		m_srt.pos.z = targetPosition.z;
+		m_state = State::Delivered;
+		return true;
+	}
+
+	if (distance > 0.0001f)
+	{
+		const Vector3 direction = toTarget * (1.0f / distance);
+		m_srt.pos.x += direction.x * moveDistance;
+		m_srt.pos.z += direction.z * moveDistance;
+		m_srt.rot.y = std::atan2(-direction.x, -direction.z);
+	}
+
+	return false;
+}
+
+bool CollectibleItem::isAcceptingFollowers() const
+{
+	return
+		m_state == State::WaitingForFollowers &&
+		getAttachedFollowerCount() < getRequiredFollowerCount();
+}
+
+bool CollectibleItem::isTransporting() const
+{
+	return m_state == State::Transporting;
+}
+
+bool CollectibleItem::isDelivered() const
+{
+	return m_state == State::Delivered;
+}
+
+int CollectibleItem::getAttachedFollowerCount() const
+{
+	return static_cast<int>(m_attachedFollowerIndices.size());
+}
+
+int CollectibleItem::getRequiredFollowerCount() const
+{
+	return COLLECTIBLE_ITEM_SETTINGS.requiredFollowerCount;
+}
+
+int CollectibleItem::getAttachmentSlot(size_t followerIndex) const
+{
+	const auto found = std::find(
+		m_attachedFollowerIndices.begin(),
+		m_attachedFollowerIndices.end(),
+		followerIndex);
+	if (found == m_attachedFollowerIndices.end())
+	{
+		return -1;
+	}
+
+	return static_cast<int>(
+		std::distance(m_attachedFollowerIndices.begin(), found));
+}
+
+Vector3 CollectibleItem::getAttachmentPosition(
+	size_t followerIndex,
+	float attachmentRadius) const
+{
+	const int slot = getAttachmentSlot(followerIndex);
+	if (slot < 0)
+	{
+		return m_srt.pos;
+	}
+
+	const int slotCount = std::max(getRequiredFollowerCount(), 1);
+	const float angle =
+		TWO_PI *
+		(static_cast<float>(slot) / static_cast<float>(slotCount));
+
+	return
+		m_srt.pos +
+		Vector3(
+			std::cos(angle) * attachmentRadius,
+			0.0f,
+			std::sin(angle) * attachmentRadius);
+}
