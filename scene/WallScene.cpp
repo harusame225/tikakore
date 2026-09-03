@@ -44,6 +44,24 @@ namespace {
 	constexpr float WALL_COLLISION_DEPTH = 2.0f;
 	constexpr float WALL_COLLISION_HALF_DEPTH = WALL_COLLISION_DEPTH * 0.5f;
 
+	struct SceneLightingSettings
+	{
+		Vector4 direction;
+		Color diffuseColor;
+		Color ambientColor;
+		Color backgroundColor;
+	};
+
+	// 薄暗いシーンの固定ライト設定。明るさや色はここで調整する。
+	// 時間を使った点滅処理は行わない。
+	const SceneLightingSettings SCENE_LIGHTING_SETTINGS
+	{
+		Vector4(0.35f, -1.0f, 0.25f, 0.0f),	// ライトの向き
+		Color(0.70f, 0.62f, 0.48f, 1.0f),		// 直接光の色と強さ
+		Color(0.10f, 0.11f, 0.14f, 1.0f),		// 環境光の色と強さ
+		Color(0.015f, 0.020f, 0.035f, 1.0f)	// 背景色
+	};
+
 	struct Load3DInfo {
 		std::string meshid{};
 		std::string filename;
@@ -2175,6 +2193,16 @@ void WallScene::init()
 {
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
+
+	// 固定ライトと暗い背景を設定する。毎フレーム値を変えないため点滅しない。
+	LIGHT sceneLight{};
+	sceneLight.Enable = true;
+	sceneLight.Direction = SCENE_LIGHTING_SETTINGS.direction;
+	sceneLight.Direction.Normalize();
+	sceneLight.Diffuse = SCENE_LIGHTING_SETTINGS.diffuseColor;
+	sceneLight.Ambient = SCENE_LIGHTING_SETTINGS.ambientColor;
+	Renderer::SetLight(sceneLight);
+	Renderer::SetClearColor(SCENE_LIGHTING_SETTINGS.backgroundColor);
 
 	// ウィンドウ全体を覆うタイトル画像を作成する。
 	m_titleSprite = std::make_unique<CSprite>(
