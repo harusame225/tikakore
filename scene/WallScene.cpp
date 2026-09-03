@@ -1363,14 +1363,26 @@ void WallScene::update(uint64_t deltatime)
 		currentPlayerPosition +
 		playerBackDirection * m_followDistance;
 
-	// 左ボタンを押した瞬間に、追従中で最も近い1台を投擲対象として固定する。
+	// 左ボタンを押している間、投擲可能範囲を赤い円で表示する。
 	auto& gameplayInput = CInputManager::GetInstance();
+	const bool isGameplayMouseInput = !ImGui::GetIO().WantCaptureMouse;
+	m_isThrowRangeVisible =
+		isGameplayMouseInput &&
+		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT) ||
+			gameplayInput.IsMousePressed(CInputManager::MOUSE_LEFT));
+
+	// 左ボタンを押した瞬間に、範囲内の追従車から最も近い1台を固定する。
 	if (gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT) &&
-		!ImGui::GetIO().WantCaptureMouse)
+		isGameplayMouseInput)
 	{
+		m_isAimingThrow = false;
+		m_aimedFollowerIndex = -1;
+
 		size_t nearestFollowerIndex = m_followerCars.size();
 		float nearestDistanceSquared =
 			std::numeric_limits<float>::max();
+		const float throwSelectionRadiusSquared =
+			m_throwSelectionRadius * m_throwSelectionRadius;
 
 		for (size_t followerIndex = 0;
 			followerIndex < m_followerCars.size();
@@ -1389,6 +1401,12 @@ void WallScene::update(uint64_t deltatime)
 			const float distanceSquared =
 				playerToFollower.x * playerToFollower.x +
 				playerToFollower.z * playerToFollower.z;
+
+			// 赤い円の外側にいるフォロワーは投擲候補にしない。
+			if (distanceSquared > throwSelectionRadiusSquared)
+			{
+				continue;
+			}
 
 			if (distanceSquared < nearestDistanceSquared)
 			{
@@ -1990,6 +2008,42 @@ void WallScene::draw(uint64_t deltatime)
 
 	Vector3 playerpos = m_player->getPos();
 
+	// 左ボタンを押している間、投げられるフォロワーの検索範囲を赤い円で表示する。
+	if (m_isThrowRangeVisible)
+	{
+		constexpr int THROW_RANGE_CIRCLE_SEGMENTS = 64;
+		Matrix4x4 identityMtx = Matrix4x4::Identity;
+
+		for (int segmentIndex = 0;
+			segmentIndex < THROW_RANGE_CIRCLE_SEGMENTS;
+			++segmentIndex)
+		{
+			const float startAngle =
+				PI * 2.0f * static_cast<float>(segmentIndex) /
+				static_cast<float>(THROW_RANGE_CIRCLE_SEGMENTS);
+			const float endAngle =
+				PI * 2.0f * static_cast<float>(segmentIndex + 1) /
+				static_cast<float>(THROW_RANGE_CIRCLE_SEGMENTS);
+
+			Vector3 circleStart(
+				playerpos.x + std::cos(startAngle) * m_throwSelectionRadius,
+				0.0f,
+				playerpos.z + std::sin(startAngle) * m_throwSelectionRadius);
+			Vector3 circleEnd(
+				playerpos.x + std::cos(endAngle) * m_throwSelectionRadius,
+				0.0f,
+				playerpos.z + std::sin(endAngle) * m_throwSelectionRadius);
+			circleStart.y = m_field->GetHeight2(circleStart) + 1.5f;
+			circleEnd.y = m_field->GetHeight2(circleEnd) + 1.5f;
+
+			Segment rangeSegment(circleStart, circleEnd);
+			rangeSegment.SetWidth(4);
+			rangeSegment.Draw(
+				identityMtx,
+				Color(1.0f, 0.0f, 0.0f, 0.9f));
+		}
+	}
+
 	// 投擲照準中は、プレイヤーから選択中の着地点までを表示する。
 	if (m_isAimingThrow)
 	{
@@ -2245,11 +2299,6 @@ void WallScene::init()
 		DebugKnockback();
 		});
 
-	// 追従間隔、速度、投げる強さを実行中に調整する。
-	DebugUI::RedistDebugFunction([this]() {
-		DebugFollowerCars();
-		});
-
 	// 9側のフリーカメラ
 	DebugUI::RedistDebugFunction([this]() {
 		DebugFreeCamera();
@@ -2277,6 +2326,7 @@ void WallScene::init()
 	m_playerKnockbackVelocity = Vector3(0, 0, 0);
 	m_collisionParticles.Clear();
 	m_isAimingThrow = false;
+	m_isThrowRangeVisible = false;
 	m_aimedFollowerIndex = -1;
 	m_throwAimPosition = Vector3(0, 0, 0);
 
@@ -2438,55 +2488,6 @@ void WallScene::DebugKnockback()
 		&m_knockbackDamping,
 		0.0f,
 		0.99f);
-
-	ImGui::End();
-}
-
-// 追従車と投擲のパラメータ調整
-void WallScene::DebugFollowerCars()
-{
-	ImGui::Begin("Debug Follower Cars");
-
-	ImGui::SliderFloat(
-		"Follow distance",
-		&m_followDistance,
-		15.0f,
-		100.0f);
-	ImGui::SliderFloat(
-		"Group radius",
-		&m_followGroupRadius,
-		5.0f,
-		80.0f);
-	ImGui::SliderFloat(
-		"Follower scale",
-		&m_followerScale,
-		0.2f,
-		0.8f);
-	ImGui::SliderFloat(
-		"Follow speed",
-		&m_followSpeed,
-		0.1f,
-		5.0f);
-	ImGui::SliderFloat(
-		"Follow max speed",
-		&m_followMaxSpeed,
-		0.5f,
-		10.0f);
-	ImGui::SliderFloat(
-		"Throw horizontal speed",
-		&m_throwHorizontalSpeed,
-		0.0f,
-		20.0f);
-	ImGui::SliderFloat(
-		"Throw vertical speed",
-		&m_throwVerticalSpeed,
-		0.0f,
-		20.0f);
-	ImGui::SliderFloat(
-		"Throw gravity",
-		&m_throwGravity,
-		0.01f,
-		1.0f);
 
 	ImGui::End();
 }
