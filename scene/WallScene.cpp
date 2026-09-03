@@ -1152,9 +1152,9 @@ void WallScene::update(uint64_t deltatime)
 	const SRT currentPlayerSrt = m_player->getSRT();
 	const Vector3 currentPlayerPosition = currentPlayerSrt.pos;
 	const Vector3 playerBackDirection(
-		std::sinf(currentPlayerSrt.rot.y),
+		std::sin(currentPlayerSrt.rot.y),
 		0.0f,
-		std::cosf(currentPlayerSrt.rot.y));
+		std::cos(currentPlayerSrt.rot.y));
 	const Vector3 followGroupCenter =
 		currentPlayerPosition +
 		playerBackDirection * m_followDistance;
@@ -1199,9 +1199,9 @@ void WallScene::update(uint64_t deltatime)
 			GM31::GE::Collision::BoundingSphere playerSphere =
 				transformBSphere(m_localbsplayer, playerSrt);
 			Vector3 throwDirection = normalizeXZ(Vector3(
-				-std::sinf(playerSrt.rot.y),
+				-std::sin(playerSrt.rot.y),
 				0.0f,
-				-std::cosf(playerSrt.rot.y)));
+				-std::cos(playerSrt.rot.y)));
 
 			FollowerCarState& followerState =
 				m_followerCarStates[nearestFollowerIndex];
@@ -1328,9 +1328,9 @@ void WallScene::update(uint64_t deltatime)
 		Vector3 targetPosition =
 			followGroupCenter +
 			Vector3(
-				std::cosf(followerAngle) * followerRadius,
+				std::cos(followerAngle) * followerRadius,
 				0.0f,
-				std::sinf(followerAngle) * followerRadius);
+				std::sin(followerAngle) * followerRadius);
 		Vector3 targetDirection =
 			targetPosition - followerSrt.pos;
 		targetDirection.y = 0.0f;
@@ -1498,9 +1498,9 @@ void WallScene::update(uint64_t deltatime)
 		Vector3 newCameraPos =
 			playerSrt.pos +
 			Vector3(
-				-std::sinf(currentRot) * cameraDistance,
+				-std::sin(currentRot) * cameraDistance,
 				cameraHeight,
-				-std::cosf(currentRot) * cameraDistance
+				-std::cos(currentRot) * cameraDistance
 			);
 
 		m_camera.SetPosition(newCameraPos);
@@ -1854,9 +1854,9 @@ void WallScene::init()
 
 	const SRT initialPlayerSrt = m_player->getSRT();
 	const Vector3 initialBackDirection(
-		std::sinf(initialPlayerSrt.rot.y),
+		std::sin(initialPlayerSrt.rot.y),
 		0.0f,
-		std::cosf(initialPlayerSrt.rot.y));
+		std::cos(initialPlayerSrt.rot.y));
 	const Vector3 initialGroupCenter =
 		initialPlayerSrt.pos +
 		initialBackDirection * m_followDistance;
@@ -1882,9 +1882,9 @@ void WallScene::init()
 		followerSrt.pos =
 			initialGroupCenter +
 			Vector3(
-				std::cosf(followerAngle) * followerRadius,
+				std::cos(followerAngle) * followerRadius,
 				0.0f,
-				std::sinf(followerAngle) * followerRadius);
+				std::sin(followerAngle) * followerRadius);
 		followerSrt.pos.y =
 			m_field->GetHeight2(followerSrt.pos);
 		followerSrt.rot = initialPlayerSrt.rot;
