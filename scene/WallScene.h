@@ -90,7 +90,7 @@ private:
 
 	CollisionParticleSystem m_collisionParticles;
 
-	GM31::GE::Collision::BoundingSphere m_localbsplayer{};		// BS PLAYER
+	GM31::GE::Collision::BoundingSphere m_localbsplayer{}; // BS PLAYER
 
 };
 
