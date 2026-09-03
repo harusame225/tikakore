@@ -1405,12 +1405,16 @@ void WallScene::update(uint64_t deltatime)
 
 			const GM31::GE::Collision::BoundingSphere playerSphere =
 				transformBSphere(m_localbsplayer, currentPlayerSrt);
-			const float maximumThrowDistance =
+			const float launchOffsetDistance =
+				playerSphere.radius * 1.5f;
+			const float maximumFlightDistance =
 				calculateMaximumThrowDistance(
 					m_throwHorizontalSpeed,
 					m_throwVerticalSpeed,
 					m_throwGravity,
 					playerSphere.radius * 0.75f);
+			const float maximumThrowDistance =
+				launchOffsetDistance + maximumFlightDistance;
 			const Vector3 playerForward = normalizeXZ(Vector3(
 				-std::sin(currentPlayerSrt.rot.y),
 				0.0f,
@@ -1432,12 +1436,16 @@ void WallScene::update(uint64_t deltatime)
 		const SRT aimingPlayerSrt = m_player->getSRT();
 		const GM31::GE::Collision::BoundingSphere playerSphere =
 			transformBSphere(m_localbsplayer, aimingPlayerSrt);
-		const float maximumThrowDistance =
+		const float launchOffsetDistance =
+			playerSphere.radius * 1.5f;
+		const float maximumFlightDistance =
 			calculateMaximumThrowDistance(
 				m_throwHorizontalSpeed,
 				m_throwVerticalSpeed,
 				m_throwGravity,
 				playerSphere.radius * 0.75f);
+		const float maximumThrowDistance =
+			launchOffsetDistance + maximumFlightDistance;
 
 		Vector3 mouseGroundPosition;
 		if (calculateMouseGroundPosition(
@@ -1487,12 +1495,16 @@ void WallScene::update(uint64_t deltatime)
 			SRT playerSrt = m_player->getSRT();
 			GM31::GE::Collision::BoundingSphere playerSphere =
 				transformBSphere(m_localbsplayer, playerSrt);
-			const float maximumThrowDistance =
+			const float launchOffsetDistance =
+				playerSphere.radius * 1.5f;
+			const float maximumFlightDistance =
 				calculateMaximumThrowDistance(
 					m_throwHorizontalSpeed,
 					m_throwVerticalSpeed,
 					m_throwGravity,
 					playerSphere.radius * 0.75f);
+			const float maximumThrowDistance =
+				launchOffsetDistance + maximumFlightDistance;
 
 			Vector3 playerToAim =
 				m_throwAimPosition - playerSrt.pos;
@@ -1510,10 +1522,17 @@ void WallScene::update(uint64_t deltatime)
 					-std::cos(playerSrt.rot.y)));
 			}
 
+			// 目標までの距離から持ち上げ位置を引き、実際の飛行距離だけで初速を決める。
+			const float selectedLaunchDistance = std::min(
+				launchOffsetDistance,
+				selectedThrowDistance);
+			const float selectedFlightDistance = std::max(
+				selectedThrowDistance - selectedLaunchDistance,
+				0.0f);
 			const float distanceRate =
-				(maximumThrowDistance > 0.0001f)
+				(maximumFlightDistance > 0.0001f)
 				? std::clamp(
-					selectedThrowDistance / maximumThrowDistance,
+					selectedFlightDistance / maximumFlightDistance,
 					0.0f,
 					1.0f)
 				: 0.0f;
@@ -1529,9 +1548,9 @@ void WallScene::update(uint64_t deltatime)
 			followerState.throwVelocity.y =
 				m_throwVerticalSpeed;
 
-			// プレイヤーの少し前・上へ持ち上げてから投げ始める。
+			// 手前を選んだ場合は持ち上げ位置も縮め、照準地点と着地点を合わせる。
 			Vector3 launchMove =
-				throwDirection * (playerSphere.radius * 1.5f);
+				throwDirection * selectedLaunchDistance;
 			launchMove = calculateWallSlidingMove(
 				walldatas,
 				playerSphere.radius,
