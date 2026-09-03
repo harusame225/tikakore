@@ -63,7 +63,6 @@ private:
 
 	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態
-	std::vector<uint8_t> m_playerFollowerCollisionStates;	// 追従車との接触状態
 	std::array<uint8_t, WALLNUM> m_playerWallCollisionStates{};	// プレイヤーと各壁の前フレーム接触状態
 
 	struct FollowerCarState
@@ -74,11 +73,12 @@ private:
 	};
 
 	std::array<FollowerCarState, FOLLOWER_CAR_MAX> m_followerCarStates{};
-	std::vector<Vector3> m_playerTrail;
+	std::array<int, FOLLOWER_CAR_MAX> m_followerAvoidSides{};	// フォロワーごとの壁回避方向（-1:右、0:なし、1:左）
 
 	// 追従と投擲の調整値。Debug Follower Carsから実行中に変更できる。
-	float m_followSpacing{ 45.0f };
-	float m_trailSampleDistance{ 3.0f };
+	float m_followDistance{ 45.0f };
+	float m_followGroupRadius{ 28.0f };
+	float m_followerScale{ 0.45f };
 	float m_followSpeed{ 1.2f };
 	float m_followCatchUpRate{ 0.025f };
 	float m_followMaxSpeed{ 4.0f };
@@ -89,7 +89,6 @@ private:
 	// 衝突で受ける外力。強さと減衰率はデバッグUIから調整できる。
 	Vector3 m_playerKnockbackVelocity{ 0, 0, 0 };
 	float m_wallKnockbackPower{ 8.0f };
-	float m_followerKnockbackPower{ 12.0f };
 	float m_knockbackDamping{ 0.85f };
 
 	CollisionParticleSystem m_collisionParticles;
