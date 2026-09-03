@@ -63,7 +63,7 @@ namespace {
 	};
 
 	// 右クリックを長押ししたと判定するまでの時間。
-	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 350;
+	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
 	// 遠距離呼び戻しの半径は、赤いサークルの半径にこの倍率を掛ける。
 	constexpr float LONG_RECALL_RADIUS_MULTIPLIER = 2.5f;
 
