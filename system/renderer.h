@@ -149,6 +149,8 @@ private:
     static ComPtr<ID3D11Buffer> m_MaterialBuffer;
     static ComPtr<ID3D11Buffer> m_LightBuffer;
 
+    static Color m_ClearColor;
+
     static ComPtr<ID3D11DepthStencilState> m_DepthStateEnable;
     static ComPtr<ID3D11DepthStencilState> m_DepthStateDisable;
 
@@ -170,6 +172,7 @@ public:
     static void SetProjectionMatrix(Matrix4x4* ProjectionMatrix);
     static void SetMaterial(MATERIAL Material);
     static void SetLight(LIGHT Light);
+    static void SetClearColor(const Color& ClearColor);
     static ID3D11Device* GetDevice(void) { return m_Device.Get(); }
     static ID3D11DeviceContext* GetDeviceContext(void) { return m_DeviceContext.Get(); }
     static void SetBlendState(int nBlendState);

@@ -35,6 +35,7 @@ ComPtr<ID3D11BlendState> Renderer::m_BlendState[MAX_BLENDSTATE];
 ComPtr<ID3D11BlendState> Renderer::m_BlendStateATC;
 
 LIGHT Renderer::m_Light;
+Color Renderer::m_ClearColor = Color(0.10f, 0.18f, 0.55f, 1.0f);
 
 //------------------------------------------------------------------------------
 // Renderer クラスの各関数の実装
@@ -268,7 +269,13 @@ void Renderer::Dispose()
  */
 void Renderer::Begin()
 {
-    float clearColor[4] = { 0.10f, 0.18f, 0.55f, 1.0f };
+    const float clearColor[4] =
+    {
+        m_ClearColor.x,
+        m_ClearColor.y,
+        m_ClearColor.z,
+        m_ClearColor.w
+    };
 
     m_DeviceContext->ClearRenderTargetView(m_RenderTargetView.Get(), clearColor);
     m_DeviceContext->ClearDepthStencilView(m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
@@ -386,6 +393,15 @@ void Renderer::SetLight(LIGHT Light)
     m_DeviceContext->VSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
     m_DeviceContext->PSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
     m_Light = Light;
+}
+
+/**
+ * @brief 画面を消去するときの背景色を設定します。
+ * @param ClearColor 背景色
+ */
+void Renderer::SetClearColor(const Color& ClearColor)
+{
+    m_ClearColor = ClearColor;
 }
 
 /**
