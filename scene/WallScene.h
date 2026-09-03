@@ -38,6 +38,7 @@ public:
 	}
 
 	void DebugWalls();
+	void DebugKnockback();
 	void DebugFreeCamera();
 	void DebugField();
 	void DebugFieldUnduration();
@@ -56,6 +57,12 @@ private:
 	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 衝突開始時だけ演出を出すための前フレーム状態
 	std::array<uint8_t, WALLNUM> m_playerWallCollisionStates{};	// プレイヤーと各壁の前フレーム接触状態
+
+	// 衝突で受ける外力。強さと減衰率はデバッグUIから調整できる。
+	Vector3 m_playerKnockbackVelocity{ 0, 0, 0 };
+	float m_wallKnockbackPower{ 8.0f };
+	float m_enemyKnockbackPower{ 12.0f };
+	float m_knockbackDamping{ 0.85f };
 
 	CollisionParticleSystem m_collisionParticles;
 
