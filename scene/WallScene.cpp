@@ -861,6 +861,11 @@ WallScene::WallScene()
 
 void WallScene::update(uint64_t deltatime)
 {
+	const FollowerCarSettings& followerSettings =
+		FollowerCar::getSettings();
+	const float throwSelectionRadius =
+		player::getThrowSelectionRadius();
+
 	// =========================
    // タイトル画面
    // =========================
@@ -1361,7 +1366,7 @@ void WallScene::update(uint64_t deltatime)
 		std::cos(currentPlayerSrt.rot.y));
 	const Vector3 followGroupCenter =
 		currentPlayerPosition +
-		playerBackDirection * m_followDistance;
+		playerBackDirection * followerSettings.followDistance;
 
 	// 左ボタンを押している間、投擲可能範囲を赤い円で表示する。
 	auto& gameplayInput = CInputManager::GetInstance();
@@ -1382,7 +1387,7 @@ void WallScene::update(uint64_t deltatime)
 		float nearestDistanceSquared =
 			std::numeric_limits<float>::max();
 		const float throwSelectionRadiusSquared =
-			m_throwSelectionRadius * m_throwSelectionRadius;
+			throwSelectionRadius * throwSelectionRadius;
 
 		for (size_t followerIndex = 0;
 			followerIndex < m_followerCars.size();
@@ -1427,9 +1432,9 @@ void WallScene::update(uint64_t deltatime)
 				playerSphere.radius * 1.5f;
 			const float maximumFlightDistance =
 				calculateMaximumThrowDistance(
-					m_throwHorizontalSpeed,
-					m_throwVerticalSpeed,
-					m_throwGravity,
+					followerSettings.throwHorizontalSpeed,
+					followerSettings.throwVerticalSpeed,
+					followerSettings.throwGravity,
 					playerSphere.radius * 0.75f);
 			const float maximumThrowDistance =
 				launchOffsetDistance + maximumFlightDistance;
@@ -1458,9 +1463,9 @@ void WallScene::update(uint64_t deltatime)
 			playerSphere.radius * 1.5f;
 		const float maximumFlightDistance =
 			calculateMaximumThrowDistance(
-				m_throwHorizontalSpeed,
-				m_throwVerticalSpeed,
-				m_throwGravity,
+				followerSettings.throwHorizontalSpeed,
+				followerSettings.throwVerticalSpeed,
+				followerSettings.throwGravity,
 				playerSphere.radius * 0.75f);
 		const float maximumThrowDistance =
 			launchOffsetDistance + maximumFlightDistance;
@@ -1517,9 +1522,9 @@ void WallScene::update(uint64_t deltatime)
 				playerSphere.radius * 1.5f;
 			const float maximumFlightDistance =
 				calculateMaximumThrowDistance(
-					m_throwHorizontalSpeed,
-					m_throwVerticalSpeed,
-					m_throwGravity,
+					followerSettings.throwHorizontalSpeed,
+					followerSettings.throwVerticalSpeed,
+					followerSettings.throwGravity,
 					playerSphere.radius * 0.75f);
 			const float maximumThrowDistance =
 				launchOffsetDistance + maximumFlightDistance;
@@ -1562,9 +1567,9 @@ void WallScene::update(uint64_t deltatime)
 			m_followerAvoidSides[aimedFollowerIndex] = 0;
 			followerState.throwVelocity =
 				throwDirection *
-				(m_throwHorizontalSpeed * distanceRate);
+				(followerSettings.throwHorizontalSpeed * distanceRate);
 			followerState.throwVelocity.y =
-				m_throwVerticalSpeed;
+				followerSettings.throwVerticalSpeed;
 
 			// 手前を選んだ場合は持ち上げ位置も縮め、照準地点と着地点を合わせる。
 			Vector3 launchMove =
@@ -1601,9 +1606,9 @@ void WallScene::update(uint64_t deltatime)
 			m_followerCarStates[followerIndex];
 		SRT followerSrt = follower->getSRT();
 		followerSrt.scale = Vector3(
-			m_followerScale,
-			m_followerScale,
-			m_followerScale);
+			followerSettings.followerScale,
+			followerSettings.followerScale,
+			followerSettings.followerScale);
 		GM31::GE::Collision::BoundingSphere followerSphere =
 			transformBSphere(m_localbsplayer, followerSrt);
 		const bool wasFollowerWallHit = follower->isWallHit();
@@ -1672,7 +1677,7 @@ void WallScene::update(uint64_t deltatime)
 			followerSrt.pos.y +=
 				followerState.throwVelocity.y * frameScale;
 			followerState.throwVelocity.y -=
-				m_throwGravity * frameScale;
+				followerSettings.throwGravity * frameScale;
 			followerState.throwTime +=
 				static_cast<float>(deltatime) / 1000.0f;
 
@@ -1716,7 +1721,7 @@ void WallScene::update(uint64_t deltatime)
 			(static_cast<float>(followerIndex) + 0.5f) /
 			static_cast<float>(m_followerCars.size());
 		const float followerRadius =
-			m_followGroupRadius * std::sqrt(followerRatio);
+			followerSettings.followGroupRadius * std::sqrt(followerRatio);
 		const float followerAngle =
 			GOLDEN_ANGLE * static_cast<float>(followerIndex);
 
@@ -1738,9 +1743,9 @@ void WallScene::update(uint64_t deltatime)
 			const Vector3 followDirection =
 				normalizeXZ(targetDirection);
 			const float currentFollowSpeed = std::min(
-				m_followMaxSpeed,
-				m_followSpeed +
-				targetDistance * m_followCatchUpRate);
+				followerSettings.followMaxSpeed,
+				followerSettings.followSpeed +
+				targetDistance * followerSettings.followCatchUpRate);
 			const float moveDistance = std::min(
 				targetDistance,
 				currentFollowSpeed * frameScale);
@@ -1938,6 +1943,9 @@ void WallScene::update(uint64_t deltatime)
 
 void WallScene::draw(uint64_t deltatime)
 {
+	const float throwSelectionRadius =
+		player::getThrowSelectionRadius();
+
 	if (m_isTitle)
 	{
 		Renderer::SetDepthEnable(false);
@@ -2026,13 +2034,13 @@ void WallScene::draw(uint64_t deltatime)
 				static_cast<float>(THROW_RANGE_CIRCLE_SEGMENTS);
 
 			Vector3 circleStart(
-				playerpos.x + std::cos(startAngle) * m_throwSelectionRadius,
+				playerpos.x + std::cos(startAngle) * throwSelectionRadius,
 				0.0f,
-				playerpos.z + std::sin(startAngle) * m_throwSelectionRadius);
+				playerpos.z + std::sin(startAngle) * throwSelectionRadius);
 			Vector3 circleEnd(
-				playerpos.x + std::cos(endAngle) * m_throwSelectionRadius,
+				playerpos.x + std::cos(endAngle) * throwSelectionRadius,
 				0.0f,
-				playerpos.z + std::sin(endAngle) * m_throwSelectionRadius);
+				playerpos.z + std::sin(endAngle) * throwSelectionRadius);
 			circleStart.y = m_field->GetHeight2(circleStart) + 1.5f;
 			circleEnd.y = m_field->GetHeight2(circleEnd) + 1.5f;
 
@@ -2162,6 +2170,9 @@ void WallScene::draw(uint64_t deltatime)
 
 void WallScene::init()
 {
+	const FollowerCarSettings& followerSettings =
+		FollowerCar::getSettings();
+
 	// ウィンドウ全体を覆うタイトル画像を作成する。
 	m_titleSprite = std::make_unique<CSprite>(
 		static_cast<int>(Application::GetWidth()),
@@ -2343,7 +2354,7 @@ void WallScene::init()
 		std::cos(initialPlayerSrt.rot.y));
 	const Vector3 initialGroupCenter =
 		initialPlayerSrt.pos +
-		initialBackDirection * m_followDistance;
+		initialBackDirection * followerSettings.followDistance;
 	constexpr float GOLDEN_ANGLE = 2.39996323f;
 
 	for (int followerIndex = 0;
@@ -2358,7 +2369,7 @@ void WallScene::init()
 			(static_cast<float>(followerIndex) + 0.5f) /
 			static_cast<float>(FOLLOWER_CAR_MAX);
 		const float followerRadius =
-			m_followGroupRadius * std::sqrt(followerRatio);
+			followerSettings.followGroupRadius * std::sqrt(followerRatio);
 		const float followerAngle =
 			GOLDEN_ANGLE * static_cast<float>(followerIndex);
 
@@ -2373,9 +2384,9 @@ void WallScene::init()
 			m_field->GetHeight2(followerSrt.pos);
 		followerSrt.rot = initialPlayerSrt.rot;
 		followerSrt.scale = Vector3(
-			m_followerScale,
-			m_followerScale,
-			m_followerScale);
+			followerSettings.followerScale,
+			followerSettings.followerScale,
+			followerSettings.followerScale);
 
 		follower->setSRT(followerSrt);
 		m_followerCars.push_back(std::move(follower));
