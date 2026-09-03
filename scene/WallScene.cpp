@@ -240,6 +240,57 @@ namespace {
 		return Vector3(v.x / length, 0, v.z / length);
 	}
 
+	// 高速で投げた球が薄い壁を1フレームで飛び越えないよう、
+	// 移動経路を球の半径より短い間隔に分けて最初の衝突まで進める。
+	bool calculateSweptWallMove(
+		std::vector<WallData>& walldatas,
+		float radius,
+		const Vector3& pos,
+		const Vector3& desiredMove,
+		Vector3& resolvedMove,
+		WallCollision& firstCollision)
+	{
+		resolvedMove = Vector3(0, 0, 0);
+
+		const float moveLength = lengthXZ(desiredMove);
+		if (moveLength <= 0.0001f)
+		{
+			return false;
+		}
+
+		const float maximumStepDistance =
+			std::max(radius * 0.5f, 0.5f);
+		const int stepCount = std::max(
+			1,
+			static_cast<int>(std::ceil(
+				moveLength / maximumStepDistance)));
+		const Vector3 stepMove =
+			desiredMove * (1.0f / static_cast<float>(stepCount));
+		Vector3 currentPosition = pos;
+
+		for (int stepIndex = 0; stepIndex < stepCount; ++stepIndex)
+		{
+			std::vector<WallCollision> collisions =
+				checkWallCollision(
+					walldatas,
+					radius,
+					currentPosition,
+					stepMove);
+
+			if (!collisions.empty())
+			{
+				firstCollision = collisions.front();
+				resolvedMove = currentPosition - pos;
+				return true;
+			}
+
+			currentPosition = currentPosition + stepMove;
+		}
+
+		resolvedMove = currentPosition - pos;
+		return false;
+	}
+
 
 	// 壁の内側に入ってしまった球を、壁の外側へ押し戻す
 	// 戻り値は現在位置へ加算する補正移動量
@@ -1259,19 +1310,50 @@ void WallScene::update(uint64_t deltatime)
 				0.0f,
 				followerState.throwVelocity.z * frameScale);
 
-			Vector3 resolvedHorizontalMove =
-				calculateWallSlidingMove(
-					walldatas,
-					followerSphere.radius,
-					followerSphere.center,
-					horizontalMove);
+			Vector3 resolvedHorizontalMove(0, 0, 0);
+			WallCollision thrownWallCollision{};
+			const bool hitWall = calculateSweptWallMove(
+				walldatas,
+				followerSphere.radius,
+				followerSphere.center,
+				horizontalMove,
+				resolvedHorizontalMove,
+				thrownWallCollision);
 
-			if (lengthXZ(
-				resolvedHorizontalMove - horizontalMove) > 0.01f)
+			if (hitWall)
 			{
-				// 外周壁へ当たった場合は、水平速度を弱く反転させる。
-				followerState.throwVelocity.x *= -0.35f;
-				followerState.throwVelocity.z *= -0.35f;
+				const Vector3 impactCenter =
+					followerSphere.center + resolvedHorizontalMove;
+				Vector3 wallToFollower =
+					impactCenter - thrownWallCollision.intersectionPoint;
+				wallToFollower.y = 0.0f;
+
+				Vector3 wallNormal = normalizeXZ(wallToFollower);
+				if (lengthXZ(wallNormal) <= 0.0001f)
+				{
+					wallNormal = normalizeXZ(horizontalMove * -1.0f);
+					wallToFollower = wallNormal;
+				}
+
+				// プレイヤーが壁へ当たったときと同じ火花を接触位置から出す。
+				Vector3 sparkPosition =
+					thrownWallCollision.intersectionPoint;
+				sparkPosition.y += followerSphere.radius * 0.15f;
+				m_collisionParticles.Emit(
+					sparkPosition,
+					wallToFollower);
+
+				// 壁の法線で反射させ、少し減速して跳ね返す。
+				const float velocityAlongNormal =
+					followerState.throwVelocity.x * wallNormal.x +
+					followerState.throwVelocity.z * wallNormal.z;
+				Vector3 reflectedVelocity =
+					followerState.throwVelocity -
+					wallNormal * (velocityAlongNormal * 2.0f);
+				followerState.throwVelocity.x =
+					reflectedVelocity.x * 0.35f;
+				followerState.throwVelocity.z =
+					reflectedVelocity.z * 0.35f;
 			}
 
 			followerSrt.pos.x += resolvedHorizontalMove.x;
@@ -1306,11 +1388,13 @@ void WallScene::update(uint64_t deltatime)
 
 			GM31::GE::Collision::BoundingSphere updatedThrownSphere =
 				transformBSphere(m_localbsplayer, followerSrt);
-			follower->setWallHit(hasWallCollision(
-				walldatas,
-				updatedThrownSphere.radius,
-				updatedThrownSphere.center,
-				Vector3(0, 0, 0)));
+			follower->setWallHit(
+				hitWall ||
+				hasWallCollision(
+					walldatas,
+					updatedThrownSphere.radius,
+					updatedThrownSphere.center,
+					Vector3(0, 0, 0)));
 			continue;
 		}
 
