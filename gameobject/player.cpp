@@ -7,6 +7,17 @@
 #include	"../system/Inputmanager.h"	
 #include "..\system\camera.h"
 
+namespace
+{
+	// ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ã‚’ä¸­å¿ƒã¨ã—ãŸèµ¤ã„æŠ•æ“²å¯èƒ½ç¯„å›²ã®åŠå¾„ã€‚
+	constexpr float THROW_SELECTION_RADIUS = 90.0f;
+}
+
+float player::getThrowSelectionRadius()
+{
+	return THROW_SELECTION_RADIUS;
+}
+
 void player::init() {
 
 	m_srt.pos = Vector3(0, 0, 0);
@@ -18,16 +29,16 @@ void player::update(uint64_t dt) {
 
     auto& input = CInputManager::GetInstance();
 
-    // 1. ƒL[“ü—Í‚©‚çˆÚ“®ƒxƒNƒgƒ‹iƒ[ƒJƒ‹j‚ğŒˆ’è
+    // 1. ã‚­ãƒ¼å…¥åŠ›ã‹ã‚‰ç§»å‹•ãƒ™ã‚¯ãƒˆãƒ«ï¼ˆãƒ­ãƒ¼ã‚«ãƒ«ï¼‰ã‚’æ±ºå®š
     float inputX = 0.0f;
     float inputZ = 0.0f;
 
-    if (input.IsKeyPressed(DIK_W)) inputZ += 1.0f; // ‘O
-    if (input.IsKeyPressed(DIK_S)) inputZ -= 1.0f; // Œã
-    if (input.IsKeyPressed(DIK_A)) inputX -= 1.0f; // ¶
-    if (input.IsKeyPressed(DIK_D)) inputX += 1.0f; // ‰E
+    if (input.IsKeyPressed(DIK_W)) inputZ += 1.0f; // å‰
+    if (input.IsKeyPressed(DIK_S)) inputZ -= 1.0f; // å¾Œ
+    if (input.IsKeyPressed(DIK_A)) inputX -= 1.0f; // å·¦
+    if (input.IsKeyPressed(DIK_D)) inputX += 1.0f; // å³
 
-    // ˆÚ“®“ü—Í‚ª‚ ‚éê‡‚Ì‚İˆ—‚·‚é
+    // ç§»å‹•å…¥åŠ›ãŒã‚ã‚‹å ´åˆã®ã¿å‡¦ç†ã™ã‚‹
     if (inputX != 0.0f || inputZ != 0.0f) {
 
         float localRadian = std::atan2(-inputX, -inputZ);
@@ -43,7 +54,7 @@ void player::update(uint64_t dt) {
 
         float worldRadian = localRadian + cameraRotY;
 
-        // –Ú•WŠp“x‚ğƒZƒbƒg
+        // ç›®æ¨™è§’åº¦ã‚’ã‚»ãƒƒãƒˆ
         m_destrot.y = worldRadian;
         if (!input.IsKeyPressed(DIK_SPACE))
         {
@@ -54,7 +65,7 @@ void player::update(uint64_t dt) {
 
 
     if (input.IsKeyPressed(DIK_RIGHT)) {
-        // ¶‰ñ“]
+        // å·¦å›è»¢
         m_destrot.y = m_srt.rot.y - VALUE_ROTATE_MODEL;
         if (m_destrot.y < -PI) {
             m_destrot.y += PI * 2.0f;
@@ -62,7 +73,7 @@ void player::update(uint64_t dt) {
     }
 
     if (input.IsKeyPressed(DIK_LEFT)) {
-        // ‰E‰ñ“]
+        // å³å›è»¢
         m_destrot.y = m_srt.rot.y + VALUE_ROTATE_MODEL;
         if (m_destrot.y > PI) {
             m_destrot.y -= PI * 2.0f;
@@ -85,12 +96,12 @@ void player::update(uint64_t dt) {
         m_srt.rot.y += PI * 2.0f;
     }
 
-    // ƒXƒy[ƒX‚ğ‰Ÿ‚µ‚Ä‚¢‚éŠÔ
+    // ã‚¹ãƒšãƒ¼ã‚¹ã‚’æŠ¼ã—ã¦ã„ã‚‹é–“
     if (input.IsKeyPressed(DIK_SPACE))
     {
         m_spaceHoldTime += static_cast<float>(dt) / 1000.0f;
 
-        //// 3•b‰Ÿ‚µ‘±‚¯‚½‚çƒu[ƒXƒgŠJn
+        //// 3ç§’æŠ¼ã—ç¶šã‘ãŸã‚‰ãƒ–ãƒ¼ã‚¹ãƒˆé–‹å§‹
         //if (!m_isBoosting && m_spaceHoldTime >= 2.0f)
         //{
         //    m_isBoosting = true;
@@ -99,14 +110,14 @@ void player::update(uint64_t dt) {
 
         if (m_isBoosting)
         {
-            //// ƒu[ƒXƒgŠÔ‚ğŒv‘ª
+            //// ãƒ–ãƒ¼ã‚¹ãƒˆæ™‚é–“ã‚’è¨ˆæ¸¬
             //m_boostTime += static_cast<float>(dt) / 1000.0f;
 
-            // ƒvƒŒƒCƒ„[‚ÌŒü‚¢‚Ä‚¢‚é•ûŒü‚Ö‘¬“x2.0
+            // ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ã®å‘ã„ã¦ã„ã‚‹æ–¹å‘ã¸é€Ÿåº¦2.0
             m_move.x = -std::sinf(m_srt.rot.y) * 2.0f;
             m_move.z = -std::cosf(m_srt.rot.y) * 2.0f;
 
-            // 1•bŒo‰ß‚µ‚½‚çI—¹
+            // 1ç§’çµŒéã—ãŸã‚‰çµ‚äº†
             if (m_boostTime >= 1.0f)
             {
                 m_isBoosting = false;
@@ -116,45 +127,45 @@ void player::update(uint64_t dt) {
         }
         else
         {
-            // ƒu[ƒXƒg‘O‚ÍƒuƒŒ[ƒL
+            // ãƒ–ãƒ¼ã‚¹ãƒˆå‰ã¯ãƒ–ãƒ¬ãƒ¼ã‚­
             m_move += -m_move * 0.5f;
         }
     }
     else
     {
-        // ƒXƒy[ƒX‚ğ—£‚µ‚½‚çƒŠƒZƒbƒg
+        // ã‚¹ãƒšãƒ¼ã‚¹ã‚’é›¢ã—ãŸã‚‰ãƒªã‚»ãƒƒãƒˆ
         m_spaceHoldTime = 0.0f;
         m_boostTime = 0.0f;
         m_isBoosting = false;
 
-        // ’Êí‚ÌŒ¸‘¬
+        // é€šå¸¸ã®æ¸›é€Ÿ
         m_move += -m_move * RATE_MOVE_MODEL;
     }
-    // ÅŒã‚ÉˆÚ“®
+    // æœ€å¾Œã«ç§»å‹•
     m_srt.pos += m_move;
 }
 
 void player::draw(uint64_t dt) {
 
-	// •½sˆÚ“®
+	// å¹³è¡Œç§»å‹•
 	Matrix4x4 tmtx;
 	tmtx = Matrix4x4::CreateTranslation(m_srt.pos.x, m_srt.pos.y, 0);
 
-	// Z²‰ñ“]
+	// Zè»¸å›è»¢
 	Matrix4x4 rmtx;
 	rmtx = Matrix4x4::CreateRotationZ(m_srt.rot.z);
 
-	// ƒsƒ{ƒbƒgˆ—
+	// ãƒ”ãƒœãƒƒãƒˆå‡¦ç†
 	Matrix4x4 pivotmtx1;
 	Matrix4x4 pivotmtx2;
 	pivotmtx1 = Matrix4x4::CreateTranslation(-m_srt.pivot.x, -m_srt.pivot.y, 0);
 	pivotmtx2 = Matrix4x4::CreateTranslation(m_srt.pivot.x, m_srt.pivot.y, 0);
 
-	// Šg‘åk¬
+	// æ‹¡å¤§ç¸®å°
 	Matrix4x4 smtx;
 	smtx = Matrix4x4::CreateScale(m_srt.scale.x, m_srt.scale.y, m_srt.scale.z);
 
-	// s—ñ
+	// è¡Œåˆ—
 	Matrix4x4 mtx = smtx * pivotmtx1 * rmtx * pivotmtx2 * tmtx;
 
 }
