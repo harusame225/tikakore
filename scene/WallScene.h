@@ -41,7 +41,6 @@ public:
 
 	void DebugWalls();
 	void DebugKnockback();
-	void DebugFollowerCars();
 	void DebugFreeCamera();
 	void DebugField();
 	void DebugFieldUnduration();
@@ -77,10 +76,12 @@ private:
 
 	// 左ボタン長押し中の投擲照準。
 	bool m_isAimingThrow{ false };
+	bool m_isThrowRangeVisible{ false };
 	int m_aimedFollowerIndex{ -1 };
 	Vector3 m_throwAimPosition{ 0, 0, 0 };
 
-	// 追従と投擲の調整値。Debug Follower Carsから実行中に変更できる。
+	// フォロワーの詳細設定。ゲーム内UIではなく、ここで数値を変更する。
+	float m_throwSelectionRadius{ 90.0f };	// 投げられるフォロワーを探す赤い円の半径
 	float m_followDistance{ 45.0f };
 	float m_followGroupRadius{ 28.0f };
 	float m_followerScale{ 0.45f };
