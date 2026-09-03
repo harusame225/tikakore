@@ -40,6 +40,35 @@ namespace {
 	// Enemyごとの移動速度倍率
 	std::vector<float> g_enemySpeedRates;
 
+	struct BossEnemySettings
+	{
+		Vector3 startPosition;
+		float scale;
+		float chaseSpeedRate;
+		int maxHealth;
+		int thrownCarDamage;
+		float damageBarDelaySeconds;
+		float damageBarDrainPerSecond;
+		float healthBarWidth;
+		int healthBarThickness;
+		float healthBarHeightOffset;
+	};
+
+	// 大型追跡敵の位置・大きさ・速度・体力・体力バーはここで調整する。
+	const BossEnemySettings BOSS_ENEMY_SETTINGS
+	{
+		Vector3(0.0f, 0.0f, 0.0f),	// startPosition: 中央壁があった位置
+		2.5f,		// scale: プレイヤーモデルに対する大きさ
+		0.30f,		// chaseSpeedRate: 通常の敵移動量に掛ける低速倍率
+		10,			// maxHealth: 最大体力
+		1,			// thrownCarDamage: 投擲1回の攻撃力
+		0.35f,		// damageBarDelaySeconds: 減少分を赤く残す時間
+		4.0f,		// damageBarDrainPerSecond: 赤い部分が縮む速さ
+		90.0f,		// healthBarWidth: 体力バーの横幅
+		8,			// healthBarThickness: 体力バーの太さ
+		8.0f		// healthBarHeightOffset: 敵上端からの高さ
+	};
+
 	// 壁OBBの奥行き。SetOBBに渡す値と事前判定で同じ値を使う
 	constexpr float WALL_COLLISION_DEPTH = 2.0f;
 	constexpr float WALL_COLLISION_HALF_DEPTH = WALL_COLLISION_DEPTH * 0.5f;
@@ -1055,326 +1084,58 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 
-	// 以前の追跡AIと壁回避仕様。再利用できるよう一時的にコメントアウトする。
-#if 0
-	// 敵更新
-	// 通常敵は左右へ回り込み、ジャンプ型の敵は壁を検知すると上から越える
-	if (m_enemyAvoidSides.size() < m_enemies.size())
+	// 大型敵1体を、外周壁にめり込まないよう補正しながらゆっくり追尾させる。
+	if (!m_enemies.empty() && m_bossEnemyHealth > 0)
 	{
-		m_enemyAvoidSides.resize(m_enemies.size(), 0);
+		auto& bossEnemy = m_enemies.front();
+		const SRT beforeBossSrt = bossEnemy->getSRT();
+		const GM31::GE::Collision::BoundingSphere beforeBossSphere =
+			transformBSphere(m_localbsplayer, beforeBossSrt);
+
+		bossEnemy->update(deltatime);
+		SRT afterBossSrt = bossEnemy->getSRT();
+		Vector3 bossMove = afterBossSrt.pos - beforeBossSrt.pos;
+		bossMove.y = 0.0f;
+
+		const float bossFrameScale = std::clamp(
+			static_cast<float>(deltatime) / (1000.0f / 60.0f),
+			0.0f,
+			4.0f);
+		bossMove = bossMove *
+			(BOSS_ENEMY_SETTINGS.chaseSpeedRate * bossFrameScale);
+
+		const GM31::GE::Collision::BoundingSphere currentPlayerSphere =
+			transformBSphere(m_localbsplayer, m_player->getSRT());
+		Vector3 bossToPlayer =
+			currentPlayerSphere.center - beforeBossSphere.center;
+		bossToPlayer.y = 0.0f;
+		const float playerDistance = lengthXZ(bossToPlayer);
+		const float stopDistance =
+			beforeBossSphere.radius + currentPlayerSphere.radius;
+		const float allowedMoveDistance = std::max(
+			playerDistance - stopDistance,
+			0.0f);
+		const float requestedMoveDistance = lengthXZ(bossMove);
+
+		if (requestedMoveDistance > allowedMoveDistance &&
+			requestedMoveDistance > 0.0001f)
+		{
+			bossMove = bossMove *
+				(allowedMoveDistance / requestedMoveDistance);
+		}
+
+		bossMove = calculateWallSlidingMove(
+			walldatas,
+			beforeBossSphere.radius,
+			beforeBossSphere.center,
+			bossMove);
+
+		afterBossSrt.pos.x = beforeBossSrt.pos.x + bossMove.x;
+		afterBossSrt.pos.z = beforeBossSrt.pos.z + bossMove.z;
+		afterBossSrt.pos.y = m_field->GetHeight2(afterBossSrt.pos);
+		bossEnemy->setSRT(afterBossSrt);
 	}
 
-	for (size_t enemyIndex = 0; enemyIndex < m_enemies.size(); ++enemyIndex)
-	{
-		auto& e = m_enemies[enemyIndex];
-
-		// すでに壁へ埋まっている場合は、追跡移動より先に壁の外へ戻す
-		SRT beforeEnemySrt = e->getSRT();
-		GM31::GE::Collision::BoundingSphere embeddedCheckSphere =
-			transformBSphere(m_localbsplayer, beforeEnemySrt);
-
-		Vector3 depenetrationMove = calculateWallDepenetrationMove(
-			walldatas,
-			embeddedCheckSphere.radius,
-			embeddedCheckSphere.center);
-
-		if (lengthXZ(depenetrationMove) > 0.0001f)
-		{
-			beforeEnemySrt.pos.x += depenetrationMove.x;
-			beforeEnemySrt.pos.z += depenetrationMove.z;
-			e->setSRT(beforeEnemySrt);
-
-			// 押し出した直後は、以前の回避方向を一度解除する
-			m_enemyAvoidSides[enemyIndex] = 0;
-			e->setWallAvoidSide(0);
-		}
-
-		// Enemyクラスが計算する通常の追跡移動を取得する
-		e->update(deltatime);
-		SRT afterEnemySrt = e->getSRT();
-
-		float speedRate = 1.0f;
-		if (enemyIndex < g_enemySpeedRates.size())
-		{
-			speedRate = g_enemySpeedRates[enemyIndex];
-		}
-
-		Vector3 enemyMove = afterEnemySrt.pos - beforeEnemySrt.pos;
-		enemyMove.x *= speedRate;
-		enemyMove.y = 0.0f;
-		enemyMove.z *= speedRate;
-
-		GM31::GE::Collision::BoundingSphere beforeEnemySphere =
-			transformBSphere(m_localbsplayer, beforeEnemySrt);
-
-		Vector3 selectedMove = enemyMove;
-		int avoidSide = m_enemyAvoidSides[enemyIndex];
-
-		float moveLength = lengthXZ(enemyMove);
-		if (moveLength > 0.0001f)
-		{
-			Vector3 moveDirection = normalizeXZ(enemyMove);
-
-			// 数フレーム先を見ることで、接触前に回避またはジャンプを開始する
-			float lookAheadDistance = std::max(
-				moveLength * 10.0f,
-				beforeEnemySphere.radius * 2.5f);
-
-			Vector3 forwardProbe = moveDirection * lookAheadDistance;
-			bool wallAhead = isWallPathBlocked(
-				walldatas,
-				beforeEnemySphere.radius,
-				beforeEnemySphere.center,
-				forwardProbe,
-				4);
-
-			// ジャンプ型は、ジャンプ中もプレイヤーへ向かって前進する
-			if (e->isJumpAvoidEnemy() && e->isJumping())
-			{
-				avoidSide = 0;
-				selectedMove = enemyMove;
-			}
-			else if (!wallAhead)
-			{
-				// プレイヤーへの直進経路が空いたら通常追跡へ戻す
-				avoidSide = 0;
-				selectedMove = enemyMove;
-			}
-			else if (e->isJumpAvoidEnemy())
-			{
-				// ジャンプ型は壁の手前で跳び、左右へ迂回せず前進する
-				e->startWallJump();
-				avoidSide = 0;
-				selectedMove = enemyMove;
-			}
-			else
-			{
-				// 通常型は敵ごとに左右を分散させて回り込む
-				if (avoidSide == 0)
-				{
-					avoidSide = (enemyIndex % 2 == 0) ? 1 : -1;
-				}
-
-				bool foundAvoidMove = findAvoidMove(
-					walldatas,
-					beforeEnemySphere.radius,
-					beforeEnemySphere.center,
-					enemyMove,
-					lookAheadDistance,
-					avoidSide,
-					selectedMove);
-
-				// 選んだ側が塞がっていれば反対側を試す
-				if (!foundAvoidMove)
-				{
-					avoidSide *= -1;
-					foundAvoidMove = findAvoidMove(
-						walldatas,
-						beforeEnemySphere.radius,
-						beforeEnemySphere.center,
-						enemyMove,
-						lookAheadDistance,
-						avoidSide,
-						selectedMove);
-				}
-
-				// 回り込めない場合も完全停止せず、壁に沿える方向へ滑らせる
-				if (!foundAvoidMove)
-				{
-					selectedMove = calculateWallSlidingMove(
-						walldatas,
-						beforeEnemySphere.radius,
-						beforeEnemySphere.center,
-						enemyMove);
-				}
-			}
-		}
-
-		// 現在の高さで壁に当たる場合だけ、壁方向の移動成分を除去する。
-		// ジャンプで壁より高くなれば、判定球がOBBから外れてそのまま通過できる。
-		selectedMove = calculateWallSlidingMove(
-			walldatas,
-			beforeEnemySphere.radius,
-			beforeEnemySphere.center,
-			selectedMove);
-
-		m_enemyAvoidSides[enemyIndex] = avoidSide;
-		e->setWallAvoidSide(avoidSide);
-
-		// Enemy::update後の向きなどは残し、XZ位置だけ回避結果へ差し替える
-		SRT enemySrt = afterEnemySrt;
-		enemySrt.pos.x = beforeEnemySrt.pos.x + selectedMove.x;
-		enemySrt.pos.z = beforeEnemySrt.pos.z + selectedMove.z;
-		enemySrt.pos.y = beforeEnemySrt.pos.y;
-		e->setSRT(enemySrt);
-	}
-
-	// 敵同士の重なりを解消する
-	// 密集時の負荷を抑えるため、補正回数を必要最小限にする
-	constexpr int separationIterationCount = 2;
-	constexpr float separationMargin = 0.5f;
-
-	for (int iteration = 0; iteration < separationIterationCount; ++iteration)
-	{
-		for (size_t enemyIndexA = 0;
-			enemyIndexA < m_enemies.size();
-			++enemyIndexA)
-		{
-			for (size_t enemyIndexB = enemyIndexA + 1;
-				enemyIndexB < m_enemies.size();
-				++enemyIndexB)
-			{
-				auto& enemyA = m_enemies[enemyIndexA];
-				auto& enemyB = m_enemies[enemyIndexB];
-
-				GM31::GE::Collision::BoundingSphere sphereA =
-					transformBSphere(m_localbsplayer, enemyA->getSRT());
-				GM31::GE::Collision::BoundingSphere sphereB =
-					transformBSphere(m_localbsplayer, enemyB->getSRT());
-
-				Vector3 difference = sphereB.center - sphereA.center;
-				const float verticalDistance = std::fabs(difference.y);
-				difference.y = 0.0f;
-
-				const float sphereDistance =
-					sphereA.radius + sphereB.radius + separationMargin;
-
-				// ジャンプ中など、上下に十分離れている敵同士は押し分けない
-				if (verticalDistance >= sphereDistance)
-				{
-					continue;
-				}
-
-				float distance = lengthXZ(difference);
-				float minimumDistance = std::sqrt(std::max(
-					0.0f,
-					sphereDistance * sphereDistance -
-					verticalDistance * verticalDistance));
-
-				if (distance >= minimumDistance)
-				{
-					continue;
-				}
-
-				Vector3 separateDirection;
-				if (distance > 0.0001f)
-				{
-					separateDirection = normalizeXZ(difference);
-				}
-				else
-				{
-					// 完全に同じ位置の場合も、敵番号を使って一定方向へ分離する
-					float angle =
-						static_cast<float>((enemyIndexA + enemyIndexB) % 8)
-						* (PI / 4.0f);
-					separateDirection =
-						Vector3(std::cos(angle), 0.0f, std::sin(angle));
-				}
-
-				float overlap = minimumDistance - distance;
-				Vector3 halfCorrection =
-					separateDirection * (overlap * 0.5f);
-
-				Vector3 moveA = halfCorrection * -1.0f;
-				Vector3 moveB = halfCorrection;
-
-				// 押し分け量は短いため、分割判定せず移動先だけを確認する
-				bool canMoveA = !hasWallCollision(
-					walldatas,
-					sphereA.radius,
-					sphereA.center,
-					moveA);
-
-				bool canMoveB = !hasWallCollision(
-					walldatas,
-					sphereB.radius,
-					sphereB.center,
-					moveB);
-
-				// 両方動ける場合は半分ずつ押し分ける
-				if (canMoveA && canMoveB)
-				{
-					SRT srtA = enemyA->getSRT();
-					srtA.pos = srtA.pos + moveA;
-					enemyA->setSRT(srtA);
-
-					SRT srtB = enemyB->getSRT();
-					srtB.pos = srtB.pos + moveB;
-					enemyB->setSRT(srtB);
-				}
-				// Aだけ動ける場合はAを重なり量すべて押し戻す
-				else if (canMoveA)
-				{
-					Vector3 fullMoveA =
-						separateDirection * -overlap;
-
-					if (!hasWallCollision(
-						walldatas,
-						sphereA.radius,
-						sphereA.center,
-						fullMoveA))
-					{
-						SRT srtA = enemyA->getSRT();
-						srtA.pos = srtA.pos + fullMoveA;
-						enemyA->setSRT(srtA);
-					}
-				}
-				// Bだけ動ける場合はBを重なり量すべて押し出す
-				else if (canMoveB)
-				{
-					Vector3 fullMoveB =
-						separateDirection * overlap;
-
-					if (!hasWallCollision(
-						walldatas,
-						sphereB.radius,
-						sphereB.center,
-						fullMoveB))
-					{
-						SRT srtB = enemyB->getSRT();
-						srtB.pos = srtB.pos + fullMoveB;
-						enemyB->setSRT(srtB);
-					}
-				}
-			}
-		}
-	}
-
-	// 押し分け後に地形追従またはジャンプ処理を行い、壁接触表示を更新する
-	for (auto& e : m_enemies)
-	{
-		GM31::GE::Collision::BoundingSphere enemySphere =
-			transformBSphere(m_localbsplayer, e->getSRT());
-
-		// 敵同士の押し分けなどで壁へ押し込まれた場合も、最後に外へ戻す
-		Vector3 depenetrationMove = calculateWallDepenetrationMove(
-			walldatas,
-			enemySphere.radius,
-			enemySphere.center);
-
-		if (lengthXZ(depenetrationMove) > 0.0001f)
-		{
-			SRT enemySrt = e->getSRT();
-			enemySrt.pos.x += depenetrationMove.x;
-			enemySrt.pos.z += depenetrationMove.z;
-			e->setSRT(enemySrt);
-
-			enemySphere =
-				transformBSphere(m_localbsplayer, e->getSRT());
-		}
-
-		float groundHeight = m_field->GetHeight2(enemySphere.center);
-		e->updateJump(groundHeight);
-
-		enemySphere = transformBSphere(m_localbsplayer, e->getSRT());
-		e->setWallHit(hasWallCollision(
-			walldatas,
-			enemySphere.radius,
-			enemySphere.center,
-			Vector3(0, 0, 0)));
-	}
-
-#endif
 
 	// プレイヤー後方に、10台が固まって集まる中心位置を作る。
 	const float frameScale = std::clamp(
@@ -1636,6 +1397,7 @@ void WallScene::update(uint64_t deltatime)
 				m_followerCarStates[aimedFollowerIndex];
 			followerState.isThrown = true;
 			followerState.isWaitingForRecall = false;
+			followerState.hasDamagedBossThisThrow = false;
 			followerState.throwTime = 0.0f;
 			m_followerAvoidSides[aimedFollowerIndex] = 0;
 			followerState.throwVelocity =
@@ -1833,6 +1595,47 @@ void WallScene::update(uint64_t deltatime)
 
 			GM31::GE::Collision::BoundingSphere updatedThrownSphere =
 				transformBSphere(m_localbsplayer, followerSrt);
+
+			// 1回の投擲につき1度だけ、大型敵へ攻撃力1のダメージを与える。
+			if (!followerState.hasDamagedBossThisThrow &&
+				m_bossEnemyHealth > 0 &&
+				!m_enemies.empty())
+			{
+				const GM31::GE::Collision::BoundingSphere bossSphere =
+					transformBSphere(
+						m_localbsplayer,
+						m_enemies.front()->getSRT());
+
+				if (GM31::GE::Collision::CollisionSphere(
+					updatedThrownSphere,
+					bossSphere))
+				{
+					const int previousHealth = m_bossEnemyHealth;
+					m_bossEnemyHealth = std::max(
+						0,
+						m_bossEnemyHealth -
+						BOSS_ENEMY_SETTINGS.thrownCarDamage);
+					m_bossEnemyDamageBarHealth = std::max(
+						m_bossEnemyDamageBarHealth,
+						static_cast<float>(previousHealth));
+					m_bossEnemyDamageBarDelay =
+						BOSS_ENEMY_SETTINGS.damageBarDelaySeconds;
+					followerState.hasDamagedBossThisThrow = true;
+
+					Vector3 bossToFollower =
+						updatedThrownSphere.center - bossSphere.center;
+					bossToFollower.y = 0.0f;
+					if (lengthXZ(bossToFollower) <= 0.0001f)
+					{
+						bossToFollower =
+							followerState.throwVelocity * -1.0f;
+					}
+					m_collisionParticles.Emit(
+						updatedThrownSphere.center,
+						bossToFollower);
+				}
+			}
+
 			follower->setWallHit(
 				hitWall ||
 				hasWallCollision(
@@ -2040,6 +1843,24 @@ void WallScene::update(uint64_t deltatime)
 
 
 
+	// 被弾直後は減少分を赤く保ち、少し待ってから現在体力まで縮める。
+	const float bossDeltaSeconds =
+		static_cast<float>(deltatime) / 1000.0f;
+	if (m_bossEnemyDamageBarDelay > 0.0f)
+	{
+		m_bossEnemyDamageBarDelay = std::max(
+			0.0f,
+			m_bossEnemyDamageBarDelay - bossDeltaSeconds);
+	}
+	else
+	{
+		m_bossEnemyDamageBarHealth = std::max(
+			static_cast<float>(m_bossEnemyHealth),
+			m_bossEnemyDamageBarHealth -
+			BOSS_ENEMY_SETTINGS.damageBarDrainPerSecond *
+			bossDeltaSeconds);
+	}
+
 	m_collisionParticles.Update(deltatime);
 
 	// カメラ追従
@@ -2143,6 +1964,98 @@ void WallScene::draw(uint64_t deltatime)
 
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
 		MeshManager::getRenderer<CStaticMeshRenderer>("car000.x")->Draw();
+	}
+
+
+	// 大型敵はプレイヤーと同じモデルを拡大して描画する。
+	// 体力0の最後の赤ゲージが消えるまでは、撃破の変化が見えるよう残す。
+	const bool isBossVisible =
+		!m_enemies.empty() &&
+		(m_bossEnemyHealth > 0 || m_bossEnemyDamageBarHealth > 0.0f);
+	if (isBossVisible)
+	{
+		const SRT bossSrt = m_enemies.front()->getSRT();
+		const Matrix4x4 bossWorldMtx = bossSrt.GetMatrix();
+		Renderer::SetWorldMatrix(&bossWorldMtx);
+
+		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
+		MeshManager::getRenderer<CStaticMeshRenderer>("car000.x")->Draw();
+
+		const GM31::GE::Collision::BoundingSphere bossSphere =
+			transformBSphere(m_localbsplayer, bossSrt);
+		Vector3 cameraDirection =
+			m_camera.GetPosition() - bossSphere.center;
+		cameraDirection.y = 0.0f;
+		cameraDirection = normalizeXZ(cameraDirection);
+
+		Vector3 barRightDirection(
+			cameraDirection.z,
+			0.0f,
+			-cameraDirection.x);
+		if (lengthXZ(barRightDirection) <= 0.0001f)
+		{
+			barRightDirection = Vector3(1.0f, 0.0f, 0.0f);
+		}
+
+		Vector3 barCenter = bossSphere.center;
+		barCenter.y +=
+			bossSphere.radius +
+			BOSS_ENEMY_SETTINGS.healthBarHeightOffset;
+		const Vector3 barLeft =
+			barCenter -
+			barRightDirection *
+			(BOSS_ENEMY_SETTINGS.healthBarWidth * 0.5f);
+		const Vector3 barRight =
+			barCenter +
+			barRightDirection *
+			(BOSS_ENEMY_SETTINGS.healthBarWidth * 0.5f);
+
+		const float currentHealthRate = std::clamp(
+			static_cast<float>(m_bossEnemyHealth) /
+			static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth),
+			0.0f,
+			1.0f);
+		const float damageBarRate = std::clamp(
+			m_bossEnemyDamageBarHealth /
+			static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth),
+			0.0f,
+			1.0f);
+		const Vector3 damageBarEnd =
+			barLeft +
+			barRightDirection *
+			(BOSS_ENEMY_SETTINGS.healthBarWidth * damageBarRate);
+		const Vector3 currentHealthEnd =
+			barLeft +
+			barRightDirection *
+			(BOSS_ENEMY_SETTINGS.healthBarWidth * currentHealthRate);
+		const Matrix4x4 identityMtx = Matrix4x4::Identity;
+
+		Segment healthBackground(barLeft, barRight);
+		healthBackground.SetWidth(
+			BOSS_ENEMY_SETTINGS.healthBarThickness + 4);
+		healthBackground.Draw(
+			identityMtx,
+			Color(0.05f, 0.05f, 0.05f, 0.95f));
+
+		if (damageBarRate > 0.0f)
+		{
+			Segment damageHealthBar(barLeft, damageBarEnd);
+			damageHealthBar.SetWidth(
+				BOSS_ENEMY_SETTINGS.healthBarThickness);
+			damageHealthBar.Draw(
+				identityMtx,
+				Color(1.0f, 0.1f, 0.1f, 1.0f));
+		}
+
+		if (currentHealthRate > 0.0f)
+		{
+			Segment currentHealthBar(barLeft, currentHealthEnd);
+			currentHealthBar.SetWidth(
+				BOSS_ENEMY_SETTINGS.healthBarThickness);
+			currentHealthBar.Draw(
+				identityMtx,
+				Color(0.1f, 0.9f, 0.2f, 1.0f));
+		}
 	}
 
 	// 追従車モデル。car001.xが黄色、car002.xが青。
@@ -2400,17 +2313,16 @@ void WallScene::init()
 	m_field->init();
 
 
-	// 外周4枚と、フィールド中央の障害物1枚を生成する。
+	// 中央の障害物を外し、外周4枚だけを生成する。
 	constexpr float FIELD_SIZE_X = 1000.0f;
 	constexpr float FIELD_SIZE_Z = 1000.0f;
 	constexpr float BOUNDARY_WALL_HEIGHT = 100.0f;
 	constexpr float BOUNDARY_WALL_CENTER_Y = BOUNDARY_WALL_HEIGHT * 0.5f;
 	constexpr float FIELD_HALF_SIZE_X = FIELD_SIZE_X * 0.5f;
 	constexpr float FIELD_HALF_SIZE_Z = FIELD_SIZE_Z * 0.5f;
-	constexpr float CENTER_WALL_WIDTH = 300.0f;
 	constexpr float PLAYER_START_Z = 200.0f;
 
-	// 中央壁の中から開始しないよう、プレイヤーを手前側へ移動する。
+	// 大型敵と重ならないよう、プレイヤーを手前側から開始する。
 	SRT playerStartSrt = m_player->getSRT();
 	playerStartSrt.pos = Vector3(0.0f, 0.0f, PLAYER_START_Z);
 	playerStartSrt.pos.y = m_field->GetHeight2(playerStartSrt.pos);
@@ -2460,12 +2372,6 @@ void WallScene::init()
 				FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
 			break;
 
-		case 4:
-			// フィールド中央の障害物
-			wallSrt.pos = Vector3(
-				0.0f, BOUNDARY_WALL_CENTER_Y, 0.0f);
-			m_walls[wcnt]->setwidth(CENTER_WALL_WIDTH);
-			break;
 		}
 
 		m_walls[wcnt]->setheight(BOUNDARY_WALL_HEIGHT);
@@ -2508,7 +2414,7 @@ void WallScene::init()
 		DebugFieldUnduration();
 		});
 
-	// 将来追加する敵AI用コンテナは空のまま確保しておく。
+	// 中央壁があった位置へ、プレイヤーと同じモデルの大型敵を1体配置する。
 	m_enemies.clear();
 	m_enemies.reserve(ENEMYMAX);
 	g_enemySpeedRates.clear();
@@ -2517,6 +2423,25 @@ void WallScene::init()
 	m_enemyAvoidSides.reserve(ENEMYMAX);
 	m_playerEnemyCollisionStates.clear();
 	m_playerEnemyCollisionStates.reserve(ENEMYMAX);
+
+	std::unique_ptr<enemy> bossEnemy = std::make_unique<enemy>(this);
+	bossEnemy->init();
+	SRT bossSrt = bossEnemy->getSRT();
+	bossSrt.pos = BOSS_ENEMY_SETTINGS.startPosition;
+	bossSrt.pos.y = m_field->GetHeight2(bossSrt.pos);
+	bossSrt.scale = Vector3(
+		BOSS_ENEMY_SETTINGS.scale,
+		BOSS_ENEMY_SETTINGS.scale,
+		BOSS_ENEMY_SETTINGS.scale);
+	bossEnemy->setSRT(bossSrt);
+	m_enemies.push_back(std::move(bossEnemy));
+	g_enemySpeedRates.push_back(BOSS_ENEMY_SETTINGS.chaseSpeedRate);
+	m_enemyAvoidSides.push_back(0);
+	m_playerEnemyCollisionStates.push_back(0);
+	m_bossEnemyHealth = BOSS_ENEMY_SETTINGS.maxHealth;
+	m_bossEnemyDamageBarHealth =
+		static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth);
+	m_bossEnemyDamageBarDelay = 0.0f;
 
 	// 現在使用する追従車を、プレイヤー後方へ集団で配置する。
 	m_followerCars.clear();
