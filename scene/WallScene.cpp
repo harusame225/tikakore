@@ -1976,9 +1976,6 @@ void WallScene::update(uint64_t deltatime)
 }
 
 void WallScene::draw(uint64_t deltatime)
-}
-
-void WallScene::draw(uint64_t deltatime)
 {
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
