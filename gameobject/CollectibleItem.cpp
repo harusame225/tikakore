@@ -6,13 +6,13 @@
 
 namespace
 {
-	// 収集アイテムの必要台数・大きさ・運搬速度はここで調整する。
+	// 収集アイテムの必要台数・大きさ・接続範囲はここで調整する。
 	const CollectibleItemSettings COLLECTIBLE_ITEM_SETTINGS
 	{
 		2,		// requiredFollowerCount: 運搬開始に必要な車の台数
 		1.2f,	// playerSizeMultiplier: プレイヤーに対するモデルの大きさ
 		1.8f,	// attachmentRadiusMultiplier: 車を円形配置する半径
-		55.0f,	// transportSpeed: リスポーン地点へ運ぶ速度（1秒あたり）
+		2.5f,	// connectionRadiusMultiplier: 黄色い自動接続サークルの半径
 		10.0f,	// arrivalDistance: 納品完了と判定する距離
 		10.0f	// labelHeightOffset: モデル上端から台数表示までの高さ
 	};
@@ -74,7 +74,8 @@ bool CollectibleItem::tryAttachFollower(size_t followerIndex)
 
 bool CollectibleItem::updateTransport(
 	uint64_t delta,
-	const Vector3& targetPosition)
+	const Vector3& targetPosition,
+	float transportSpeedPerSecond)
 {
 	if (!isTransporting())
 	{
@@ -86,7 +87,7 @@ bool CollectibleItem::updateTransport(
 	const float distance =
 		std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
 	const float moveDistance =
-		COLLECTIBLE_ITEM_SETTINGS.transportSpeed *
+		std::max(transportSpeedPerSecond, 0.0f) *
 		(static_cast<float>(delta) / 1000.0f);
 
 	if (distance <= COLLECTIBLE_ITEM_SETTINGS.arrivalDistance ||
