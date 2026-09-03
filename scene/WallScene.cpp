@@ -64,6 +64,8 @@ namespace {
 
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 350;
+	// 遠距離呼び戻しの半径は、赤いサークルの半径にこの倍率を掛ける。
+	constexpr float LONG_RECALL_RADIUS_MULTIPLIER = 3.0f;
 
 	struct Load3DInfo {
 		std::string meshid{};
@@ -1389,13 +1391,10 @@ void WallScene::update(uint64_t deltatime)
 		currentPlayerPosition +
 		playerBackDirection * followerSettings.followDistance;
 
-	// 左ボタンを押している間、投擲可能範囲を赤い円で表示する。
+	// 赤い投擲・自動呼び戻し範囲は常時表示する。
 	auto& gameplayInput = CInputManager::GetInstance();
 	const bool isGameplayMouseInput = !ImGui::GetIO().WantCaptureMouse;
-	m_isThrowRangeVisible =
-		isGameplayMouseInput &&
-		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT) ||
-			gameplayInput.IsMousePressed(CInputManager::MOUSE_LEFT));
+	m_isThrowRangeVisible = true;
 	m_isRecallRangeVisible =
 		isGameplayMouseInput &&
 		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_RIGHT) ||
@@ -1624,13 +1623,10 @@ void WallScene::update(uint64_t deltatime)
 		m_aimedFollowerIndex = -1;
 	}
 
-	// 右クリックを長押しすると、投擲範囲内で待機している車をまとめて呼び戻す。
-	if (m_isRecallRangeVisible &&
-		gameplayInput.GetMouseHoldTime(CInputManager::MOUSE_RIGHT) >=
-		FOLLOWER_RECALL_HOLD_TIME_MS)
+	// 指定範囲内で待機している車をまとめて追従状態へ戻す。
+	auto recallWaitingFollowersInRange = [&](float recallRadius)
 	{
-		const float recallRadiusSquared =
-			throwSelectionRadius * throwSelectionRadius;
+		const float recallRadiusSquared = recallRadius * recallRadius;
 
 		for (size_t followerIndex = 0;
 			followerIndex < m_followerCars.size();
@@ -1660,10 +1656,23 @@ void WallScene::update(uint64_t deltatime)
 				m_followerCars[followerIndex]->stopMove();
 			}
 		}
+	};
+
+	// 赤いサークル内の待機車は、入力なしで常に呼び戻す。
+	recallWaitingFollowersInRange(throwSelectionRadius);
+
+	// 右クリック長押し中は、青い遠距離サークル内まで呼び戻す。
+	const float longRecallRadius =
+		throwSelectionRadius * LONG_RECALL_RADIUS_MULTIPLIER;
+	if (m_isRecallRangeVisible &&
+		gameplayInput.GetMouseHoldTime(CInputManager::MOUSE_RIGHT) >=
+		FOLLOWER_RECALL_HOLD_TIME_MS)
+	{
+		recallWaitingFollowersInRange(longRecallRadius);
 	}
 
 	// 投擲中と待機中の車を隊列から除外し、残った車を先頭側から詰め直す。
-	// 待機車は右クリック長押しで呼び戻した次のフレームから隊列へ加わる。
+	// 待機車は自動または遠距離呼び戻し後、次のフレームから隊列へ加わる。
 	size_t nextFollowerFormationIndex = 0;
 	for (size_t followerIndex = 0;
 		followerIndex < m_followerCars.size();
@@ -2103,9 +2112,9 @@ void WallScene::draw(uint64_t deltatime)
 
 	Vector3 playerpos = m_player->getPos();
 
-	// 左クリックは赤、右クリックの呼び戻しは青いサークルで同じ範囲を表示する。
+	// 赤は常時発動する近距離範囲、青は右クリック中の遠距離呼び戻し範囲。
 	constexpr int FOLLOWER_RANGE_CIRCLE_SEGMENTS = 64;
-	auto drawFollowerRangeCircle = [&](const Color& circleColor)
+	auto drawFollowerRangeCircle = [&](float radius, const Color& circleColor)
 	{
 		Matrix4x4 identityMtx = Matrix4x4::Identity;
 
@@ -2121,13 +2130,13 @@ void WallScene::draw(uint64_t deltatime)
 				static_cast<float>(FOLLOWER_RANGE_CIRCLE_SEGMENTS);
 
 			Vector3 circleStart(
-				playerpos.x + std::cos(startAngle) * throwSelectionRadius,
+				playerpos.x + std::cos(startAngle) * radius,
 				0.0f,
-				playerpos.z + std::sin(startAngle) * throwSelectionRadius);
+				playerpos.z + std::sin(startAngle) * radius);
 			Vector3 circleEnd(
-				playerpos.x + std::cos(endAngle) * throwSelectionRadius,
+				playerpos.x + std::cos(endAngle) * radius,
 				0.0f,
-				playerpos.z + std::sin(endAngle) * throwSelectionRadius);
+				playerpos.z + std::sin(endAngle) * radius);
 			circleStart.y = m_field->GetHeight2(circleStart) + 1.5f;
 			circleEnd.y = m_field->GetHeight2(circleEnd) + 1.5f;
 
@@ -2139,11 +2148,17 @@ void WallScene::draw(uint64_t deltatime)
 
 	if (m_isThrowRangeVisible)
 	{
-		drawFollowerRangeCircle(Color(1.0f, 0.0f, 0.0f, 0.9f));
+		drawFollowerRangeCircle(
+			throwSelectionRadius,
+			Color(1.0f, 0.0f, 0.0f, 0.9f));
 	}
 	if (m_isRecallRangeVisible)
 	{
-		drawFollowerRangeCircle(Color(0.0f, 0.65f, 1.0f, 0.9f));
+		const float longRecallRadius =
+			throwSelectionRadius * LONG_RECALL_RADIUS_MULTIPLIER;
+		drawFollowerRangeCircle(
+			longRecallRadius,
+			Color(0.0f, 0.65f, 1.0f, 0.9f));
 	}
 
 	// 投擲照準中は、プレイヤーから選択中の着地点までを表示する。
@@ -2456,7 +2471,7 @@ void WallScene::init()
 	m_playerKnockbackVelocity = Vector3(0, 0, 0);
 	m_collisionParticles.Clear();
 	m_isAimingThrow = false;
-	m_isThrowRangeVisible = false;
+	m_isThrowRangeVisible = true;
 	m_isRecallRangeVisible = false;
 	m_aimedFollowerIndex = -1;
 	m_throwAimPosition = Vector3(0, 0, 0);
