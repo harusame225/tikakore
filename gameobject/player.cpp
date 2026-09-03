@@ -90,17 +90,17 @@ void player::update(uint64_t dt) {
     {
         m_spaceHoldTime += static_cast<float>(dt) / 1000.0f;
 
-        // 3秒押し続けたらブースト開始
-        if (!m_isBoosting && m_spaceHoldTime >= 2.0f)
-        {
-            m_isBoosting = true;
-            m_boostTime = 0.0f;
-        }
+        //// 3秒押し続けたらブースト開始
+        //if (!m_isBoosting && m_spaceHoldTime >= 2.0f)
+        //{
+        //    m_isBoosting = true;
+        //    m_boostTime = 0.0f;
+        //}
 
         if (m_isBoosting)
         {
-            // ブースト時間を計測
-            m_boostTime += static_cast<float>(dt) / 1000.0f;
+            //// ブースト時間を計測
+            //m_boostTime += static_cast<float>(dt) / 1000.0f;
 
             // プレイヤーの向いている方向へ速度2.0
             m_move.x = -std::sinf(m_srt.rot.y) * 2.0f;

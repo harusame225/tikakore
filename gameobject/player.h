@@ -15,7 +15,7 @@ class player : public gameobject {
 	*/
 	// debug—p
 public:
-	inline static float VALUE_MOVE_MODEL = 1.5f;				// ˆÚ“®—Ê
+	inline static float VALUE_MOVE_MODEL = 0.5f;				// ˆÚ“®—Ê
 	inline static float VALUE_ROTATE_MODEL = PI * 0.002f;		// ‰ñ“]—Ê
 	inline static float RATE_ROTATE_MODEL = 0.4f;				// ‰ñ“]Š„‡	
 	inline static float RATE_MOVE_MODEL = 0.2f;					// ˆÚ“®Œ¸ŠŠ„‡
