@@ -79,7 +79,6 @@ private:
 	float m_followDistance{ 45.0f };
 	float m_followGroupRadius{ 28.0f };
 	float m_followerScale{ 0.45f };
-	float m_swarmTime{ 0.0f };
 	float m_followSpeed{ 1.2f };
 	float m_followCatchUpRate{ 0.025f };
 	float m_followMaxSpeed{ 4.0f };
