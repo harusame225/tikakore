@@ -115,6 +115,27 @@ namespace {
 		500.0f	// topDownHeight: 見下ろし視点の高さ
 	};
 
+	struct CollectibleSpawnSettings
+	{
+		float mapMinimum;
+		float mapMaximum;
+		float minimumDistanceFromRespawn;
+		float minimumDistanceBetweenItems;
+		float minimumDistanceFromBoss;
+		int maximumPlacementAttempts;
+	};
+
+	// 3個の収集アイテムを安全なランダム位置へ置くための設定。
+	const CollectibleSpawnSettings COLLECTIBLE_SPAWN_SETTINGS
+	{
+		-400.0f,	// mapMinimum: XZの生成範囲下限
+		400.0f,		//// mapMaximum: XZの生成範囲上限
+		150.0f,	// minimumDistanceFromRespawn: リスポーン地点から離す距離
+		160.0f,	// minimumDistanceBetweenItems: アイテム同士の最低距離
+		130.0f,	// minimumDistanceFromBoss: 大型敵の初期位置から離す距離
+		64			// maximumPlacementAttempts: 1個ごとの再抽選回数
+	};
+
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
 	// 遠距離呼び戻しの半径は、赤いサークルの半径にこの倍率を掛ける。
@@ -136,7 +157,7 @@ namespace {
 		return { reinterpret_cast<const char*>(u8name.data()), u8name.size() };
 	}
 
-	std::array<Load3DInfo, 3> g_loadmodel =
+	std::array<Load3DInfo, 4> g_loadmodel =
 	{
 			Load3DInfo(
 				"car000.x",
@@ -152,6 +173,11 @@ namespace {
 				"car002.x",
 				"assets/model/car002.x",			// モデル名
 				"assets/model/"),					// テクスチャのパス
+
+			Load3DInfo(
+				"man.fbx",
+				"assets/model/man/man.fbx",		// 収集アイテム用の人型モデル
+				"assets/model/man/"),				// テクスチャのパス
 	};
 
 	// 壁データ
@@ -939,6 +965,11 @@ void WallScene::update(uint64_t deltatime)
 {
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
+	const CollectibleItemSettings& collectibleSettings =
+		CollectibleItem::getSettings();
+	const float collectibleAttachmentRadius =
+		m_localbsplayer.radius *
+		collectibleSettings.attachmentRadiusMultiplier;
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
 
@@ -1264,7 +1295,8 @@ void WallScene::update(uint64_t deltatime)
 			++followerIndex)
 		{
 			if (m_followerCarStates[followerIndex].isThrown ||
-				m_followerCarStates[followerIndex].isWaitingForRecall)
+				m_followerCarStates[followerIndex].isWaitingForRecall ||
+				m_followerCarStates[followerIndex].attachedCollectibleIndex >= 0)
 			{
 				continue;
 			}
@@ -1383,6 +1415,7 @@ void WallScene::update(uint64_t deltatime)
 			aimedFollowerIndex < static_cast<int>(m_followerCars.size()) &&
 			!m_followerCarStates[aimedFollowerIndex].isThrown &&
 			!m_followerCarStates[aimedFollowerIndex].isWaitingForRecall &&
+			m_followerCarStates[aimedFollowerIndex].attachedCollectibleIndex < 0 &&
 			!ImGui::GetIO().WantCaptureMouse;
 
 		if (canThrow)
@@ -1436,6 +1469,7 @@ void WallScene::update(uint64_t deltatime)
 				m_followerCarStates[aimedFollowerIndex];
 			followerState.isThrown = true;
 			followerState.isWaitingForRecall = false;
+			followerState.attachedCollectibleIndex = -1;
 			followerState.hasDamagedBossThisThrow.fill(false);
 			followerState.throwTime = 0.0f;
 			m_followerAvoidSides[aimedFollowerIndex] = 0;
@@ -1523,7 +1557,63 @@ void WallScene::update(uint64_t deltatime)
 			longRecallRadius);
 	}
 
-	// 投擲中と待機中の車を隊列から除外し、残った車を先頭側から詰め直す。
+	// 必要台数が揃ったアイテムをリスポーン地点へ運び、到着した車を待機状態にする。
+	for (size_t collectibleIndex = 0;
+		collectibleIndex < m_collectibleItems.size();
+		++collectibleIndex)
+	{
+		auto& collectible = m_collectibleItems[collectibleIndex];
+		if (!collectible || !collectible->isTransporting())
+		{
+			continue;
+		}
+
+		const bool delivered =
+			collectible->updateTransport(
+				deltatime,
+				m_playerRespawnPosition);
+
+		SRT collectibleSrt = collectible->getSRT();
+		collectibleSrt.pos.y =
+			m_field->GetHeight2(collectibleSrt.pos);
+		collectible->setSRT(collectibleSrt);
+
+		if (!delivered)
+		{
+			continue;
+		}
+
+		for (const size_t followerIndex :
+			collectible->getAttachedFollowerIndices())
+		{
+			if (followerIndex >= m_followerCars.size())
+			{
+				continue;
+			}
+
+			SRT followerSrt = m_followerCars[followerIndex]->getSRT();
+			followerSrt.pos =
+				collectible->getAttachmentPosition(
+					followerIndex,
+					collectibleAttachmentRadius);
+			followerSrt.pos.y =
+				m_field->GetHeight2(followerSrt.pos);
+			followerSrt.rot = collectibleSrt.rot;
+			m_followerCars[followerIndex]->setSRT(followerSrt);
+			m_followerCars[followerIndex]->stopMove();
+
+			FollowerCarState& followerState =
+				m_followerCarStates[followerIndex];
+			followerState.isThrown = false;
+			followerState.isWaitingForRecall = true;
+			followerState.attachedCollectibleIndex = -1;
+			followerState.throwVelocity = Vector3(0, 0, 0);
+			followerState.throwTime = 0.0f;
+			m_followerAvoidSides[followerIndex] = 0;
+		}
+	}
+
+	// 投擲中・待機中・収集アイテムへ接続中の車を隊列から除外する。
 	// 待機車は自動または遠距離呼び戻し後、次のフレームから隊列へ加わる。
 	size_t nextFollowerFormationIndex = 0;
 	for (size_t followerIndex = 0;
@@ -1542,6 +1632,35 @@ void WallScene::update(uint64_t deltatime)
 			transformBSphere(m_localbsplayer, followerSrt);
 		const bool wasFollowerWallHit = follower->isWallHit();
 		bool followerHitWall = false;
+
+		// 収集アイテムへ接続した車は、中心から円形に割り当てた位置へ固定する。
+		if (followerState.attachedCollectibleIndex >= 0)
+		{
+			const size_t collectibleIndex =
+				static_cast<size_t>(
+					followerState.attachedCollectibleIndex);
+
+			if (collectibleIndex < m_collectibleItems.size() &&
+				m_collectibleItems[collectibleIndex] &&
+				!m_collectibleItems[collectibleIndex]->isDelivered())
+			{
+				auto& collectible = m_collectibleItems[collectibleIndex];
+				followerSrt.pos =
+					collectible->getAttachmentPosition(
+						followerIndex,
+						collectibleAttachmentRadius);
+				followerSrt.pos.y =
+					m_field->GetHeight2(followerSrt.pos);
+				followerSrt.rot = collectible->getSRT().rot;
+				follower->setSRT(followerSrt);
+				follower->stopMove();
+				follower->setWallHit(false);
+				continue;
+			}
+
+			followerState.attachedCollectibleIndex = -1;
+			followerState.isWaitingForRecall = true;
+		}
 
 		if (followerState.isThrown)
 		{
@@ -1634,6 +1753,72 @@ void WallScene::update(uint64_t deltatime)
 
 			GM31::GE::Collision::BoundingSphere updatedThrownSphere =
 				transformBSphere(m_localbsplayer, followerSrt);
+
+			// 投擲車が未完成の収集アイテムへ当たると、円形の空き枠へ接続する。
+			bool attachedToCollectible = false;
+			for (size_t collectibleIndex = 0;
+				collectibleIndex < m_collectibleItems.size();
+				++collectibleIndex)
+			{
+				auto& collectible = m_collectibleItems[collectibleIndex];
+				if (!collectible ||
+					!collectible->isAcceptingFollowers())
+				{
+					continue;
+				}
+
+				const GM31::GE::Collision::BoundingSphere collectibleSphere =
+					transformBSphere(
+						m_localbscollectible,
+						collectible->getSRT());
+
+				if (!GM31::GE::Collision::CollisionSphere(
+					updatedThrownSphere,
+					collectibleSphere) ||
+					!collectible->tryAttachFollower(followerIndex))
+				{
+					continue;
+				}
+
+				followerState.isThrown = false;
+				followerState.isWaitingForRecall = false;
+				followerState.attachedCollectibleIndex =
+					static_cast<int>(collectibleIndex);
+				followerState.throwVelocity = Vector3(0, 0, 0);
+				followerState.throwTime = 0.0f;
+				m_followerAvoidSides[followerIndex] = 0;
+
+				followerSrt.pos =
+					collectible->getAttachmentPosition(
+						followerIndex,
+						collectibleAttachmentRadius);
+				followerSrt.pos.y =
+					m_field->GetHeight2(followerSrt.pos);
+				followerSrt.rot = collectible->getSRT().rot;
+				follower->setSRT(followerSrt);
+				follower->stopMove();
+				follower->setWallHit(false);
+
+				Vector3 itemToFollower =
+					updatedThrownSphere.center -
+					collectibleSphere.center;
+				itemToFollower.y = 0.0f;
+				if (lengthXZ(itemToFollower) <= 0.0001f)
+				{
+					itemToFollower = Vector3(1.0f, 0.0f, 0.0f);
+				}
+				m_collisionParticles.Emit(
+					updatedThrownSphere.center,
+					itemToFollower);
+
+				attachedToCollectible = true;
+				break;
+			}
+
+			if (attachedToCollectible)
+			{
+				continue;
+			}
 
 			// 1回の投擲につき、各大型敵へ1度だけ攻撃力1のダメージを与える。
 			for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
@@ -2132,6 +2317,22 @@ void WallScene::draw(uint64_t deltatime)
 		}
 	}
 
+	// 納品前の収集アイテムを、人型モデルで描画する。
+	for (const auto& collectible : m_collectibleItems)
+	{
+		if (!collectible || collectible->isDelivered())
+		{
+			continue;
+		}
+
+		const SRT collectibleSrt = collectible->getSRT();
+		Matrix4x4 collectibleWorldMtx = collectibleSrt.GetMatrix();
+		Renderer::SetWorldMatrix(&collectibleWorldMtx);
+		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
+		MeshManager::getRenderer<CStaticMeshRenderer>(
+			"man.fbx")->Draw();
+	}
+
 	// 追従車モデル。car001.xが黄色、car002.xが青。
 	// 偶数・奇数で交互に使うことで、10台を5台ずつにする。
 	for (size_t followerIndex = 0;
@@ -2318,6 +2519,79 @@ void WallScene::draw(uint64_t deltatime)
 
 	// 半透明の当たり判定表示や壁より後に描き、火花を見えやすくする。
 	m_collisionParticles.Draw();
+
+	// 収集アイテム上端の3D位置を画面座標へ変換し、「接続済み/必要台数」を表示する。
+	if (m_collectibleTextRenderer)
+	{
+		const float screenWidth =
+			static_cast<float>(Application::GetWidth());
+		const float screenHeight =
+			static_cast<float>(Application::GetHeight());
+		const Matrix4x4 worldMatrix = Matrix4x4::Identity;
+		const Matrix4x4 viewMatrix = m_camera.GetViewMatrix();
+		const Matrix4x4 projectionMatrix = m_camera.GetProjMatrix();
+
+		for (const auto& collectible : m_collectibleItems)
+		{
+			if (!collectible || collectible->isDelivered())
+			{
+				continue;
+			}
+
+			const GM31::GE::Collision::BoundingSphere collectibleSphere =
+				transformBSphere(
+					m_localbscollectible,
+					collectible->getSRT());
+			Vector3 labelWorldPosition = collectibleSphere.center;
+			labelWorldPosition.y +=
+				collectibleSphere.radius +
+				CollectibleItem::getSettings().labelHeightOffset;
+
+			const DirectX::XMVECTOR projectedPosition =
+				DirectX::XMVector3Project(
+					DirectX::XMLoadFloat3(&labelWorldPosition),
+					0.0f,
+					0.0f,
+					screenWidth,
+					screenHeight,
+					0.0f,
+					1.0f,
+					projectionMatrix,
+					viewMatrix,
+					worldMatrix);
+			Vector3 screenPosition;
+			DirectX::XMStoreFloat3(
+				&screenPosition,
+				projectedPosition);
+
+			if (screenPosition.z < 0.0f ||
+				screenPosition.z > 1.0f ||
+				screenPosition.x < -100.0f ||
+				screenPosition.x > screenWidth + 100.0f ||
+				screenPosition.y < -50.0f ||
+				screenPosition.y > screenHeight + 50.0f)
+			{
+				continue;
+			}
+
+			const std::string progressText =
+				std::to_string(
+					collectible->getAttachedFollowerCount()) +
+				"/" +
+				std::to_string(
+					collectible->getRequiredFollowerCount());
+			const D2D1_RECT_F textRect = D2D1::RectF(
+				screenPosition.x - 70.0f,
+				screenPosition.y - 18.0f,
+				screenPosition.x + 70.0f,
+				screenPosition.y + 30.0f);
+			m_collectibleTextRenderer->DrawString(
+				progressText,
+				textRect,
+				D2D1_DRAW_TEXT_OPTIONS_NONE,
+				true);
+		}
+	}
 }
 
 void WallScene::init()
@@ -2347,6 +2621,23 @@ void WallScene::init()
 	m_camera.SetPosition(Vector3(0, 50, -300));
 	m_camera.SetLookat(Vector3(0, 0, 0));
 	m_camera.SetUP(Vector3(0, 1, 0));
+
+	// 収集アイテムの必要台数を頭上へ表示するためのフォントを初期化する。
+	FontData collectibleFont;
+	collectibleFont.font = FontList::FontName::Google;
+	collectibleFont.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
+	collectibleFont.fontSize = 32.0f;
+	collectibleFont.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
+	collectibleFont.Color = D2D1::ColorF(D2D1::ColorF::White);
+	collectibleFont.shadowColor = D2D1::ColorF(D2D1::ColorF::Black);
+	collectibleFont.shadowOffset = D2D1::Point2F(2.0f, 2.0f);
+	m_collectibleTextRenderer =
+		std::make_unique<DirectWrite>(collectibleFont);
+	if (FAILED(
+		m_collectibleTextRenderer->Init(Renderer::GetSwapChain())))
+	{
+		m_collectibleTextRenderer.reset();
+	}
 
 	// ローカル軸表示用線分の初期化
 	m_segments[0] = std::make_unique<Segment>(
@@ -2400,9 +2691,11 @@ void WallScene::init()
 	constexpr float PLAYER_START_Z = 200.0f;
 
 	// 大型敵と重ならないよう、プレイヤーを手前側から開始する。
+	m_playerRespawnPosition = Vector3(0.0f, 0.0f, PLAYER_START_Z);
+	m_playerRespawnPosition.y =
+		m_field->GetHeight2(m_playerRespawnPosition);
 	SRT playerStartSrt = m_player->getSRT();
-	playerStartSrt.pos = Vector3(0.0f, 0.0f, PLAYER_START_Z);
-	playerStartSrt.pos.y = m_field->GetHeight2(playerStartSrt.pos);
+	playerStartSrt.pos = m_playerRespawnPosition;
 	m_player->setSRT(playerStartSrt);
 
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
@@ -2471,6 +2764,25 @@ void WallScene::init()
 		m_localbsplayer = GM31::GE::Collision::calcBSphere(vs, srt);
 	}
 
+	// 人型収集アイテムのローカル境界球を作成する。
+	{
+		CStaticMesh* mesh =
+			MeshManager::getMesh<CStaticMesh>("man.fbx");
+		const std::vector<VERTEX_3D>& vertices =
+			mesh->GetVertices();
+
+		std::vector<Vector3> positions;
+		positions.reserve(vertices.size());
+		for (const auto& vertex : vertices)
+		{
+			positions.push_back(vertex.Position);
+		}
+
+		SRT srt{};
+		m_localbscollectible =
+			GM31::GE::Collision::calcBSphere(positions, srt);
+	}
+
 	// 8側の壁選択式デバッグ
 	DebugUI::RedistDebugFunction([this]() {
 		DebugWalls();
@@ -2523,6 +2835,114 @@ void WallScene::init()
 		m_bossEnemyHealth[bossIndex] = BOSS_ENEMY_SETTINGS.maxHealth;
 		m_bossEnemyDamageBarHealth[bossIndex] =
 			static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth);
+	}
+
+	// 人型収集アイテムを、互い・リスポーン地点・大型敵から離して3個生成する。
+	m_collectibleItems.clear();
+	m_collectibleItems.reserve(COLLECTIBLE_ITEM_COUNT);
+	const CollectibleItemSettings& collectibleSettings =
+		CollectibleItem::getSettings();
+	const float collectibleScale =
+		(m_localbscollectible.radius > 0.0001f)
+		? (m_localbsplayer.radius *
+			collectibleSettings.playerSizeMultiplier) /
+			m_localbscollectible.radius
+		: 1.0f;
+	auto& collectibleRandom = RandomEngine::tls();
+
+	for (size_t collectibleIndex = 0;
+		collectibleIndex < COLLECTIBLE_ITEM_COUNT;
+		++collectibleIndex)
+	{
+		Vector3 spawnPosition(0.0f, 0.0f, 0.0f);
+		bool foundPosition = false;
+
+		for (int attempt = 0;
+			attempt < COLLECTIBLE_SPAWN_SETTINGS.maximumPlacementAttempts;
+			++attempt)
+		{
+			Vector3 candidate(
+				static_cast<float>(collectibleRandom.uniformReal(
+					COLLECTIBLE_SPAWN_SETTINGS.mapMinimum,
+					COLLECTIBLE_SPAWN_SETTINGS.mapMaximum)),
+				0.0f,
+				static_cast<float>(collectibleRandom.uniformReal(
+					COLLECTIBLE_SPAWN_SETTINGS.mapMinimum,
+					COLLECTIBLE_SPAWN_SETTINGS.mapMaximum)));
+
+			Vector3 fromRespawn =
+				candidate - m_playerRespawnPosition;
+			fromRespawn.y = 0.0f;
+			if (lengthXZ(fromRespawn) <
+				COLLECTIBLE_SPAWN_SETTINGS.minimumDistanceFromRespawn)
+			{
+				continue;
+			}
+
+			bool isSeparated = true;
+			for (const auto& bossEnemy : m_enemies)
+			{
+				Vector3 fromBoss =
+					candidate - bossEnemy->getSRT().pos;
+				fromBoss.y = 0.0f;
+				if (lengthXZ(fromBoss) <
+					COLLECTIBLE_SPAWN_SETTINGS.minimumDistanceFromBoss)
+				{
+					isSeparated = false;
+					break;
+				}
+			}
+			if (!isSeparated)
+			{
+				continue;
+			}
+
+			for (const auto& placedItem : m_collectibleItems)
+			{
+				Vector3 fromItem =
+					candidate - placedItem->getSRT().pos;
+				fromItem.y = 0.0f;
+				if (lengthXZ(fromItem) <
+					COLLECTIBLE_SPAWN_SETTINGS.minimumDistanceBetweenItems)
+				{
+					isSeparated = false;
+					break;
+				}
+			}
+			if (!isSeparated)
+			{
+				continue;
+			}
+
+			spawnPosition = candidate;
+			foundPosition = true;
+			break;
+		}
+
+		if (!foundPosition)
+		{
+			const float fallbackAngle =
+				(6.28318530718f *
+					static_cast<float>(collectibleIndex)) /
+				static_cast<float>(COLLECTIBLE_ITEM_COUNT);
+			spawnPosition = Vector3(
+				std::cos(fallbackAngle) * 320.0f,
+				0.0f,
+				std::sin(fallbackAngle) * 320.0f);
+		}
+
+		spawnPosition.y = m_field->GetHeight2(spawnPosition);
+		auto collectible =
+			std::make_unique<CollectibleItem>(this);
+		collectible->init();
+		SRT collectibleSrt = collectible->getSRT();
+		collectibleSrt.pos = spawnPosition;
+		collectibleSrt.scale = Vector3(
+			collectibleScale,
+			collectibleScale,
+			collectibleScale);
+		collectible->setSRT(collectibleSrt);
+		m_collectibleItems.push_back(std::move(collectible));
 	}
 
 	// 現在使用する追従車を、プレイヤー後方へ集団で配置する。
@@ -2594,6 +3014,21 @@ void WallScene::init()
 
 void WallScene::dispose()
 {
+	for (auto& collectible : m_collectibleItems)
+	{
+		if (collectible)
+		{
+			collectible->dispose();
+		}
+	}
+	m_collectibleItems.clear();
+
+	if (m_collectibleTextRenderer)
+	{
+		m_collectibleTextRenderer->Shutdown();
+		m_collectibleTextRenderer.reset();
+	}
+
 	if (m_titleSprite)
 	{
 		m_titleSprite->Dispose();
