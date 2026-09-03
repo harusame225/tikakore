@@ -73,6 +73,7 @@ private:
 	};
 
 	std::array<FollowerCarState, FOLLOWER_CAR_MAX> m_followerCarStates{};
+	std::array<int, FOLLOWER_CAR_MAX> m_followerAvoidSides{};	// フォロワーごとの壁回避方向（-1:右、0:なし、1:左）
 
 	// 追従と投擲の調整値。Debug Follower Carsから実行中に変更できる。
 	float m_followDistance{ 45.0f };
