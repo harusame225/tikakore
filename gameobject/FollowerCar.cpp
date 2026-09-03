@@ -5,10 +5,10 @@ namespace
 	// フォロワーの詳細設定はここで変更する。
 	const FollowerCarSettings FOLLOWER_CAR_SETTINGS
 	{
-		45.0f,		// followDistance: プレイヤー後方の集団中心までの距離
-		28.0f,		// followGroupRadius: フォロワーが固まる範囲
-		0.3f,		// followerScale: フォロワー車の大きさ
-		1.2f,		// followSpeed: 通常の追従速度
+		30.0f,		// followDistance: プレイヤー後方の集団中心までの距離
+		30.0f,		// followGroupRadius: フォロワーが固まる範囲
+		0.4f,		// followerScale: フォロワー車の大きさ
+		2.0f,		// followSpeed: 通常の追従速度
 		0.025f,		// followCatchUpRate: 距離に応じた加速率
 		0.5f,		// followMaxSpeed: 追従時の最高速度
 		4.0f,		// throwHorizontalSpeed: 投擲の最大水平速度
