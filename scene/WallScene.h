@@ -10,6 +10,7 @@
 #include "../system/Camera.h"
 #include "../system/collision.h"
 #include "../system/CollisionParticleSystem.h"
+#include "../system/CSprite.h"
 #include "../gameobject/player.h"
 #include "../gameobject/field.h"
 #include "../gameobject/wall.h"
@@ -43,6 +44,7 @@ public:
 
 private:
 	bool m_isTitle = true;
+	std::unique_ptr<CSprite> m_titleSprite;
 
 	Camera m_camera;									// 固定カメラ
 	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
