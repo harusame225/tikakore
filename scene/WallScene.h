@@ -67,6 +67,7 @@ private:
 	struct FollowerCarState
 	{
 		bool isThrown{ false };
+		bool isWaitingForRecall{ false };
 		Vector3 throwVelocity{ 0, 0, 0 };
 		float throwTime{ 0.0f };
 	};
@@ -74,9 +75,10 @@ private:
 	std::array<FollowerCarState, FOLLOWER_CAR_MAX> m_followerCarStates{};
 	std::array<int, FOLLOWER_CAR_MAX> m_followerAvoidSides{};	// フォロワーごとの壁回避方向（-1:右、0:なし、1:左）
 
-	// 左ボタン長押し中の投擲照準。
+	// 左ボタンは投擲照準、右ボタンは待機車の呼び戻しに使用する。
 	bool m_isAimingThrow{ false };
 	bool m_isThrowRangeVisible{ false };
+	bool m_isRecallRangeVisible{ false };
 	int m_aimedFollowerIndex{ -1 };
 	Vector3 m_throwAimPosition{ 0, 0, 0 };
 

@@ -62,6 +62,9 @@ namespace {
 		Color(0.015f, 0.020f, 0.035f, 1.0f)	// 背景色
 	};
 
+	// 右クリックを長押ししたと判定するまでの時間。
+	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 350;
+
 	struct Load3DInfo {
 		std::string meshid{};
 		std::string filename;
@@ -1393,6 +1396,10 @@ void WallScene::update(uint64_t deltatime)
 		isGameplayMouseInput &&
 		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT) ||
 			gameplayInput.IsMousePressed(CInputManager::MOUSE_LEFT));
+	m_isRecallRangeVisible =
+		isGameplayMouseInput &&
+		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_RIGHT) ||
+			gameplayInput.IsMousePressed(CInputManager::MOUSE_RIGHT));
 
 	// 左ボタンを押した瞬間に、範囲内の追従車から最も近い1台を固定する。
 	if (gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT) &&
@@ -1411,7 +1418,8 @@ void WallScene::update(uint64_t deltatime)
 			followerIndex < m_followerCars.size();
 			++followerIndex)
 		{
-			if (m_followerCarStates[followerIndex].isThrown)
+			if (m_followerCarStates[followerIndex].isThrown ||
+				m_followerCarStates[followerIndex].isWaitingForRecall)
 			{
 				continue;
 			}
@@ -1529,6 +1537,7 @@ void WallScene::update(uint64_t deltatime)
 			aimedFollowerIndex >= 0 &&
 			aimedFollowerIndex < static_cast<int>(m_followerCars.size()) &&
 			!m_followerCarStates[aimedFollowerIndex].isThrown &&
+			!m_followerCarStates[aimedFollowerIndex].isWaitingForRecall &&
 			!ImGui::GetIO().WantCaptureMouse;
 
 		if (canThrow)
@@ -1581,6 +1590,7 @@ void WallScene::update(uint64_t deltatime)
 			FollowerCarState& followerState =
 				m_followerCarStates[aimedFollowerIndex];
 			followerState.isThrown = true;
+			followerState.isWaitingForRecall = false;
 			followerState.throwTime = 0.0f;
 			m_followerAvoidSides[aimedFollowerIndex] = 0;
 			followerState.throwVelocity =
@@ -1614,8 +1624,46 @@ void WallScene::update(uint64_t deltatime)
 		m_aimedFollowerIndex = -1;
 	}
 
-	// 投擲中の車を隊列から除外し、残った車を先頭側から詰め直す。
-	// 投げた車が着地すると、次のフレームから再び隊列へ加わる。
+	// 右クリックを長押しすると、投擲範囲内で待機している車をまとめて呼び戻す。
+	if (m_isRecallRangeVisible &&
+		gameplayInput.GetMouseHoldTime(CInputManager::MOUSE_RIGHT) >=
+		FOLLOWER_RECALL_HOLD_TIME_MS)
+	{
+		const float recallRadiusSquared =
+			throwSelectionRadius * throwSelectionRadius;
+
+		for (size_t followerIndex = 0;
+			followerIndex < m_followerCars.size();
+			++followerIndex)
+		{
+			FollowerCarState& followerState =
+				m_followerCarStates[followerIndex];
+			if (!followerState.isWaitingForRecall)
+			{
+				continue;
+			}
+
+			Vector3 playerToFollower =
+				m_followerCars[followerIndex]->getSRT().pos -
+				currentPlayerPosition;
+			playerToFollower.y = 0.0f;
+			const float distanceSquared =
+				playerToFollower.x * playerToFollower.x +
+				playerToFollower.z * playerToFollower.z;
+
+			if (distanceSquared <= recallRadiusSquared)
+			{
+				followerState.isWaitingForRecall = false;
+				followerState.throwVelocity = Vector3(0, 0, 0);
+				followerState.throwTime = 0.0f;
+				m_followerAvoidSides[followerIndex] = 0;
+				m_followerCars[followerIndex]->stopMove();
+			}
+		}
+	}
+
+	// 投擲中と待機中の車を隊列から除外し、残った車を先頭側から詰め直す。
+	// 待機車は右クリック長押しで呼び戻した次のフレームから隊列へ加わる。
 	size_t nextFollowerFormationIndex = 0;
 	for (size_t followerIndex = 0;
 		followerIndex < m_followerCars.size();
@@ -1714,6 +1762,7 @@ void WallScene::update(uint64_t deltatime)
 				followerSrt.rot.x = 0.0f;
 				followerSrt.rot.z = 0.0f;
 				followerState.isThrown = false;
+				followerState.isWaitingForRecall = true;
 				followerState.throwVelocity = Vector3(0, 0, 0);
 				followerState.throwTime = 0.0f;
 				m_followerAvoidSides[followerIndex] = 0;
@@ -1731,6 +1780,23 @@ void WallScene::update(uint64_t deltatime)
 					updatedThrownSphere.radius,
 					updatedThrownSphere.center,
 					Vector3(0, 0, 0)));
+			continue;
+		}
+
+		if (followerState.isWaitingForRecall)
+		{
+			// 着地点のXZ座標を保ち、地面の高さだけに合わせてその場で待機する。
+			followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+			follower->setSRT(followerSrt);
+			follower->stopMove();
+
+			const GM31::GE::Collision::BoundingSphere waitingSphere =
+				transformBSphere(m_localbsplayer, followerSrt);
+			follower->setWallHit(hasWallCollision(
+				walldatas,
+				waitingSphere.radius,
+				waitingSphere.center,
+				Vector3(0, 0, 0)));
 			continue;
 		}
 
@@ -2037,22 +2103,22 @@ void WallScene::draw(uint64_t deltatime)
 
 	Vector3 playerpos = m_player->getPos();
 
-	// 左ボタンを押している間、投げられるフォロワーの検索範囲を赤い円で表示する。
-	if (m_isThrowRangeVisible)
+	// 左クリックは赤、右クリックの呼び戻しは青いサークルで同じ範囲を表示する。
+	constexpr int FOLLOWER_RANGE_CIRCLE_SEGMENTS = 64;
+	auto drawFollowerRangeCircle = [&](const Color& circleColor)
 	{
-		constexpr int THROW_RANGE_CIRCLE_SEGMENTS = 64;
 		Matrix4x4 identityMtx = Matrix4x4::Identity;
 
 		for (int segmentIndex = 0;
-			segmentIndex < THROW_RANGE_CIRCLE_SEGMENTS;
+			segmentIndex < FOLLOWER_RANGE_CIRCLE_SEGMENTS;
 			++segmentIndex)
 		{
 			const float startAngle =
 				PI * 2.0f * static_cast<float>(segmentIndex) /
-				static_cast<float>(THROW_RANGE_CIRCLE_SEGMENTS);
+				static_cast<float>(FOLLOWER_RANGE_CIRCLE_SEGMENTS);
 			const float endAngle =
 				PI * 2.0f * static_cast<float>(segmentIndex + 1) /
-				static_cast<float>(THROW_RANGE_CIRCLE_SEGMENTS);
+				static_cast<float>(FOLLOWER_RANGE_CIRCLE_SEGMENTS);
 
 			Vector3 circleStart(
 				playerpos.x + std::cos(startAngle) * throwSelectionRadius,
@@ -2067,10 +2133,17 @@ void WallScene::draw(uint64_t deltatime)
 
 			Segment rangeSegment(circleStart, circleEnd);
 			rangeSegment.SetWidth(4);
-			rangeSegment.Draw(
-				identityMtx,
-				Color(1.0f, 0.0f, 0.0f, 0.9f));
+			rangeSegment.Draw(identityMtx, circleColor);
 		}
+	};
+
+	if (m_isThrowRangeVisible)
+	{
+		drawFollowerRangeCircle(Color(1.0f, 0.0f, 0.0f, 0.9f));
+	}
+	if (m_isRecallRangeVisible)
+	{
+		drawFollowerRangeCircle(Color(0.0f, 0.65f, 1.0f, 0.9f));
 	}
 
 	// 投擲照準中は、プレイヤーから選択中の着地点までを表示する。
@@ -2384,6 +2457,7 @@ void WallScene::init()
 	m_collisionParticles.Clear();
 	m_isAimingThrow = false;
 	m_isThrowRangeVisible = false;
+	m_isRecallRangeVisible = false;
 	m_aimedFollowerIndex = -1;
 	m_throwAimPosition = Vector3(0, 0, 0);
 
