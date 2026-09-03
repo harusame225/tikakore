@@ -75,12 +75,13 @@ private:
 	std::array<FollowerCarState, FOLLOWER_CAR_MAX> m_followerCarStates{};
 	std::array<int, FOLLOWER_CAR_MAX> m_followerAvoidSides{};	// フォロワーごとの壁回避方向（-1:右、0:なし、1:左）
 
-	// 赤い近距離サークルは常時表示し、右ボタン中は青い遠距離サークルを表示する。
+	// 赤い近距離サークルは常時表示し、右ボタン中は青い遠距離サークルをマウス位置へ表示する。
 	bool m_isAimingThrow{ false };
 	bool m_isThrowRangeVisible{ true };
 	bool m_isRecallRangeVisible{ false };
 	int m_aimedFollowerIndex{ -1 };
 	Vector3 m_throwAimPosition{ 0, 0, 0 };
+	Vector3 m_recallAimPosition{ 0, 0, 0 };
 
 	// 衝突で受ける外力。強さと減衰率はデバッグUIから調整できる。
 	Vector3 m_playerKnockbackVelocity{ 0, 0, 0 };
