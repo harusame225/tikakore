@@ -140,6 +140,8 @@ namespace {
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
 	// 遠距離呼び戻しの半径は、赤いサークルの半径にこの倍率を掛ける。
 	constexpr float LONG_RECALL_RADIUS_MULTIPLIER = 1.5f;
+	// フォロワーの1フレーム移動量を1秒あたりの運搬速度へ変換する基準FPS。
+	constexpr float FOLLOWER_REFERENCE_FRAMES_PER_SECOND = 60.0f;
 
 	struct Load3DInfo {
 		std::string meshid{};
@@ -970,6 +972,13 @@ void WallScene::update(uint64_t deltatime)
 	const float collectibleAttachmentRadius =
 		m_localbsplayer.radius *
 		collectibleSettings.attachmentRadiusMultiplier;
+	const float collectibleConnectionRadius =
+		m_localbsplayer.radius *
+		collectibleSettings.connectionRadiusMultiplier;
+	// 呼び戻されたフォロワーの最高追従速度を、そのままアイテム運搬へ使う。
+	const float collectibleTransportSpeedPerSecond =
+		followerSettings.followMaxSpeed *
+		FOLLOWER_REFERENCE_FRAMES_PER_SECOND;
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
 
@@ -1504,6 +1513,68 @@ void WallScene::update(uint64_t deltatime)
 		m_aimedFollowerIndex = -1;
 	}
 
+	// 黄色サークル内へ入った待機車を、投擲の直撃なしでもアイテムへ接続する。
+	// プレイヤーの赤・青サークルより先に判定し、重なった場合はアイテム接続を優先する。
+	const float collectibleConnectionRadiusSquared =
+		collectibleConnectionRadius * collectibleConnectionRadius;
+	for (size_t collectibleIndex = 0;
+		collectibleIndex < m_collectibleItems.size();
+		++collectibleIndex)
+	{
+		auto& collectible = m_collectibleItems[collectibleIndex];
+		if (!collectible || !collectible->isAcceptingFollowers())
+		{
+			continue;
+		}
+
+		const Vector3 collectiblePosition = collectible->getSRT().pos;
+		for (size_t followerIndex = 0;
+			followerIndex < m_followerCars.size();
+			++followerIndex)
+		{
+			FollowerCarState& followerState =
+				m_followerCarStates[followerIndex];
+			if (!followerState.isWaitingForRecall ||
+				followerState.isThrown ||
+				followerState.attachedCollectibleIndex >= 0)
+			{
+				continue;
+			}
+
+			Vector3 itemToFollower =
+				m_followerCars[followerIndex]->getSRT().pos -
+				collectiblePosition;
+			itemToFollower.y = 0.0f;
+			const float distanceSquared =
+				itemToFollower.x * itemToFollower.x +
+				itemToFollower.z * itemToFollower.z;
+			if (distanceSquared > collectibleConnectionRadiusSquared ||
+				!collectible->tryAttachFollower(followerIndex))
+			{
+				continue;
+			}
+
+			followerState.isThrown = false;
+			followerState.isWaitingForRecall = false;
+			followerState.attachedCollectibleIndex =
+				static_cast<int>(collectibleIndex);
+			followerState.throwVelocity = Vector3(0, 0, 0);
+			followerState.throwTime = 0.0f;
+			m_followerAvoidSides[followerIndex] = 0;
+
+			SRT followerSrt = m_followerCars[followerIndex]->getSRT();
+			followerSrt.pos =
+				collectible->getAttachmentPosition(
+					followerIndex,
+					collectibleAttachmentRadius);
+			followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+			followerSrt.rot = collectible->getSRT().rot;
+			m_followerCars[followerIndex]->setSRT(followerSrt);
+			m_followerCars[followerIndex]->stopMove();
+			m_followerCars[followerIndex]->setWallHit(false);
+		}
+	}
+
 	// 指定した中心と範囲内で待機している車をまとめて追従状態へ戻す。
 	auto recallWaitingFollowersInRange =
 		[&](const Vector3& recallCenter, float recallRadius)
@@ -1571,7 +1642,8 @@ void WallScene::update(uint64_t deltatime)
 		const bool delivered =
 			collectible->updateTransport(
 				deltatime,
-				m_playerRespawnPosition);
+				m_playerRespawnPosition,
+				collectibleTransportSpeedPerSecond);
 
 		SRT collectibleSrt = collectible->getSRT();
 		collectibleSrt.pos.y =
@@ -2164,6 +2236,9 @@ void WallScene::draw(uint64_t deltatime)
 {
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
+	const float collectibleConnectionRadius =
+		m_localbsplayer.radius *
+		CollectibleItem::getSettings().connectionRadiusMultiplier;
 
 	if (m_isTitle)
 	{
@@ -2353,7 +2428,7 @@ void WallScene::draw(uint64_t deltatime)
 
 	Vector3 playerpos = m_player->getPos();
 
-	// 赤はプレイヤー中心、青は右クリック中のマウス位置を中心に描画する。
+	// 赤はプレイヤー中心、青は右クリック中のマウス位置、黄色は各アイテムを中心に描画する。
 	constexpr int FOLLOWER_RANGE_CIRCLE_SEGMENTS = 30;
 	auto drawFollowerRangeCircle =
 		[&](const Vector3& circleCenter, float radius, const Color& circleColor)
@@ -2387,6 +2462,20 @@ void WallScene::draw(uint64_t deltatime)
 			rangeSegment.Draw(identityMtx, circleColor);
 		}
 	};
+
+	// 接続を受け付けている各アイテムの自動接続範囲を黄色で常時表示する。
+	for (const auto& collectible : m_collectibleItems)
+	{
+		if (!collectible || !collectible->isAcceptingFollowers())
+		{
+			continue;
+		}
+
+		drawFollowerRangeCircle(
+			collectible->getSRT().pos,
+			collectibleConnectionRadius,
+			Color(1.0f, 0.9f, 0.0f, 0.95f));
+	}
 
 	if (m_isThrowRangeVisible)
 	{
