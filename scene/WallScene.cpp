@@ -1209,6 +1209,7 @@ void WallScene::update(uint64_t deltatime)
 				m_followerCarStates[nearestFollowerIndex];
 			followerState.isThrown = true;
 			followerState.throwTime = 0.0f;
+			m_followerAvoidSides[nearestFollowerIndex] = 0;
 			followerState.throwVelocity =
 				throwDirection * m_throwHorizontalSpeed;
 			followerState.throwVelocity.y =
@@ -1299,6 +1300,7 @@ void WallScene::update(uint64_t deltatime)
 				followerState.isThrown = false;
 				followerState.throwVelocity = Vector3(0, 0, 0);
 				followerState.throwTime = 0.0f;
+				m_followerAvoidSides[followerIndex] = 0;
 			}
 
 			follower->setSRT(followerSrt);
@@ -1363,15 +1365,78 @@ void WallScene::update(uint64_t deltatime)
 			followerMove =
 				followDirection * moveDistance;
 
-			// 壁を先読みして避ける処理は停止中。外周から出ない衝突補正だけ残す。
+			// フォロワーだけは進行方向を先読みし、壁があれば左右へ回り込む。
+			// 同じ壁の前で左右が切り替わり続けないよう、車ごとに回避側を保持する。
+			const float lookAheadDistance = std::max(
+				moveDistance * 8.0f,
+				followerSphere.radius * 2.5f);
+			const bool wallAhead = isWallPathBlocked(
+				walldatas,
+				followerSphere.radius,
+				followerSphere.center,
+				followDirection * lookAheadDistance,
+				4);
+
+			int avoidSide = m_followerAvoidSides[followerIndex];
+
+			if (wallAhead)
+			{
+				if (avoidSide == 0)
+				{
+					// 集団全体が同じ方向へ偏らないよう、初期回避側を交互にする。
+					avoidSide = (followerIndex % 2 == 0) ? 1 : -1;
+				}
+
+				Vector3 avoidMove(0, 0, 0);
+				bool foundAvoidMove = findAvoidMove(
+					walldatas,
+					followerSphere.radius,
+					followerSphere.center,
+					followerMove,
+					lookAheadDistance,
+					avoidSide,
+					avoidMove);
+
+				// 選んだ側が塞がっていれば反対側を試す。
+				if (!foundAvoidMove)
+				{
+					avoidSide *= -1;
+					foundAvoidMove = findAvoidMove(
+						walldatas,
+						followerSphere.radius,
+						followerSphere.center,
+						followerMove,
+						lookAheadDistance,
+						avoidSide,
+						avoidMove);
+				}
+
+				if (foundAvoidMove)
+				{
+					followerMove = avoidMove;
+				}
+			}
+			else
+			{
+				avoidSide = 0;
+			}
+
+			m_followerAvoidSides[followerIndex] = avoidSide;
+
+			// 回避先でも壁へ触れる場合は、最後に壁沿いへ滑らせる。
 			followerMove = calculateWallSlidingMove(
 				walldatas,
 				followerSphere.radius,
 				followerSphere.center,
 				followerMove);
 
+			const Vector3 moveDirection = normalizeXZ(followerMove);
+			const Vector3 facingDirection =
+				(lengthXZ(moveDirection) > 0.0001f)
+				? moveDirection
+				: followDirection;
 			const float targetRotation =
-				std::atan2(-followDirection.x, -followDirection.z);
+				std::atan2(-facingDirection.x, -facingDirection.z);
 			float rotationDifference =
 				targetRotation - followerSrt.rot.y;
 
@@ -1798,6 +1863,7 @@ void WallScene::init()
 	{
 		followerState = FollowerCarState{};
 	}
+	m_followerAvoidSides.fill(0);
 
 	const SRT initialPlayerSrt = m_player->getSRT();
 	const Vector3 initialBackDirection(
