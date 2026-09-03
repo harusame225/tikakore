@@ -129,7 +129,7 @@ namespace {
 	const CollectibleSpawnSettings COLLECTIBLE_SPAWN_SETTINGS
 	{
 		-400.0f,	// mapMinimum: XZの生成範囲下限
-		400.0f,		//// mapMaximum: XZの生成範囲上限
+		400.0f,		// mapMaximum: XZの生成範囲上限
 		150.0f,	// minimumDistanceFromRespawn: リスポーン地点から離す距離
 		160.0f,	// minimumDistanceBetweenItems: アイテム同士の最低距離
 		130.0f,	// minimumDistanceFromBoss: 大型敵の初期位置から離す距離
