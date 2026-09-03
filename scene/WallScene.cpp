@@ -24,6 +24,7 @@
 #include	"../system/collision.h"
 #include	"../system/SphereDrawer.h"
 #include	"../system/CPolar3D.h"
+#include	"../Application.h"
 #include	"../gameobject/player.h"
 #include	"../gameobject/field.h"
 #include	"../gameobject/wall.h"
@@ -1185,7 +1186,16 @@ void WallScene::draw(uint64_t deltatime)
 {
 	if (m_isTitle)
 	{
-		// とりあえずタイトル中は何も描画しない
+		Renderer::SetDepthEnable(false);
+
+		Matrix4x4 titleWorld = Matrix4x4::CreateTranslation(
+			static_cast<float>(Application::GetWidth()) * 0.5f,
+			static_cast<float>(Application::GetHeight()) * 0.5f,
+			0.0f);
+
+		m_titleSprite->Draw(titleWorld);
+
+		Renderer::SetDepthEnable(true);
 		return;
 	}
 
@@ -1338,6 +1348,12 @@ void WallScene::draw(uint64_t deltatime)
 
 void WallScene::init()
 {
+	// ウィンドウ全体を覆うタイトル画像を作成する。
+	m_titleSprite = std::make_unique<CSprite>(
+		static_cast<int>(Application::GetWidth()),
+		static_cast<int>(Application::GetHeight()),
+		"assets/texture/Title.png");
+
 	// カメラ(3D)の初期化
 	m_camera.Init();
 	m_camera.SetPosition(Vector3(0, 50, -300));
@@ -1484,7 +1500,11 @@ void WallScene::init()
 
 void WallScene::dispose()
 {
-
+	if (m_titleSprite)
+	{
+		m_titleSprite->Dispose();
+		m_titleSprite.reset();
+	}
 }
 
 // 壁パラメータ調整
