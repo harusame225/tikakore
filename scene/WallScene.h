@@ -21,7 +21,7 @@
 class WallScene : public IScene
 {
 public:
-	static constexpr uint8_t WALLNUM = 4;
+	static constexpr uint8_t WALLNUM = 5;
 	static constexpr int ENEMYMAX = 25;
 	static constexpr int FOLLOWER_CAR_MAX = 10;
 
