@@ -29,6 +29,7 @@
 #include	"../gameobject/field.h"
 #include	"../gameobject/wall.h"
 #include <algorithm>
+#include <limits>
 
 #include <dinput.h>
 #include "../system/Inputmanager.h"
@@ -822,6 +823,8 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 
+	// 以前の追跡AIと壁回避仕様。再利用できるよう一時的にコメントアウトする。
+#if 0
 	// 敵更新
 	// 通常敵は左右へ回り込み、ジャンプ型の敵は壁を検知すると上から越える
 	if (m_enemyAvoidSides.size() < m_enemies.size())
@@ -1139,6 +1142,285 @@ void WallScene::update(uint64_t deltatime)
 			Vector3(0, 0, 0)));
 	}
 
+#endif
+
+	// プレイヤーの通過位置を一定間隔で記録する。
+	const float frameScale = std::clamp(
+		static_cast<float>(deltatime) / (1000.0f / 60.0f),
+		0.0f,
+		4.0f);
+	const float safeTrailSampleDistance =
+		std::max(m_trailSampleDistance, 0.1f);
+	Vector3 currentPlayerPosition = m_player->getSRT().pos;
+
+	if (m_playerTrail.empty())
+	{
+		m_playerTrail.push_back(currentPlayerPosition);
+	}
+	else
+	{
+		Vector3 previousTrailHead = m_playerTrail.front();
+		Vector3 trailMove = currentPlayerPosition - previousTrailHead;
+		trailMove.y = 0.0f;
+		const float trailMoveDistance = lengthXZ(trailMove);
+
+		if (trailMoveDistance >= safeTrailSampleDistance)
+		{
+			const int sampleCount = std::max(
+				1,
+				static_cast<int>(
+					trailMoveDistance / safeTrailSampleDistance));
+
+			for (int sampleIndex = 1;
+				sampleIndex <= sampleCount;
+				++sampleIndex)
+			{
+				const float rate = std::min(
+					safeTrailSampleDistance *
+					static_cast<float>(sampleIndex) /
+					trailMoveDistance,
+					1.0f);
+
+				Vector3 trailPosition =
+					previousTrailHead +
+					(currentPlayerPosition - previousTrailHead) * rate;
+				trailPosition.y = m_field->GetHeight2(trailPosition);
+				m_playerTrail.insert(m_playerTrail.begin(), trailPosition);
+			}
+		}
+	}
+
+	const size_t maximumTrailSampleCount =
+		static_cast<size_t>(std::ceil(
+			static_cast<float>(ENEMYMAX) *
+			m_followSpacing /
+			safeTrailSampleDistance)) + 20;
+
+	if (m_playerTrail.size() > maximumTrailSampleCount)
+	{
+		m_playerTrail.resize(maximumTrailSampleCount);
+	}
+
+	// 左クリック時、まだ追従中の車からプレイヤーに最も近い1台を選ぶ。
+	auto& gameplayInput = CInputManager::GetInstance();
+	if (gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT))
+	{
+		size_t nearestEnemyIndex = m_enemies.size();
+		float nearestDistanceSquared =
+			std::numeric_limits<float>::max();
+
+		for (size_t enemyIndex = 0;
+			enemyIndex < m_enemies.size();
+			++enemyIndex)
+		{
+			if (m_followerCarStates[enemyIndex].isThrown)
+			{
+				continue;
+			}
+
+			Vector3 playerToEnemy =
+				m_enemies[enemyIndex]->getSRT().pos -
+				currentPlayerPosition;
+			playerToEnemy.y = 0.0f;
+
+			const float distanceSquared =
+				playerToEnemy.x * playerToEnemy.x +
+				playerToEnemy.z * playerToEnemy.z;
+
+			if (distanceSquared < nearestDistanceSquared)
+			{
+				nearestDistanceSquared = distanceSquared;
+				nearestEnemyIndex = enemyIndex;
+			}
+		}
+
+		if (nearestEnemyIndex < m_enemies.size())
+		{
+			SRT playerSrt = m_player->getSRT();
+			GM31::GE::Collision::BoundingSphere playerSphere =
+				transformBSphere(m_localbsplayer, playerSrt);
+			Vector3 throwDirection = normalizeXZ(Vector3(
+				-std::sinf(playerSrt.rot.y),
+				0.0f,
+				-std::cosf(playerSrt.rot.y)));
+
+			FollowerCarState& followerState =
+				m_followerCarStates[nearestEnemyIndex];
+			followerState.isThrown = true;
+			followerState.throwTime = 0.0f;
+			followerState.throwVelocity =
+				throwDirection * m_throwHorizontalSpeed;
+			followerState.throwVelocity.y =
+				m_throwVerticalSpeed;
+
+			// プレイヤーの少し前・上へ持ち上げてから投げ始める。
+			Vector3 launchMove =
+				throwDirection * (playerSphere.radius * 1.5f);
+			launchMove = calculateWallSlidingMove(
+				walldatas,
+				playerSphere.radius,
+				playerSphere.center,
+				launchMove);
+
+			SRT thrownCarSrt =
+				m_enemies[nearestEnemyIndex]->getSRT();
+			thrownCarSrt.pos.x = playerSrt.pos.x + launchMove.x;
+			thrownCarSrt.pos.z = playerSrt.pos.z + launchMove.z;
+			thrownCarSrt.pos.y =
+				playerSrt.pos.y + playerSphere.radius * 0.75f;
+			thrownCarSrt.rot = playerSrt.rot;
+			m_enemies[nearestEnemyIndex]->setSRT(thrownCarSrt);
+			m_enemies[nearestEnemyIndex]->setMove(
+				followerState.throwVelocity);
+			m_playerEnemyCollisionStates[nearestEnemyIndex] = 0;
+		}
+	}
+
+	// 10台を軌跡上の異なる位置へ追従させる。
+	for (size_t enemyIndex = 0;
+		enemyIndex < m_enemies.size();
+		++enemyIndex)
+	{
+		auto& follower = m_enemies[enemyIndex];
+		FollowerCarState& followerState =
+			m_followerCarStates[enemyIndex];
+		SRT followerSrt = follower->getSRT();
+		GM31::GE::Collision::BoundingSphere followerSphere =
+			transformBSphere(m_localbsplayer, followerSrt);
+
+		if (followerState.isThrown)
+		{
+			// 資料の斜方投射と同様に、水平移動と重力運動を分けて更新する。
+			Vector3 horizontalMove(
+				followerState.throwVelocity.x * frameScale,
+				0.0f,
+				followerState.throwVelocity.z * frameScale);
+
+			Vector3 resolvedHorizontalMove =
+				calculateWallSlidingMove(
+					walldatas,
+					followerSphere.radius,
+					followerSphere.center,
+					horizontalMove);
+
+			if (lengthXZ(
+				resolvedHorizontalMove - horizontalMove) > 0.01f)
+			{
+				// 外周壁へ当たった場合は、水平速度を弱く反転させる。
+				followerState.throwVelocity.x *= -0.35f;
+				followerState.throwVelocity.z *= -0.35f;
+			}
+
+			followerSrt.pos.x += resolvedHorizontalMove.x;
+			followerSrt.pos.z += resolvedHorizontalMove.z;
+			followerSrt.pos.y +=
+				followerState.throwVelocity.y * frameScale;
+			followerState.throwVelocity.y -=
+				m_throwGravity * frameScale;
+			followerState.throwTime +=
+				static_cast<float>(deltatime) / 1000.0f;
+
+			followerSrt.rot.x += 0.12f * frameScale;
+			followerSrt.rot.z += 0.09f * frameScale;
+
+			const float groundHeight =
+				m_field->GetHeight2(followerSrt.pos);
+
+			if (followerState.throwTime > 0.05f &&
+				followerSrt.pos.y <= groundHeight)
+			{
+				followerSrt.pos.y = groundHeight;
+				followerSrt.rot.x = 0.0f;
+				followerSrt.rot.z = 0.0f;
+				followerState.isThrown = false;
+				followerState.throwVelocity = Vector3(0, 0, 0);
+				followerState.throwTime = 0.0f;
+			}
+
+			follower->setSRT(followerSrt);
+			follower->setMove(followerState.throwVelocity);
+			follower->setWallHit(hasWallCollision(
+				walldatas,
+				followerSphere.radius,
+				followerSphere.center,
+				Vector3(0, 0, 0)));
+			continue;
+		}
+
+		const size_t targetTrailIndex = std::min(
+			static_cast<size_t>(std::round(
+				(static_cast<float>(enemyIndex) + 1.0f) *
+				m_followSpacing /
+				safeTrailSampleDistance)),
+			m_playerTrail.size() - 1);
+
+		Vector3 targetPosition =
+			m_playerTrail[targetTrailIndex];
+		Vector3 targetDirection =
+			targetPosition - followerSrt.pos;
+		targetDirection.y = 0.0f;
+		const float targetDistance =
+			lengthXZ(targetDirection);
+
+		Vector3 followerMove(0, 0, 0);
+		if (targetDistance > 1.0f)
+		{
+			const Vector3 followDirection =
+				normalizeXZ(targetDirection);
+			const float currentFollowSpeed = std::min(
+				m_followMaxSpeed,
+				m_followSpeed +
+				targetDistance * m_followCatchUpRate);
+			const float moveDistance = std::min(
+				targetDistance,
+				currentFollowSpeed * frameScale);
+
+			followerMove =
+				followDirection * moveDistance;
+
+			// 壁を先読みして避ける処理は停止中。外周から出ない衝突補正だけ残す。
+			followerMove = calculateWallSlidingMove(
+				walldatas,
+				followerSphere.radius,
+				followerSphere.center,
+				followerMove);
+
+			const float targetRotation =
+				std::atan2(-followDirection.x, -followDirection.z);
+			float rotationDifference =
+				targetRotation - followerSrt.rot.y;
+
+			while (rotationDifference > PI)
+			{
+				rotationDifference -= PI * 2.0f;
+			}
+			while (rotationDifference < -PI)
+			{
+				rotationDifference += PI * 2.0f;
+			}
+
+			followerSrt.rot.y +=
+				rotationDifference *
+				std::min(0.2f * frameScale, 1.0f);
+		}
+
+		followerSrt.pos.x += followerMove.x;
+		followerSrt.pos.z += followerMove.z;
+		followerSrt.pos.y =
+			m_field->GetHeight2(followerSrt.pos);
+		follower->setSRT(followerSrt);
+		follower->setMove(followerMove);
+
+		GM31::GE::Collision::BoundingSphere updatedFollowerSphere =
+			transformBSphere(m_localbsplayer, followerSrt);
+		follower->setWallHit(hasWallCollision(
+			walldatas,
+			updatedFollowerSphere.radius,
+			updatedFollowerSphere.center,
+			Vector3(0, 0, 0)));
+	}
+
+
 	// プレイヤー車と敵車が接触した瞬間に、接触位置から火花を発生させる。
 	if (m_playerEnemyCollisionStates.size() != m_enemies.size())
 	{
@@ -1152,6 +1434,12 @@ void WallScene::update(uint64_t deltatime)
 		enemyIndex < m_enemies.size();
 		++enemyIndex)
 	{
+		if (m_followerCarStates[enemyIndex].isThrown)
+		{
+			m_playerEnemyCollisionStates[enemyIndex] = 0;
+			continue;
+		}
+
 		GM31::GE::Collision::BoundingSphere enemyCollisionSphere =
 			transformBSphere(
 				m_localbsplayer,
@@ -1341,17 +1629,20 @@ void WallScene::draw(uint64_t deltatime)
 		MeshManager::getRenderer<CStaticMeshRenderer>("car000.x")->Draw();
 	}
 
-	// 敵モデル
-	// ジャンプ型はcar002.x、通常型はcar001.xで見分けられるようにする
-	for (auto& e : m_enemies)
+	// 追従車モデル。car001.xが黄色、car002.xが青。
+	// 偶数・奇数で交互に使うことで、10台を5台ずつにする。
+	for (size_t enemyIndex = 0;
+		enemyIndex < m_enemies.size();
+		++enemyIndex)
 	{
-		SRT srt = e->getSRT();
+		SRT srt = m_enemies[enemyIndex]->getSRT();
 		Matrix4x4 worldmtx = srt.GetMatrix();
 		Renderer::SetWorldMatrix(&worldmtx);
 
-		const char* enemyMeshId =
-			e->isJumpAvoidEnemy() ? "car002.x" : "car001.x";
-		MeshManager::getRenderer<CStaticMeshRenderer>(enemyMeshId)->Draw();
+		const char* followerMeshId =
+			(enemyIndex % 2 == 0) ? "car001.x" : "car002.x";
+		MeshManager::getRenderer<CStaticMeshRenderer>(
+			followerMeshId)->Draw();
 	}
 
 	Vector3 playerpos = m_player->getPos();
@@ -1506,10 +1797,8 @@ void WallScene::init()
 	m_field = std::make_unique<field>(this);
 	m_field->init();
 
-	RandomEngine rnd;
 
-	// 地面の外周4辺を壁で囲み、残りは従来どおり内部障害物として生成
-	constexpr int BOUNDARY_WALL_COUNT = 4;
+	// 地面を囲む外周4枚だけを生成する。
 	constexpr float FIELD_SIZE_X = 1000.0f;
 	constexpr float FIELD_SIZE_Z = 1000.0f;
 	constexpr float BOUNDARY_WALL_HEIGHT = 100.0f;
@@ -1522,66 +1811,47 @@ void WallScene::init()
 		m_walls[wcnt] = std::make_unique<wall>(this);
 		m_walls[wcnt]->init();
 
-		if (wcnt < BOUNDARY_WALL_COUNT)
+		SRT wallSrt = m_walls[wcnt]->getSRT();
+		wallSrt.rot.y = 0.0f;
+
+		switch (wcnt)
 		{
-			SRT wallSrt = m_walls[wcnt]->getSRT();
-			wallSrt.rot.y = 0.0f;
+		case 0:
+			// 奥側（-Z）
+			wallSrt.pos = Vector3(
+				0.0f, BOUNDARY_WALL_CENTER_Y, -FIELD_HALF_SIZE_Z);
+			m_walls[wcnt]->setwidth(
+				FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
+			break;
 
-			switch (wcnt)
-			{
-			case 0:
-				// 奥側（-Z）
-				wallSrt.pos = Vector3(
-					0.0f, BOUNDARY_WALL_CENTER_Y, -FIELD_HALF_SIZE_Z);
-				m_walls[wcnt]->setwidth(
-					FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
-				break;
+		case 1:
+			// 手前側（+Z）
+			wallSrt.pos = Vector3(
+				0.0f, BOUNDARY_WALL_CENTER_Y, FIELD_HALF_SIZE_Z);
+			m_walls[wcnt]->setwidth(
+				FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
+			break;
 
-			case 1:
-				// 手前側（+Z）
-				wallSrt.pos = Vector3(
-					0.0f, BOUNDARY_WALL_CENTER_Y, FIELD_HALF_SIZE_Z);
-				m_walls[wcnt]->setwidth(
-					FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
-				break;
+		case 2:
+			// 左側（-X）
+			wallSrt.pos = Vector3(
+				-FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
+			wallSrt.rot.y = PI * 0.5f;
+			m_walls[wcnt]->setwidth(
+				FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
+			break;
 
-			case 2:
-				// 左側（-X）
-				wallSrt.pos = Vector3(
-					-FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
-				wallSrt.rot.y = PI * 0.5f;
-				m_walls[wcnt]->setwidth(
-					FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
-				break;
-
-			case 3:
-				// 右側（+X）
-				wallSrt.pos = Vector3(
-					FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
-				wallSrt.rot.y = PI * 0.5f;
-				m_walls[wcnt]->setwidth(
-					FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
-				break;
-			}
-
-			m_walls[wcnt]->setheight(BOUNDARY_WALL_HEIGHT);
-			m_walls[wcnt]->setSRT(wallSrt);
-			m_walls[wcnt]->calcEqation();
-			continue;
+		case 3:
+			// 右側（+X）
+			wallSrt.pos = Vector3(
+				FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
+			wallSrt.rot.y = PI * 0.5f;
+			m_walls[wcnt]->setwidth(
+				FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
+			break;
 		}
 
-		m_walls[wcnt]->setPosition(Vector3(
-			static_cast<float>(rnd.uniformReal(-450, 450)),
-			0.0f,
-			static_cast<float>(rnd.uniformReal(-450, 450))));
-
-		m_walls[wcnt]->setheight(
-			static_cast<float>(rnd.uniformReal(50, 100)));
-		m_walls[wcnt]->setwidth(
-			static_cast<float>(rnd.uniformReal(100, 200)));
-
-		SRT wallSrt = m_walls[wcnt]->getSRT();
-		wallSrt.rot.y = static_cast<float>(rnd.uniformReal(-PI, PI));
+		m_walls[wcnt]->setheight(BOUNDARY_WALL_HEIGHT);
 		m_walls[wcnt]->setSRT(wallSrt);
 		m_walls[wcnt]->calcEqation();
 	}
@@ -1611,6 +1881,11 @@ void WallScene::init()
 		DebugKnockback();
 		});
 
+	// 追従間隔、速度、投げる強さを実行中に調整する。
+	DebugUI::RedistDebugFunction([this]() {
+		DebugFollowerCars();
+		});
+
 	// 9側のフリーカメラ
 	DebugUI::RedistDebugFunction([this]() {
 		DebugFreeCamera();
@@ -1621,45 +1896,73 @@ void WallScene::init()
 		DebugFieldUnduration();
 		});
 
-	// 敵初期化
-	// initが複数回呼ばれても敵が25体ずつ増え続けないようにする
+	// 追従車をプレイヤーの後方へ10台並べる。
 	m_enemies.clear();
 	m_enemies.reserve(ENEMYMAX);
-
-	// Enemyごとの速度倍率を設定する
 	g_enemySpeedRates.clear();
 	g_enemySpeedRates.reserve(ENEMYMAX);
-	m_enemyAvoidSides.clear();
-	m_enemyAvoidSides.reserve(ENEMYMAX);
-	m_playerEnemyCollisionStates.clear();
-	m_playerEnemyCollisionStates.reserve(ENEMYMAX);
+	m_enemyAvoidSides.assign(ENEMYMAX, 0);
+	m_playerEnemyCollisionStates.assign(ENEMYMAX, 0);
 	m_playerWallCollisionStates.fill(0);
 	m_playerKnockbackVelocity = Vector3(0, 0, 0);
 	m_collisionParticles.Clear();
 
-	for (int cnt = 0; cnt < ENEMYMAX; ++cnt)
+	for (auto& followerState : m_followerCarStates)
 	{
-		std::unique_ptr<enemy> e = std::make_unique<enemy>(this);
+		followerState = FollowerCarState{};
+	}
 
-		float x = static_cast<float>(rnd.uniformReal(-500, 500));
-		float z = static_cast<float>(rnd.uniformReal(-500, 500));
-		float scale = static_cast<float>(rnd.uniformReal(0.5f, 0.8f));
-		float speedRate = static_cast<float>(rnd.uniformReal(0.3f, 2.0f));
+	const SRT initialPlayerSrt = m_player->getSRT();
+	const Vector3 initialBackDirection(
+		std::sinf(initialPlayerSrt.rot.y),
+		0.0f,
+		std::cosf(initialPlayerSrt.rot.y));
 
-		SRT srt{};
-		srt.pos = Vector3(x, 0, z);
-		srt.rot.y = static_cast<float>(rnd.uniformReal(-PI, PI));
-		srt.scale = Vector3(scale, scale, scale);
+	for (int followerIndex = 0;
+		followerIndex < ENEMYMAX;
+		++followerIndex)
+	{
+		std::unique_ptr<enemy> follower =
+			std::make_unique<enemy>(this);
 
-		e->setSRT(srt);
+		SRT followerSrt{};
+		followerSrt.pos =
+			initialPlayerSrt.pos +
+			initialBackDirection *
+			(m_followSpacing *
+				(static_cast<float>(followerIndex) + 1.0f));
+		followerSrt.pos.y =
+			m_field->GetHeight2(followerSrt.pos);
+		followerSrt.rot = initialPlayerSrt.rot;
+		followerSrt.scale = Vector3(0.6f, 0.6f, 0.6f);
 
-		// 3体に1体を、壁をジャンプで越える敵にする
-		e->setJumpAvoidEnemy(cnt % 3 == 0);
+		follower->setSRT(followerSrt);
+		follower->setJumpAvoidEnemy(false);
+		m_enemies.push_back(std::move(follower));
+		g_enemySpeedRates.push_back(1.0f);
+	}
 
-		m_enemies.push_back(std::move(e));
-		g_enemySpeedRates.push_back(speedRate);
-		m_enemyAvoidSides.push_back(0);
-		m_playerEnemyCollisionStates.push_back(0);
+	// ゲーム開始直後から10台が等間隔に並べるよう、後方の軌跡を先に作る。
+	m_playerTrail.clear();
+	const int initialTrailSampleCount =
+		static_cast<int>(std::ceil(
+			static_cast<float>(ENEMYMAX) *
+			m_followSpacing /
+			std::max(m_trailSampleDistance, 0.1f))) + 1;
+	m_playerTrail.reserve(
+		static_cast<size_t>(initialTrailSampleCount) + 20);
+
+	for (int sampleIndex = 0;
+		sampleIndex < initialTrailSampleCount;
+		++sampleIndex)
+	{
+		Vector3 trailPosition =
+			initialPlayerSrt.pos +
+			initialBackDirection *
+			(m_trailSampleDistance *
+				static_cast<float>(sampleIndex));
+		trailPosition.y = m_field->GetHeight2(trailPosition);
+		m_playerTrail.push_back(trailPosition);
 	}
 
 	SphereDrawerInit();
@@ -1774,6 +2077,45 @@ void WallScene::DebugKnockback()
 		&m_knockbackDamping,
 		0.0f,
 		0.99f);
+
+	ImGui::End();
+}
+
+// 追従車と投擲のパラメータ調整
+void WallScene::DebugFollowerCars()
+{
+	ImGui::Begin("Debug Follower Cars");
+
+	ImGui::SliderFloat(
+		"Follow spacing",
+		&m_followSpacing,
+		20.0f,
+		60.0f);
+	ImGui::SliderFloat(
+		"Follow speed",
+		&m_followSpeed,
+		0.1f,
+		5.0f);
+	ImGui::SliderFloat(
+		"Follow max speed",
+		&m_followMaxSpeed,
+		0.5f,
+		10.0f);
+	ImGui::SliderFloat(
+		"Throw horizontal speed",
+		&m_throwHorizontalSpeed,
+		0.0f,
+		20.0f);
+	ImGui::SliderFloat(
+		"Throw vertical speed",
+		&m_throwVerticalSpeed,
+		0.0f,
+		20.0f);
+	ImGui::SliderFloat(
+		"Throw gravity",
+		&m_throwGravity,
+		0.01f,
+		1.0f);
 
 	ImGui::End();
 }
