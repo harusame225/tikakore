@@ -1,9 +1,9 @@
 /**
  * @file Renderer.cpp
- * @brief DirectX ã‚’ç”¨ã„ãŸãƒ¬ãƒ³ãƒ€ãƒªãƒ³ã‚°å‡¦ç†ã‚’å®Ÿè£…ã™ã‚‹ Renderer ã‚¯ãƒ©ã‚¹ã®å®šç¾©ï¼ˆå®Ÿè£…éƒ¨ï¼‰ã€‚
+ * @brief DirectX ‚ğ—p‚¢‚½ƒŒƒ“ƒ_ƒŠƒ“ƒOˆ—‚ğÀ‘•‚·‚é Renderer ƒNƒ‰ƒX‚Ì’è‹`iÀ‘••”jB
  *
- * ã“ã®ãƒ•ã‚¡ã‚¤ãƒ«ã§ã¯ã€Direct3D ãƒ‡ãƒã‚¤ã‚¹ã€ã‚¹ãƒ¯ãƒƒãƒ—ãƒã‚§ãƒ¼ãƒ³ã€ãƒ¬ãƒ³ãƒ€ãƒ¼ã‚¿ãƒ¼ã‚²ãƒƒãƒˆã€å®šæ•°ãƒãƒƒãƒ•ã‚¡ãªã©ã®
- * åˆæœŸåŒ–ã¨è§£æ”¾ã€æç”»ã®é–‹å§‹ãƒ»çµ‚äº†å‡¦ç†ã€å„ç¨®ãƒ¬ãƒ³ãƒ€ãƒªãƒ³ã‚°çŠ¶æ…‹ï¼ˆæ·±åº¦ã€ãƒ–ãƒ¬ãƒ³ãƒ‰ã€ãƒãƒˆãƒªãƒƒã‚¯ã‚¹ãªã©ï¼‰ã®è¨­å®šã‚’è¡Œã„ã¾ã™ã€‚
+ * ‚±‚Ìƒtƒ@ƒCƒ‹‚Å‚ÍADirect3D ƒfƒoƒCƒXAƒXƒƒbƒvƒ`ƒF[ƒ“AƒŒƒ“ƒ_[ƒ^[ƒQƒbƒgA’è”ƒoƒbƒtƒ@‚È‚Ç‚Ì
+ * ‰Šú‰»‚Æ‰ğ•úA•`‰æ‚ÌŠJnEI—¹ˆ—AŠeíƒŒƒ“ƒ_ƒŠƒ“ƒOó‘Ôi[“xAƒuƒŒƒ“ƒhAƒ}ƒgƒŠƒbƒNƒX‚È‚Çj‚Ìİ’è‚ğs‚¢‚Ü‚·B
  */
 
 #include <stdexcept>
@@ -11,7 +11,7 @@
 #include "../Application.h"
 
 //------------------------------------------------------------------------------
-// ã‚¹ã‚¿ãƒ†ã‚£ãƒƒã‚¯ãƒ¡ãƒ³ãƒå¤‰æ•°ã®åˆæœŸåŒ–
+// ƒXƒ^ƒeƒBƒbƒNƒƒ“ƒo•Ï”‚Ì‰Šú‰»
 //------------------------------------------------------------------------------
 
 D3D_FEATURE_LEVEL       Renderer::m_FeatureLevel = D3D_FEATURE_LEVEL_11_0;
@@ -38,15 +38,15 @@ LIGHT Renderer::m_Light;
 Color Renderer::m_ClearColor = Color(0.10f, 0.18f, 0.55f, 1.0f);
 
 //------------------------------------------------------------------------------
-// Renderer ã‚¯ãƒ©ã‚¹ã®å„é–¢æ•°ã®å®Ÿè£…
+// Renderer ƒNƒ‰ƒX‚ÌŠeŠÖ”‚ÌÀ‘•
 //------------------------------------------------------------------------------
 
 /**
- * @brief Renderer ã®åˆæœŸåŒ–å‡¦ç†ã‚’è¡Œã„ã¾ã™ã€‚
+ * @brief Renderer ‚Ì‰Šú‰»ˆ—‚ğs‚¢‚Ü‚·B
  *
- * Direct3D ãƒ‡ãƒã‚¤ã‚¹ã¨ã‚¹ãƒ¯ãƒƒãƒ—ãƒã‚§ãƒ¼ãƒ³ã®ä½œæˆã€ãƒ¬ãƒ³ãƒ€ãƒ¼ã‚¿ãƒ¼ã‚²ãƒƒãƒˆãƒ“ãƒ¥ãƒ¼ã€ãƒ‡ãƒ—ã‚¹ã‚¹ãƒ†ãƒ³ã‚·ãƒ«ãƒ“ãƒ¥ãƒ¼ã€
- * ãƒ“ãƒ¥ãƒ¼ãƒãƒ¼ãƒˆã€ãƒ©ã‚¹ã‚¿ãƒ©ã‚¤ã‚¶ã€ãƒ–ãƒ¬ãƒ³ãƒ‰ã‚¹ãƒ†ãƒ¼ãƒˆã€æ·±åº¦ã‚¹ãƒ†ãƒ³ã‚·ãƒ«ã‚¹ãƒ†ãƒ¼ãƒˆã€ã‚µãƒ³ãƒ—ãƒ©ãƒ¼ã‚¹ãƒ†ãƒ¼ãƒˆã€
- * å®šæ•°ãƒãƒƒãƒ•ã‚¡ã®ç”Ÿæˆã€åˆæœŸãƒ©ã‚¤ãƒˆãŠã‚ˆã³ãƒãƒ†ãƒªã‚¢ãƒ«ã®è¨­å®šãªã©ã‚’å®Ÿæ–½ã—ã¾ã™ã€‚
+ * Direct3D ƒfƒoƒCƒX‚ÆƒXƒƒbƒvƒ`ƒF[ƒ“‚Ìì¬AƒŒƒ“ƒ_[ƒ^[ƒQƒbƒgƒrƒ…[AƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒrƒ…[A
+ * ƒrƒ…[ƒ|[ƒgAƒ‰ƒXƒ^ƒ‰ƒCƒUAƒuƒŒƒ“ƒhƒXƒe[ƒgA[“xƒXƒeƒ“ƒVƒ‹ƒXƒe[ƒgAƒTƒ“ƒvƒ‰[ƒXƒe[ƒgA
+ * ’è”ƒoƒbƒtƒ@‚Ì¶¬A‰Šúƒ‰ƒCƒg‚¨‚æ‚Ñƒ}ƒeƒŠƒAƒ‹‚Ìİ’è‚È‚Ç‚ğÀ{‚µ‚Ü‚·B
  */
 void Renderer::Init()
 {
@@ -118,7 +118,7 @@ void Renderer::Init()
     m_DeviceContext->RSSetViewports(1, &viewport);
 
 
-    // --- ãƒ©ã‚¹ã‚¿ãƒ©ã‚¤ã‚¶ã‚¹ãƒ†ãƒ¼ãƒˆè¨­å®š ---
+    // --- ƒ‰ƒXƒ^ƒ‰ƒCƒUƒXƒe[ƒgİ’è ---
     D3D11_RASTERIZER_DESC rasterizerDesc{};
     rasterizerDesc.FillMode = D3D11_FILL_SOLID;
     rasterizerDesc.CullMode = D3D11_CULL_BACK;
@@ -128,7 +128,7 @@ void Renderer::Init()
     m_Device->CreateRasterizerState(&rasterizerDesc, rs.GetAddressOf());
     m_DeviceContext->RSSetState(rs.Get());
 
-    // --- ãƒ–ãƒ¬ãƒ³ãƒ‰ã‚¹ãƒ†ãƒ¼ãƒˆã®ç”Ÿæˆ ---
+    // --- ƒuƒŒƒ“ƒhƒXƒe[ƒg‚Ì¶¬ ---
     D3D11_BLEND_DESC BlendDesc{};
     BlendDesc.AlphaToCoverageEnable = FALSE;
     BlendDesc.IndependentBlendEnable = TRUE;
@@ -154,7 +154,7 @@ void Renderer::Init()
 
     SetBlendState(BS_ALPHABLEND);
 
-    // --- æ·±åº¦ã‚¹ãƒ†ãƒ³ã‚·ãƒ«ã‚¹ãƒ†ãƒ¼ãƒˆã®è¨­å®š ---
+    // --- [“xƒXƒeƒ“ƒVƒ‹ƒXƒe[ƒg‚Ìİ’è ---
     D3D11_DEPTH_STENCIL_DESC depthStencilDesc{};
     depthStencilDesc.DepthEnable = TRUE;
     depthStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
@@ -169,7 +169,7 @@ void Renderer::Init()
 
     m_DeviceContext->OMSetDepthStencilState(m_DepthStateEnable.Get(), 0);
 
-    // --- ã‚µãƒ³ãƒ—ãƒ©ãƒ¼ã‚¹ãƒ†ãƒ¼ãƒˆè¨­å®š ---
+    // --- ƒTƒ“ƒvƒ‰[ƒXƒe[ƒgİ’è ---
     D3D11_SAMPLER_DESC samplerDesc{};
     samplerDesc.Filter = D3D11_FILTER_ANISOTROPIC;
     samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
@@ -185,7 +185,7 @@ void Renderer::Init()
     m_Device->CreateSamplerState(&samplerDesc, samplerState.GetAddressOf());
     m_DeviceContext->PSSetSamplers(0, 1, samplerState.GetAddressOf());
 
-    // --- å®šæ•°ãƒãƒƒãƒ•ã‚¡ç”Ÿæˆ ---
+    // --- ’è”ƒoƒbƒtƒ@¶¬ ---
     D3D11_BUFFER_DESC bufferDesc{};
     bufferDesc.ByteWidth = sizeof(Matrix4x4);
     bufferDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -209,7 +209,7 @@ void Renderer::Init()
     bufferDesc.ByteWidth = sizeof(LIGHT);
     m_Device->CreateBuffer(&bufferDesc, nullptr, m_LightBuffer.GetAddressOf());
 
-    // --- ãƒ©ã‚¤ãƒˆåˆæœŸåŒ– ---
+    // --- ƒ‰ƒCƒg‰Šú‰» ---
     LIGHT light{};
     light.Enable = true;
     light.Direction = Vector4(0.5f, -1.0f, 0.8f, 0.0f);
@@ -218,7 +218,7 @@ void Renderer::Init()
     light.Diffuse = Color(1.5f, 1.5f, 1.5f, 1.0f);
     SetLight(light);
 
-    // --- ãƒãƒ†ãƒªã‚¢ãƒ«åˆæœŸåŒ– ---
+    // --- ƒ}ƒeƒŠƒAƒ‹‰Šú‰» ---
     MATERIAL material{};
     material.Diffuse = Color(1.0f, 1.0f, 1.0f, 1.0f);
     material.Ambient = Color(1.0f, 1.0f, 1.0f, 1.0f);
@@ -233,11 +233,11 @@ void Renderer::Init()
 }
 
 /**
- * @brief ä½¿ç”¨ã—ã¦ã„ãŸãƒªã‚½ãƒ¼ã‚¹ã‚’å…¨ã¦è§£æ”¾ã—ã¾ã™ã€‚
+ * @brief g—p‚µ‚Ä‚¢‚½ƒŠƒ\[ƒX‚ğ‘S‚Ä‰ğ•ú‚µ‚Ü‚·B
  *
  * @details
- * Direct3Dã®ãƒªã‚½ãƒ¼ã‚¹ã¯æ˜ç¤ºçš„ã«è§£æ”¾ã—ãªã„ã¨ãƒ¡ãƒ¢ãƒªãƒªãƒ¼ã‚¯ãŒç™ºç”Ÿã™ã‚‹ãŸã‚ã€
- * ComPtr::Reset()ã§å®‰å…¨ã«ãƒªã‚½ãƒ¼ã‚¹ã‚’é–‹æ”¾ã—ã¦ã„ã¾ã™ã€‚
+ * Direct3D‚ÌƒŠƒ\[ƒX‚Í–¾¦“I‚É‰ğ•ú‚µ‚È‚¢‚Æƒƒ‚ƒŠƒŠ[ƒN‚ª”­¶‚·‚é‚½‚ßA
+ * ComPtr::Reset()‚ÅˆÀ‘S‚ÉƒŠƒ\[ƒX‚ğŠJ•ú‚µ‚Ä‚¢‚Ü‚·B
  */
 void Renderer::Dispose()
 {
@@ -259,13 +259,13 @@ void Renderer::Dispose()
 }
 
 /**
- * @brief 1ãƒ•ãƒ¬ãƒ¼ãƒ ã®æç”»ã‚’é–‹å§‹ã—ã¾ã™ã€‚
+ * @brief 1ƒtƒŒ[ƒ€‚Ì•`‰æ‚ğŠJn‚µ‚Ü‚·B
  *
  * @details
- * - ç”»é¢ã‚’æŒ‡å®šè‰²ï¼ˆé’è‰²ï¼‰ã§ã‚¯ãƒªã‚¢
- * - æ·±åº¦ãƒãƒƒãƒ•ã‚¡ã‚‚åˆæœŸåŒ–
+ * - ‰æ–Ê‚ğw’èFiÂFj‚ÅƒNƒŠƒA
+ * - [“xƒoƒbƒtƒ@‚à‰Šú‰»
  *
- * æ¯ãƒ•ãƒ¬ãƒ¼ãƒ å¿…ãšå‘¼ã³å‡ºã—ã¦ã€å‰ã®ãƒ•ãƒ¬ãƒ¼ãƒ ã®æ®‹åƒã‚’æ¶ˆã—ã¾ã™ã€‚
+ * –ˆƒtƒŒ[ƒ€•K‚¸ŒÄ‚Ño‚µ‚ÄA‘O‚ÌƒtƒŒ[ƒ€‚Ìc‘œ‚ğÁ‚µ‚Ü‚·B
  */
 void Renderer::Begin()
 {
@@ -282,10 +282,10 @@ void Renderer::Begin()
 }
 
 /**
- * @brief æç”»ã‚’çµ‚äº†ã—ã¦ã€ç”»é¢ã«è¡¨ç¤ºã—ã¾ã™ã€‚
+ * @brief •`‰æ‚ğI—¹‚µ‚ÄA‰æ–Ê‚É•\¦‚µ‚Ü‚·B
  *
  * @details
- * Presentã§ãƒãƒƒã‚¯ãƒãƒƒãƒ•ã‚¡ã¨ãƒ•ãƒ­ãƒ³ãƒˆãƒãƒƒãƒ•ã‚¡ã‚’å…¥ã‚Œæ›¿ãˆã¾ã™ã€‚
+ * Present‚ÅƒoƒbƒNƒoƒbƒtƒ@‚Æƒtƒƒ“ƒgƒoƒbƒtƒ@‚ğ“ü‚ê‘Ö‚¦‚Ü‚·B
  */
 void Renderer::End()
 {
@@ -293,10 +293,10 @@ void Renderer::End()
 }
 
 /**
- * @brief æ·±åº¦ãƒ†ã‚¹ãƒˆï¼ˆZãƒãƒƒãƒ•ã‚¡ï¼‰ã®æœ‰åŠ¹/ç„¡åŠ¹ã‚’åˆ‡ã‚Šæ›¿ãˆã¾ã™ã€‚
- * @param Enable trueãªã‚‰æœ‰åŠ¹ã€falseãªã‚‰ç„¡åŠ¹
+ * @brief [“xƒeƒXƒgiZƒoƒbƒtƒ@j‚Ì—LŒø/–³Œø‚ğØ‚è‘Ö‚¦‚Ü‚·B
+ * @param Enable true‚È‚ç—LŒøAfalse‚È‚ç–³Œø
  * @details
- * æ·±åº¦ãƒ†ã‚¹ãƒˆã¯ã€å¥¥ã«ã‚ã‚‹ã‚‚ã®ã‚’æ­£ã—ãæ‰‹å‰ã®ã‚‚ã®ã®è£ã«æç”»ã™ã‚‹ãŸã‚ã®æ©Ÿèƒ½ã§ã™ã€‚
+ * [“xƒeƒXƒg‚ÍA‰œ‚É‚ ‚é‚à‚Ì‚ğ³‚µ‚­è‘O‚Ì‚à‚Ì‚Ì— ‚É•`‰æ‚·‚é‚½‚ß‚Ì‹@”\‚Å‚·B
  */
 void Renderer::SetDepthEnable(bool Enable)
 {
@@ -305,10 +305,10 @@ void Renderer::SetDepthEnable(bool Enable)
 }
 
 /**
- * @brief Alpha To Coverageï¼ˆåŠé€æ˜è¡¨ç¾ç”¨ï¼‰ã®ON/OFFã‚’åˆ‡ã‚Šæ›¿ãˆã¾ã™ã€‚
- * @param Enable trueãªã‚‰ATCæœ‰åŠ¹ã€falseãªã‚‰ç„¡åŠ¹
+ * @brief Alpha To Coveragei”¼“§–¾•\Œ»—pj‚ÌON/OFF‚ğØ‚è‘Ö‚¦‚Ü‚·B
+ * @param Enable true‚È‚çATC—LŒøAfalse‚È‚ç–³Œø
  * @details
- * ãƒãƒ«ãƒã‚µãƒ³ãƒ—ãƒªãƒ³ã‚°ï¼‹ã‚¢ãƒ«ãƒ•ã‚¡ãƒ–ãƒ¬ãƒ³ãƒ‰ã®é«˜åº¦ãªåˆæˆã‚’è¡Œã†æ©Ÿèƒ½ã§ã™ã€‚
+ * ƒ}ƒ‹ƒ`ƒTƒ“ƒvƒŠƒ“ƒO{ƒAƒ‹ƒtƒ@ƒuƒŒƒ“ƒh‚Ì‚“x‚È‡¬‚ğs‚¤‹@”\‚Å‚·B
  */
 void Renderer::SetATCEnable(bool Enable)
 {
@@ -319,10 +319,10 @@ void Renderer::SetATCEnable(bool Enable)
 }
 
 /**
- * @brief 2Dæç”»ç”¨ã«ã€å˜ç´”ãªãƒ¯ãƒ¼ãƒ«ãƒ‰ãƒ»ãƒ“ãƒ¥ãƒ¼ãƒ»ãƒ—ãƒ­ã‚¸ã‚§ã‚¯ã‚·ãƒ§ãƒ³è¡Œåˆ—ã‚’ã‚»ãƒƒãƒˆã—ã¾ã™ã€‚
+ * @brief 2D•`‰æ—p‚ÉA’Pƒ‚Èƒ[ƒ‹ƒhEƒrƒ…[EƒvƒƒWƒFƒNƒVƒ‡ƒ“s—ñ‚ğƒZƒbƒg‚µ‚Ü‚·B
  *
  * @details
- * ç”»é¢å·¦ä¸Šã‚’åŸç‚¹ã¨ã™ã‚‹2Dç›´äº¤æŠ•å½±è¡Œåˆ—ã‚’ç”Ÿæˆã—ã€å„è¡Œåˆ—ãƒãƒƒãƒ•ã‚¡ã«è¨­å®šã—ã¾ã™ã€‚
+ * ‰æ–Ê¶ã‚ğŒ´“_‚Æ‚·‚é2D’¼Œğ“Š‰es—ñ‚ğ¶¬‚µAŠes—ñƒoƒbƒtƒ@‚Éİ’è‚µ‚Ü‚·B
  */
 void Renderer::SetWorldViewProjection2D()
 {
@@ -345,8 +345,8 @@ void Renderer::SetWorldViewProjection2D()
 }
 
 /**
- * @brief ä»»æ„ã®ãƒ¯ãƒ¼ãƒ«ãƒ‰è¡Œåˆ—ã‚’ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼ã«ã‚»ãƒƒãƒˆã—ã¾ã™ã€‚
- * @param WorldMatrix ãƒ¯ãƒ¼ãƒ«ãƒ‰è¡Œåˆ—ã¸ã®ãƒã‚¤ãƒ³ã‚¿
+ * @brief ”CˆÓ‚Ìƒ[ƒ‹ƒhs—ñ‚ğƒVƒF[ƒ_[‚ÉƒZƒbƒg‚µ‚Ü‚·B
+ * @param WorldMatrix ƒ[ƒ‹ƒhs—ñ‚Ö‚Ìƒ|ƒCƒ“ƒ^
  */
 void Renderer::SetWorldMatrix(Matrix4x4* WorldMatrix)
 {
@@ -355,8 +355,8 @@ void Renderer::SetWorldMatrix(Matrix4x4* WorldMatrix)
 }
 
 /**
- * @brief ä»»æ„ã®ãƒ“ãƒ¥ãƒ¼è¡Œåˆ—ã‚’ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼ã«ã‚»ãƒƒãƒˆã—ã¾ã™ã€‚
- * @param ViewMatrix ãƒ“ãƒ¥ãƒ¼è¡Œåˆ—ã¸ã®ãƒã‚¤ãƒ³ã‚¿
+ * @brief ”CˆÓ‚Ìƒrƒ…[s—ñ‚ğƒVƒF[ƒ_[‚ÉƒZƒbƒg‚µ‚Ü‚·B
+ * @param ViewMatrix ƒrƒ…[s—ñ‚Ö‚Ìƒ|ƒCƒ“ƒ^
  */
 void Renderer::SetViewMatrix(Matrix4x4* ViewMatrix)
 {
@@ -365,8 +365,8 @@ void Renderer::SetViewMatrix(Matrix4x4* ViewMatrix)
 }
 
 /**
- * @brief ä»»æ„ã®ãƒ—ãƒ­ã‚¸ã‚§ã‚¯ã‚·ãƒ§ãƒ³è¡Œåˆ—ã‚’ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼ã«ã‚»ãƒƒãƒˆã—ã¾ã™ã€‚
- * @param ProjectionMatrix å°„å½±è¡Œåˆ—ã¸ã®ãƒã‚¤ãƒ³ã‚¿
+ * @brief ”CˆÓ‚ÌƒvƒƒWƒFƒNƒVƒ‡ƒ“s—ñ‚ğƒVƒF[ƒ_[‚ÉƒZƒbƒg‚µ‚Ü‚·B
+ * @param ProjectionMatrix Ë‰es—ñ‚Ö‚Ìƒ|ƒCƒ“ƒ^
  */
 void Renderer::SetProjectionMatrix(Matrix4x4* ProjectionMatrix)
 {
@@ -375,8 +375,8 @@ void Renderer::SetProjectionMatrix(Matrix4x4* ProjectionMatrix)
 }
 
 /**
- * @brief ãƒãƒ†ãƒªã‚¢ãƒ«ï¼ˆè¡¨é¢æè³ªï¼‰æƒ…å ±ã‚’ã‚»ãƒƒãƒˆã—ã¾ã™ã€‚
- * @param Material ãƒãƒ†ãƒªã‚¢ãƒ«æƒ…å ±
+ * @brief ƒ}ƒeƒŠƒAƒ‹i•\–ÊŞ¿jî•ñ‚ğƒZƒbƒg‚µ‚Ü‚·B
+ * @param Material ƒ}ƒeƒŠƒAƒ‹î•ñ
  */
 void Renderer::SetMaterial(MATERIAL Material)
 {
@@ -384,8 +384,8 @@ void Renderer::SetMaterial(MATERIAL Material)
 }
 
 /**
- * @brief ãƒ©ã‚¤ãƒˆï¼ˆå…‰æºï¼‰æƒ…å ±ã‚’ã‚»ãƒƒãƒˆã—ã¾ã™ã€‚
- * @param Light ãƒ©ã‚¤ãƒˆæƒ…å ±
+ * @brief ƒ‰ƒCƒgiŒõŒ¹jî•ñ‚ğƒZƒbƒg‚µ‚Ü‚·B
+ * @param Light ƒ‰ƒCƒgî•ñ
  */
 void Renderer::SetLight(LIGHT Light)
 {
@@ -396,8 +396,8 @@ void Renderer::SetLight(LIGHT Light)
 }
 
 /**
- * @brief ç”»é¢ã‚’æ¶ˆå»ã™ã‚‹ã¨ãã®èƒŒæ™¯è‰²ã‚’è¨­å®šã—ã¾ã™ã€‚
- * @param ClearColor èƒŒæ™¯è‰²
+ * @brief ‰æ–Ê‚ğÁ‹‚·‚é‚Æ‚«‚Ì”wŒiF‚ğİ’è‚µ‚Ü‚·B
+ * @param ClearColor ”wŒiF
  */
 void Renderer::SetClearColor(const Color& ClearColor)
 {
@@ -405,8 +405,8 @@ void Renderer::SetClearColor(const Color& ClearColor)
 }
 
 /**
- * @brief ãƒ©ã‚¤ãƒˆï¼ˆå…‰æºï¼‰æƒ…å ±ã‚’å–å¾—ã—ã¾ã™
- * @param Light ãƒ©ã‚¤ãƒˆæƒ…å ±
+ * @brief ƒ‰ƒCƒgiŒõŒ¹jî•ñ‚ğæ“¾‚µ‚Ü‚·
+ * @param Light ƒ‰ƒCƒgî•ñ
  */
 LIGHT Renderer::GetLight()
 {
@@ -414,8 +414,8 @@ LIGHT Renderer::GetLight()
 }
 
 /**
- * @brief æŒ‡å®šã—ãŸãƒ–ãƒ¬ãƒ³ãƒ‰ã‚¹ãƒ†ãƒ¼ãƒˆã‚’ã‚»ãƒƒãƒˆã—ã¾ã™ã€‚
- * @param nBlendState ä½¿ç”¨ã™ã‚‹ãƒ–ãƒ¬ãƒ³ãƒ‰ã‚¹ãƒ†ãƒ¼ãƒˆã®ç¨®é¡
+ * @brief w’è‚µ‚½ƒuƒŒƒ“ƒhƒXƒe[ƒg‚ğƒZƒbƒg‚µ‚Ü‚·B
+ * @param nBlendState g—p‚·‚éƒuƒŒƒ“ƒhƒXƒe[ƒg‚Ìí—Ş
  */
 void Renderer::SetBlendState(int nBlendState)
 {
@@ -426,8 +426,8 @@ void Renderer::SetBlendState(int nBlendState)
 }
 
 /**
- * @brief é¢ã®é™¤å¤–ï¼ˆã‚«ãƒªãƒ³ã‚°ï¼‰ã‚’ç„¡åŠ¹ã¾ãŸã¯æœ‰åŠ¹ã«ã—ã¾ã™ã€‚
- * @param cullflag trueã§ã‚«ãƒªãƒ³ã‚°ONï¼ˆé€šå¸¸ï¼‰ã€falseã§ã‚«ãƒªãƒ³ã‚°OFFï¼ˆä¸¡é¢æç”»ï¼‰
+ * @brief –Ê‚ÌœŠOiƒJƒŠƒ“ƒOj‚ğ–³Œø‚Ü‚½‚Í—LŒø‚É‚µ‚Ü‚·B
+ * @param cullflag true‚ÅƒJƒŠƒ“ƒOONi’ÊíjAfalse‚ÅƒJƒŠƒ“ƒOOFFi—¼–Ê•`‰æj
  */
 void Renderer::DisableCulling(bool cullflag)
 {
@@ -452,8 +452,8 @@ void Renderer::DisableCulling(bool cullflag)
 
 
 /**
- * @brief ãƒ©ã‚¹ã‚¿ãƒ©ã‚¤ã‚¶ã‚¹ãƒ†ãƒ¼ãƒˆã®ãƒ•ã‚£ãƒ«ãƒ¢ãƒ¼ãƒ‰ï¼ˆå¡—ã‚Šã¤ã¶ã—/ãƒ¯ã‚¤ãƒ¤ãƒ¼ãƒ•ãƒ¬ãƒ¼ãƒ ï¼‰ã‚’è¨­å®šã—ã¾ã™ã€‚
- * @param FillMode D3D11_FILL_SOLID ã¾ãŸã¯ D3D11_FILL_WIREFRAME
+ * @brief ƒ‰ƒXƒ^ƒ‰ƒCƒUƒXƒe[ƒg‚ÌƒtƒBƒ‹ƒ‚[ƒhi“h‚è‚Â‚Ô‚µ/ƒƒCƒ„[ƒtƒŒ[ƒ€j‚ğİ’è‚µ‚Ü‚·B
+ * @param FillMode D3D11_FILL_SOLID ‚Ü‚½‚Í D3D11_FILL_WIREFRAME
  */
 void Renderer::SetFillMode(D3D11_FILL_MODE FillMode)
 {
@@ -469,20 +469,20 @@ void Renderer::SetFillMode(D3D11_FILL_MODE FillMode)
 }
 
 /**
- * @brief æ·±åº¦ãƒ†ã‚¹ãƒˆã‚’å¸¸ã«ãƒ‘ã‚¹ã•ã›ã‚‹è¨­å®šã«å¤‰æ›´ã—ã¾ã™ã€‚
+ * @brief [“xƒeƒXƒg‚ğí‚ÉƒpƒX‚³‚¹‚éİ’è‚É•ÏX‚µ‚Ü‚·B
  *
  * @details
- * - æ·±åº¦ãƒ†ã‚¹ãƒˆã¯æœ‰åŠ¹ï¼ˆDepthEnable = TRUEï¼‰
- * - ãŸã ã—ã€å¸¸ã«ã€Œæç”»OKã€ï¼ˆDepthFunc = D3D11_COMPARISON_ALWAYSï¼‰
- * - æ·±åº¦ãƒãƒƒãƒ•ã‚¡ã«ã‚‚æ›¸ãè¾¼ã‚€ï¼ˆDepthWriteMask = ALLï¼‰
+ * - [“xƒeƒXƒg‚Í—LŒøiDepthEnable = TRUEj
+ * - ‚½‚¾‚µAí‚Éu•`‰æOKviDepthFunc = D3D11_COMPARISON_ALWAYSj
+ * - [“xƒoƒbƒtƒ@‚É‚à‘‚«‚ŞiDepthWriteMask = ALLj
  */
 void Renderer::SetDepthAllwaysWrite()
 {
     D3D11_DEPTH_STENCIL_DESC depthStencilDesc{};
     depthStencilDesc.DepthEnable = TRUE;
-    depthStencilDesc.DepthFunc = D3D11_COMPARISON_ALWAYS; // å¸¸ã«æ·±åº¦ãƒ†ã‚¹ãƒˆæˆåŠŸ
+    depthStencilDesc.DepthFunc = D3D11_COMPARISON_ALWAYS; // í‚É[“xƒeƒXƒg¬Œ÷
     depthStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-    depthStencilDesc.StencilEnable = FALSE; // ã‚¹ãƒ†ãƒ³ã‚·ãƒ«ãƒ†ã‚¹ãƒˆã¯ç„¡åŠ¹
+    depthStencilDesc.StencilEnable = FALSE; // ƒXƒeƒ“ƒVƒ‹ƒeƒXƒg‚Í–³Œø
 
     ComPtr<ID3D11DepthStencilState> pDepthStencilState;
     HRESULT hr = m_Device->CreateDepthStencilState(&depthStencilDesc, pDepthStencilState.GetAddressOf());
