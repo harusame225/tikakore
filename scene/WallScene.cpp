@@ -1975,7 +1975,7 @@ void WallScene::draw(uint64_t deltatime)
 	if (isBossVisible)
 	{
 		const SRT bossSrt = m_enemies.front()->getSRT();
-		const Matrix4x4 bossWorldMtx = bossSrt.GetMatrix();
+		Matrix4x4 bossWorldMtx = bossSrt.GetMatrix();
 		Renderer::SetWorldMatrix(&bossWorldMtx);
 
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
