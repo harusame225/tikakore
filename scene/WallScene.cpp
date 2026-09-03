@@ -42,7 +42,6 @@ namespace {
 
 	struct BossEnemySettings
 	{
-		Vector3 startPosition;
 		float scale;
 		float chaseSpeedRate;
 		int maxHealth;
@@ -57,7 +56,6 @@ namespace {
 	// 大型追跡敵の位置・大きさ・速度・体力・体力バーはここで調整する。
 	const BossEnemySettings BOSS_ENEMY_SETTINGS
 	{
-		Vector3(0.0f, 0.0f, 0.0f),	// startPosition: 中央壁があった位置
 		2.5f,		// scale: プレイヤーモデルに対する大きさ
 		0.30f,		// chaseSpeedRate: 通常の敵移動量に掛ける低速倍率
 		10,			// maxHealth: 最大体力
@@ -67,6 +65,15 @@ namespace {
 		90.0f,		// healthBarWidth: 体力バーの横幅
 		8,			// healthBarThickness: 体力バーの太さ
 		8.0f		// healthBarHeightOffset: 敵上端からの高さ
+	};
+
+	// 大型敵4体の初期位置。中央付近で重ならないよう四方向へ配置する。
+	const std::array<Vector3, WallScene::ENEMYMAX> BOSS_ENEMY_START_POSITIONS
+	{
+		Vector3(-140.0f, 0.0f, -140.0f),
+		Vector3(140.0f, 0.0f, -140.0f),
+		Vector3(-140.0f, 0.0f, 140.0f),
+		Vector3(140.0f, 0.0f, 140.0f)
 	};
 
 	// 壁OBBの奥行き。SetOBBに渡す値と事前判定で同じ値を使う
@@ -1084,10 +1091,18 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 
-	// 大型敵1体を、外周壁にめり込まないよう補正しながらゆっくり追尾させる。
-	if (!m_enemies.empty() && m_bossEnemyHealth > 0)
+	// 大型敵4体を、外周壁にめり込まないよう補正しながらゆっくり追尾させる。
+	const size_t bossCount = std::min(
+		m_enemies.size(),
+		static_cast<size_t>(ENEMYMAX));
+	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
-		auto& bossEnemy = m_enemies.front();
+		if (m_bossEnemyHealth[bossIndex] <= 0)
+		{
+			continue;
+		}
+
+		auto& bossEnemy = m_enemies[bossIndex];
 		const SRT beforeBossSrt = bossEnemy->getSRT();
 		const GM31::GE::Collision::BoundingSphere beforeBossSphere =
 			transformBSphere(m_localbsplayer, beforeBossSrt);
@@ -1135,7 +1150,6 @@ void WallScene::update(uint64_t deltatime)
 		afterBossSrt.pos.y = m_field->GetHeight2(afterBossSrt.pos);
 		bossEnemy->setSRT(afterBossSrt);
 	}
-
 
 	// プレイヤー後方に、10台が固まって集まる中心位置を作る。
 	const float frameScale = std::clamp(
@@ -1397,7 +1411,7 @@ void WallScene::update(uint64_t deltatime)
 				m_followerCarStates[aimedFollowerIndex];
 			followerState.isThrown = true;
 			followerState.isWaitingForRecall = false;
-			followerState.hasDamagedBossThisThrow = false;
+			followerState.hasDamagedBossThisThrow.fill(false);
 			followerState.throwTime = 0.0f;
 			m_followerAvoidSides[aimedFollowerIndex] = 0;
 			followerState.throwVelocity =
@@ -1596,44 +1610,50 @@ void WallScene::update(uint64_t deltatime)
 			GM31::GE::Collision::BoundingSphere updatedThrownSphere =
 				transformBSphere(m_localbsplayer, followerSrt);
 
-			// 1回の投擲につき1度だけ、大型敵へ攻撃力1のダメージを与える。
-			if (!followerState.hasDamagedBossThisThrow &&
-				m_bossEnemyHealth > 0 &&
-				!m_enemies.empty())
+			// 1回の投擲につき、各大型敵へ1度だけ攻撃力1のダメージを与える。
+			for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 			{
+				if (followerState.hasDamagedBossThisThrow[bossIndex] ||
+					m_bossEnemyHealth[bossIndex] <= 0)
+				{
+					continue;
+				}
+
 				const GM31::GE::Collision::BoundingSphere bossSphere =
 					transformBSphere(
 						m_localbsplayer,
-						m_enemies.front()->getSRT());
+						m_enemies[bossIndex]->getSRT());
 
-				if (GM31::GE::Collision::CollisionSphere(
+				if (!GM31::GE::Collision::CollisionSphere(
 					updatedThrownSphere,
 					bossSphere))
 				{
-					const int previousHealth = m_bossEnemyHealth;
-					m_bossEnemyHealth = std::max(
-						0,
-						m_bossEnemyHealth -
-						BOSS_ENEMY_SETTINGS.thrownCarDamage);
-					m_bossEnemyDamageBarHealth = std::max(
-						m_bossEnemyDamageBarHealth,
-						static_cast<float>(previousHealth));
-					m_bossEnemyDamageBarDelay =
-						BOSS_ENEMY_SETTINGS.damageBarDelaySeconds;
-					followerState.hasDamagedBossThisThrow = true;
-
-					Vector3 bossToFollower =
-						updatedThrownSphere.center - bossSphere.center;
-					bossToFollower.y = 0.0f;
-					if (lengthXZ(bossToFollower) <= 0.0001f)
-					{
-						bossToFollower =
-							followerState.throwVelocity * -1.0f;
-					}
-					m_collisionParticles.Emit(
-						updatedThrownSphere.center,
-						bossToFollower);
+					continue;
 				}
+
+				const int previousHealth = m_bossEnemyHealth[bossIndex];
+				m_bossEnemyHealth[bossIndex] = std::max(
+					0,
+					m_bossEnemyHealth[bossIndex] -
+					BOSS_ENEMY_SETTINGS.thrownCarDamage);
+				m_bossEnemyDamageBarHealth[bossIndex] = std::max(
+					m_bossEnemyDamageBarHealth[bossIndex],
+					static_cast<float>(previousHealth));
+				m_bossEnemyDamageBarDelay[bossIndex] =
+					BOSS_ENEMY_SETTINGS.damageBarDelaySeconds;
+				followerState.hasDamagedBossThisThrow[bossIndex] = true;
+
+				Vector3 bossToFollower =
+					updatedThrownSphere.center - bossSphere.center;
+				bossToFollower.y = 0.0f;
+				if (lengthXZ(bossToFollower) <= 0.0001f)
+				{
+					bossToFollower =
+						followerState.throwVelocity * -1.0f;
+				}
+				m_collisionParticles.Emit(
+					updatedThrownSphere.center,
+					bossToFollower);
 			}
 
 			follower->setWallHit(
@@ -1843,22 +1863,25 @@ void WallScene::update(uint64_t deltatime)
 
 
 
-	// 被弾直後は減少分を赤く保ち、少し待ってから現在体力まで縮める。
+	// 被弾直後は敵ごとに減少分を赤く保ち、少し待ってから現在体力まで縮める。
 	const float bossDeltaSeconds =
 		static_cast<float>(deltatime) / 1000.0f;
-	if (m_bossEnemyDamageBarDelay > 0.0f)
+	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
-		m_bossEnemyDamageBarDelay = std::max(
-			0.0f,
-			m_bossEnemyDamageBarDelay - bossDeltaSeconds);
-	}
-	else
-	{
-		m_bossEnemyDamageBarHealth = std::max(
-			static_cast<float>(m_bossEnemyHealth),
-			m_bossEnemyDamageBarHealth -
-			BOSS_ENEMY_SETTINGS.damageBarDrainPerSecond *
-			bossDeltaSeconds);
+		if (m_bossEnemyDamageBarDelay[bossIndex] > 0.0f)
+		{
+			m_bossEnemyDamageBarDelay[bossIndex] = std::max(
+				0.0f,
+				m_bossEnemyDamageBarDelay[bossIndex] - bossDeltaSeconds);
+		}
+		else
+		{
+			m_bossEnemyDamageBarHealth[bossIndex] = std::max(
+				static_cast<float>(m_bossEnemyHealth[bossIndex]),
+				m_bossEnemyDamageBarHealth[bossIndex] -
+				BOSS_ENEMY_SETTINGS.damageBarDrainPerSecond *
+				bossDeltaSeconds);
+		}
 	}
 
 	m_collisionParticles.Update(deltatime);
@@ -1967,14 +1990,22 @@ void WallScene::draw(uint64_t deltatime)
 	}
 
 
-	// 大型敵はプレイヤーと同じモデルを拡大して描画する。
-	// 体力0の最後の赤ゲージが消えるまでは、撃破の変化が見えるよう残す。
-	const bool isBossVisible =
-		!m_enemies.empty() &&
-		(m_bossEnemyHealth > 0 || m_bossEnemyDamageBarHealth > 0.0f);
-	if (isBossVisible)
+	// 大型敵4体はプレイヤーと同じモデルを拡大して描画する。
+	// 各敵は体力0の最後の赤ゲージが消えるまで表示する。
+	const size_t bossCount = std::min(
+		m_enemies.size(),
+		static_cast<size_t>(ENEMYMAX));
+	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
-		const SRT bossSrt = m_enemies.front()->getSRT();
+		const bool isBossVisible =
+			m_bossEnemyHealth[bossIndex] > 0 ||
+			m_bossEnemyDamageBarHealth[bossIndex] > 0.0f;
+		if (!isBossVisible)
+		{
+			continue;
+		}
+
+		const SRT bossSrt = m_enemies[bossIndex]->getSRT();
 		Matrix4x4 bossWorldMtx = bossSrt.GetMatrix();
 		Renderer::SetWorldMatrix(&bossWorldMtx);
 
@@ -2011,12 +2042,12 @@ void WallScene::draw(uint64_t deltatime)
 			(BOSS_ENEMY_SETTINGS.healthBarWidth * 0.5f);
 
 		const float currentHealthRate = std::clamp(
-			static_cast<float>(m_bossEnemyHealth) /
+			static_cast<float>(m_bossEnemyHealth[bossIndex]) /
 			static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth),
 			0.0f,
 			1.0f);
 		const float damageBarRate = std::clamp(
-			m_bossEnemyDamageBarHealth /
+			m_bossEnemyDamageBarHealth[bossIndex] /
 			static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth),
 			0.0f,
 			1.0f);
@@ -2416,7 +2447,7 @@ void WallScene::init()
 		DebugFieldUnduration();
 		});
 
-	// 中央壁があった位置へ、プレイヤーと同じモデルの大型敵を1体配置する。
+	// 中央付近へ、プレイヤーと同じモデルの大型敵を4体配置する。
 	m_enemies.clear();
 	m_enemies.reserve(ENEMYMAX);
 	g_enemySpeedRates.clear();
@@ -2425,25 +2456,30 @@ void WallScene::init()
 	m_enemyAvoidSides.reserve(ENEMYMAX);
 	m_playerEnemyCollisionStates.clear();
 	m_playerEnemyCollisionStates.reserve(ENEMYMAX);
+	m_bossEnemyHealth.fill(0);
+	m_bossEnemyDamageBarHealth.fill(0.0f);
+	m_bossEnemyDamageBarDelay.fill(0.0f);
 
-	std::unique_ptr<enemy> bossEnemy = std::make_unique<enemy>(this);
-	bossEnemy->init();
-	SRT bossSrt = bossEnemy->getSRT();
-	bossSrt.pos = BOSS_ENEMY_SETTINGS.startPosition;
-	bossSrt.pos.y = m_field->GetHeight2(bossSrt.pos);
-	bossSrt.scale = Vector3(
-		BOSS_ENEMY_SETTINGS.scale,
-		BOSS_ENEMY_SETTINGS.scale,
-		BOSS_ENEMY_SETTINGS.scale);
-	bossEnemy->setSRT(bossSrt);
-	m_enemies.push_back(std::move(bossEnemy));
-	g_enemySpeedRates.push_back(BOSS_ENEMY_SETTINGS.chaseSpeedRate);
-	m_enemyAvoidSides.push_back(0);
-	m_playerEnemyCollisionStates.push_back(0);
-	m_bossEnemyHealth = BOSS_ENEMY_SETTINGS.maxHealth;
-	m_bossEnemyDamageBarHealth =
-		static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth);
-	m_bossEnemyDamageBarDelay = 0.0f;
+	for (size_t bossIndex = 0; bossIndex < ENEMYMAX; ++bossIndex)
+	{
+		std::unique_ptr<enemy> bossEnemy = std::make_unique<enemy>(this);
+		bossEnemy->init();
+		SRT bossSrt = bossEnemy->getSRT();
+		bossSrt.pos = BOSS_ENEMY_START_POSITIONS[bossIndex];
+		bossSrt.pos.y = m_field->GetHeight2(bossSrt.pos);
+		bossSrt.scale = Vector3(
+			BOSS_ENEMY_SETTINGS.scale,
+			BOSS_ENEMY_SETTINGS.scale,
+			BOSS_ENEMY_SETTINGS.scale);
+		bossEnemy->setSRT(bossSrt);
+		m_enemies.push_back(std::move(bossEnemy));
+		g_enemySpeedRates.push_back(BOSS_ENEMY_SETTINGS.chaseSpeedRate);
+		m_enemyAvoidSides.push_back(0);
+		m_playerEnemyCollisionStates.push_back(0);
+		m_bossEnemyHealth[bossIndex] = BOSS_ENEMY_SETTINGS.maxHealth;
+		m_bossEnemyDamageBarHealth[bossIndex] =
+			static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth);
+	}
 
 	// 現在使用する追従車を、プレイヤー後方へ集団で配置する。
 	m_followerCars.clear();

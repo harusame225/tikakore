@@ -22,7 +22,7 @@ class WallScene : public IScene
 {
 public:
 	static constexpr uint8_t WALLNUM = 4;
-	static constexpr int ENEMYMAX = 1;
+	static constexpr int ENEMYMAX = 4;
 	static constexpr int FOLLOWER_CAR_MAX = 10;
 
 	explicit WallScene();
@@ -63,10 +63,10 @@ private:
 	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態
 
-	// 大型追跡敵の体力と、被弾直後に赤く残す表示用体力。
-	int m_bossEnemyHealth{ 0 };
-	float m_bossEnemyDamageBarHealth{ 0.0f };
-	float m_bossEnemyDamageBarDelay{ 0.0f };
+	// 大型追跡敵ごとの体力と、被弾直後に赤く残す表示用体力。
+	std::array<int, ENEMYMAX> m_bossEnemyHealth{};
+	std::array<float, ENEMYMAX> m_bossEnemyDamageBarHealth{};
+	std::array<float, ENEMYMAX> m_bossEnemyDamageBarDelay{};
 
 	std::array<uint8_t, WALLNUM> m_playerWallCollisionStates{};	// プレイヤーと各壁の前フレーム接触状態
 
@@ -74,7 +74,8 @@ private:
 	{
 		bool isThrown{ false };
 		bool isWaitingForRecall{ false };
-		bool hasDamagedBossThisThrow{ false };
+		// 1回の投擲で、各大型敵へ重複ダメージを与えないための記録。
+		std::array<bool, ENEMYMAX> hasDamagedBossThisThrow{};
 		Vector3 throwVelocity{ 0, 0, 0 };
 		float throwTime{ 0.0f };
 	};
