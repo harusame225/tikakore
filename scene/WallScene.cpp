@@ -701,8 +701,27 @@ void WallScene::update(uint64_t deltatime)
 	GM31::GE::Collision::BoundingSphere afterPlayerSphere =
 		transformBSphere(m_localbsplayer, afterPlayerSrt);
 
-	Vector3 playerMove =
+	Vector3 playerInputMove =
 		afterPlayerSphere.center - beforePlayerSphere.center;
+
+	// 入力による移動とは別に、前フレームまでの衝突速度を加える。
+	Vector3 playerMove =
+		playerInputMove + m_playerKnockbackVelocity;
+
+	// 60fps時の1フレームを基準に減衰させ、フレームレート差を抑える。
+	const float knockbackFrameCount =
+		std::max(static_cast<float>(deltatime) / (1000.0f / 60.0f), 0.0f);
+	const float knockbackDamping =
+		std::pow(std::clamp(m_knockbackDamping, 0.0f, 1.0f),
+			knockbackFrameCount);
+
+	m_playerKnockbackVelocity =
+		m_playerKnockbackVelocity * knockbackDamping;
+
+	if (lengthXZ(m_playerKnockbackVelocity) < 0.01f)
+	{
+		m_playerKnockbackVelocity = Vector3(0, 0, 0);
+	}
 
 	// 壁滑りで位置を補正する前に、プレイヤーが実際に当たろうとした壁を取得する。
 	// 接触開始時だけ火花を出し、壁へ押し続けても毎フレーム増殖しないようにする。
@@ -738,6 +757,40 @@ void WallScene::update(uint64_t deltatime)
 				// 壁面と完全に同じ位置を避け、火花を見えやすくする。
 				sparkPosition.y += beforePlayerSphere.radius * 0.15f;
 				m_collisionParticles.Emit(sparkPosition, wallToPlayer);
+
+				// 壁面からプレイヤー側へ向く法線方向へ吹き飛ばす。
+				Vector3 knockbackDirection = normalizeXZ(wallToPlayer);
+
+				// 球中心が壁OBB内にあり最近接点との差が0になる場合は、
+				// 壁の平面法線を現在いる側へ向けて使用する。
+				if (lengthXZ(knockbackDirection) <= 0.0001f)
+				{
+					PLANEINFO planeInfo =
+						collision.walldata.plane.GetPlaneInfo();
+
+					knockbackDirection = normalizeXZ(Vector3(
+						planeInfo.plane.a,
+						0.0f,
+						planeInfo.plane.c));
+
+					float signedDistance =
+						planeInfo.plane.a * beforePlayerSphere.center.x +
+						planeInfo.plane.b * beforePlayerSphere.center.y +
+						planeInfo.plane.c * beforePlayerSphere.center.z +
+						planeInfo.plane.d;
+
+					if (signedDistance < 0.0f)
+					{
+						knockbackDirection =
+							knockbackDirection * -1.0f;
+					}
+				}
+
+				if (lengthXZ(knockbackDirection) > 0.0001f)
+				{
+					m_playerKnockbackVelocity =
+						knockbackDirection * m_wallKnockbackPower;
+				}
 			}
 
 			break;
@@ -1115,21 +1168,73 @@ void WallScene::update(uint64_t deltatime)
 		const bool isColliding =
 			distanceSquared <= collisionDistance * collisionDistance;
 
-		if (isColliding && !m_playerEnemyCollisionStates[enemyIndex])
+		if (isColliding)
 		{
-			Vector3 collisionPosition =
-				(playerCollisionSphere.center + enemyCollisionSphere.center)
-				* 0.5f;
+			Vector3 playerAwayDirection = normalizeXZ(difference * -1.0f);
 
-			// 車体中央より少し上から出すと、地面やモデルに隠れにくい。
-			collisionPosition.y +=
-				std::min(
+			if (lengthXZ(playerAwayDirection) <= 0.0001f)
+			{
+				playerAwayDirection = normalizeXZ(
+					m_enemies[enemyIndex]->getVel() * -1.0f);
+			}
+
+			if (lengthXZ(playerAwayDirection) <= 0.0001f)
+			{
+				playerAwayDirection = Vector3(0, 0, 1);
+			}
+
+			// 接触開始時だけ火花とノックバック速度を発生させる。
+			if (!m_playerEnemyCollisionStates[enemyIndex])
+			{
+				Vector3 collisionPosition =
+					(playerCollisionSphere.center + enemyCollisionSphere.center)
+					* 0.5f;
+
+				// 車体中央より少し上から出すと、地面やモデルに隠れにくい。
+				collisionPosition.y +=
+					std::min(
+						playerCollisionSphere.radius,
+						enemyCollisionSphere.radius) * 0.15f;
+
+				m_collisionParticles.Emit(collisionPosition, difference);
+				m_playerKnockbackVelocity =
+					playerAwayDirection * m_enemyKnockbackPower;
+			}
+
+			// 球同士の重なりを解消し、プレイヤーが敵をすり抜けないようにする。
+			const float horizontalDistance =
+				lengthXZ(difference);
+			const float verticalDistance =
+				std::fabs(difference.y);
+			const float minimumHorizontalDistance =
+				std::sqrt(std::max(
+					0.0f,
+					collisionDistance * collisionDistance -
+					verticalDistance * verticalDistance));
+			const float overlap =
+				minimumHorizontalDistance - horizontalDistance + 0.5f;
+
+			if (overlap > 0.0f)
+			{
+				Vector3 separationMove =
+					playerAwayDirection * overlap;
+
+				// 敵から押し出された先が壁の場合も、壁を突き抜けないようにする。
+				separationMove = calculateWallSlidingMove(
+					walldatas,
 					playerCollisionSphere.radius,
-					enemyCollisionSphere.radius) * 0.15f;
+					playerCollisionSphere.center,
+					separationMove);
 
-			m_collisionParticles.Emit(collisionPosition, difference);
+				SRT playerSrt = m_player->getSRT();
+				playerSrt.pos.x += separationMove.x;
+				playerSrt.pos.z += separationMove.z;
+				m_player->setSRT(playerSrt);
+
+				playerCollisionSphere =
+					transformBSphere(m_localbsplayer, m_player->getSRT());
+			}
 		}
-
 		m_playerEnemyCollisionStates[enemyIndex] =
 			isColliding ? 1 : 0;
 	}
@@ -1501,6 +1606,11 @@ void WallScene::init()
 		DebugWalls();
 		});
 
+	// プレイヤーの吹き飛び強度を実行中に調整する。
+	DebugUI::RedistDebugFunction([this]() {
+		DebugKnockback();
+		});
+
 	// 9側のフリーカメラ
 	DebugUI::RedistDebugFunction([this]() {
 		DebugFreeCamera();
@@ -1524,6 +1634,7 @@ void WallScene::init()
 	m_playerEnemyCollisionStates.clear();
 	m_playerEnemyCollisionStates.reserve(ENEMYMAX);
 	m_playerWallCollisionStates.fill(0);
+	m_playerKnockbackVelocity = Vector3(0, 0, 0);
 	m_collisionParticles.Clear();
 
 	for (int cnt = 0; cnt < ENEMYMAX; ++cnt)
@@ -1637,6 +1748,32 @@ void WallScene::DebugWalls()
 		currentWall->setheight(wallheight);
 		currentWall->calcEqation();
 	}
+
+	ImGui::End();
+}
+
+// プレイヤーの吹き飛びパラメータ調整
+void WallScene::DebugKnockback()
+{
+	ImGui::Begin("Debug Player Knockback");
+
+	ImGui::SliderFloat(
+		"Wall knockback power",
+		&m_wallKnockbackPower,
+		0.0f,
+		50.0f);
+
+	ImGui::SliderFloat(
+		"Enemy knockback power",
+		&m_enemyKnockbackPower,
+		0.0f,
+		50.0f);
+
+	ImGui::SliderFloat(
+		"Knockback damping",
+		&m_knockbackDamping,
+		0.0f,
+		0.99f);
 
 	ImGui::End();
 }
