@@ -1301,6 +1301,8 @@ void WallScene::update(uint64_t deltatime)
 			m_followerScale);
 		GM31::GE::Collision::BoundingSphere followerSphere =
 			transformBSphere(m_localbsplayer, followerSrt);
+		const bool wasFollowerWallHit = follower->isWallHit();
+		bool followerHitWall = false;
 
 		if (followerState.isThrown)
 		{
@@ -1336,12 +1338,16 @@ void WallScene::update(uint64_t deltatime)
 				}
 
 				// プレイヤーが壁へ当たったときと同じ火花を接触位置から出す。
-				Vector3 sparkPosition =
-					thrownWallCollision.intersectionPoint;
-				sparkPosition.y += followerSphere.radius * 0.15f;
-				m_collisionParticles.Emit(
-					sparkPosition,
-					wallToFollower);
+				// 接触中に毎フレーム増えないよう、当たった瞬間だけ発生させる。
+				if (!wasFollowerWallHit)
+				{
+					Vector3 sparkPosition =
+						thrownWallCollision.intersectionPoint;
+					sparkPosition.y += followerSphere.radius * 0.15f;
+					m_collisionParticles.Emit(
+						sparkPosition,
+						wallToFollower);
+				}
 
 				// 壁の法線で反射させ、少し減速して跳ね返す。
 				const float velocityAlongNormal =
@@ -1495,6 +1501,37 @@ void WallScene::update(uint64_t deltatime)
 
 			m_followerAvoidSides[followerIndex] = avoidSide;
 
+			// 回避しきれず実際に壁へ触れる場合も、接触した瞬間に火花を出す。
+			std::vector<WallCollision> followerWallCollisions =
+				checkWallCollision(
+					walldatas,
+					followerSphere.radius,
+					followerSphere.center,
+					followerMove);
+			followerHitWall = !followerWallCollisions.empty();
+
+			if (followerHitWall && !wasFollowerWallHit)
+			{
+				const WallCollision& followerWallCollision =
+					followerWallCollisions.front();
+				Vector3 wallToFollower =
+					followerSphere.center -
+					followerWallCollision.intersectionPoint;
+				wallToFollower.y = 0.0f;
+
+				if (lengthXZ(wallToFollower) <= 0.0001f)
+				{
+					wallToFollower = followerMove * -1.0f;
+				}
+
+				Vector3 sparkPosition =
+					followerWallCollision.intersectionPoint;
+				sparkPosition.y += followerSphere.radius * 0.15f;
+				m_collisionParticles.Emit(
+					sparkPosition,
+					wallToFollower);
+			}
+
 			// 回避先でも壁へ触れる場合は、最後に壁沿いへ滑らせる。
 			followerMove = calculateWallSlidingMove(
 				walldatas,
@@ -1535,11 +1572,13 @@ void WallScene::update(uint64_t deltatime)
 
 		GM31::GE::Collision::BoundingSphere updatedFollowerSphere =
 			transformBSphere(m_localbsplayer, followerSrt);
-		follower->setWallHit(hasWallCollision(
-			walldatas,
-			updatedFollowerSphere.radius,
-			updatedFollowerSphere.center,
-			Vector3(0, 0, 0)));
+		follower->setWallHit(
+			followerHitWall ||
+			hasWallCollision(
+				walldatas,
+				updatedFollowerSphere.radius,
+				updatedFollowerSphere.center,
+				Vector3(0, 0, 0)));
 	}
 
 
