@@ -75,6 +75,11 @@ private:
 	std::array<FollowerCarState, FOLLOWER_CAR_MAX> m_followerCarStates{};
 	std::array<int, FOLLOWER_CAR_MAX> m_followerAvoidSides{};	// フォロワーごとの壁回避方向（-1:右、0:なし、1:左）
 
+	// 左ボタン長押し中の投擲照準。
+	bool m_isAimingThrow{ false };
+	int m_aimedFollowerIndex{ -1 };
+	Vector3 m_throwAimPosition{ 0, 0, 0 };
+
 	// 追従と投擲の調整値。Debug Follower Carsから実行中に変更できる。
 	float m_followDistance{ 45.0f };
 	float m_followGroupRadius{ 28.0f };
