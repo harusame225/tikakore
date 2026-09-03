@@ -11,11 +11,13 @@
 #include "../system/collision.h"
 #include "../system/CollisionParticleSystem.h"
 #include "../system/CSprite.h"
+#include "../system/DirectWrite.h"
 #include "../gameobject/player.h"
 #include "../gameobject/field.h"
 #include "../gameobject/wall.h"
 #include "../gameobject/enemy.h"
 #include "../gameobject/FollowerCar.h"
+#include "../gameobject/CollectibleItem.h"
 
 
 class WallScene : public IScene
@@ -24,6 +26,7 @@ public:
 	static constexpr uint8_t WALLNUM = 4;
 	static constexpr int ENEMYMAX = 4;
 	static constexpr int FOLLOWER_CAR_MAX = 10;
+	static constexpr int COLLECTIBLE_ITEM_COUNT = 3;
 
 	explicit WallScene();
 	void update(uint64_t deltatime) override;
@@ -48,18 +51,21 @@ public:
 private:
 	bool m_isTitle = true;
 	std::unique_ptr<CSprite> m_titleSprite;
+	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;
 
 	Camera m_camera;									// プレイヤー追従カメラ
 	bool m_isTopDownCamera{ false };				// Cキーで切り替える見下ろし視点
 	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
 
 	std::unique_ptr<player>	m_player;			//	プレイヤ
+	Vector3 m_playerRespawnPosition{ 0.0f, 0.0f, 200.0f };
 	std::unique_ptr<field>	m_field;			//	フィールド
 	std::array<std::unique_ptr<wall>, WALLNUM>	m_walls;	//	ｗａｌｌ
 
 	// 将来追加する敵AIと、現在プレイヤーへ追従する車を別管理する。
 	std::vector<std::unique_ptr<enemy>> m_enemies;
 	std::vector<std::unique_ptr<FollowerCar>> m_followerCars;
+	std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
 
 	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態
@@ -75,6 +81,7 @@ private:
 	{
 		bool isThrown{ false };
 		bool isWaitingForRecall{ false };
+		int attachedCollectibleIndex{ -1 };
 		// 1回の投擲で、各大型敵へ重複ダメージを与えないための記録。
 		std::array<bool, ENEMYMAX> hasDamagedBossThisThrow{};
 		Vector3 throwVelocity{ 0, 0, 0 };
@@ -100,6 +107,7 @@ private:
 	CollisionParticleSystem m_collisionParticles;
 
 	GM31::GE::Collision::BoundingSphere m_localbsplayer{}; // BS PLAYER
+	GM31::GE::Collision::BoundingSphere m_localbscollectible{};
 
 };
 
