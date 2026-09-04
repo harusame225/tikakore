@@ -1710,13 +1710,8 @@ void WallScene::update(uint64_t deltatime)
 		}
 	}
 
-	// 呼び戻されたフォロワーの追従速度を基準に、設定倍率を掛けた1フレーム移動量にする。
-	const float collectibleTransportMoveDistance =
-		followerSettings.followMaxSpeed *
-		collectibleSettings.transportSpeedMultiplier *
-		frameScale;
-
 	// 必要台数が揃ったアイテムをリスポーン地点へ運び、到着した車を待機状態にする。
+	// 最大台数（必要台数の2倍）が接続したアイテムだけ、通常運搬速度へ追加倍率を掛ける。
 	for (size_t collectibleIndex = 0;
 		collectibleIndex < m_collectibleItems.size();
 		++collectibleIndex)
@@ -1726,6 +1721,16 @@ void WallScene::update(uint64_t deltatime)
 		{
 			continue;
 		}
+
+		const float currentTransportSpeedMultiplier =
+			collectibleSettings.transportSpeedMultiplier *
+			(collectible->hasMaximumFollowerCount()
+				? collectibleSettings.fullCapacitySpeedMultiplier
+				: 1.0f);
+		const float collectibleTransportMoveDistance =
+			followerSettings.followMaxSpeed *
+			currentTransportSpeedMultiplier *
+			frameScale;
 
 		const bool delivered =
 			collectible->updateTransport(
