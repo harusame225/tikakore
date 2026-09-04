@@ -111,6 +111,19 @@ bool CollectibleItem::updateTransport(
 	return false;
 }
 
+std::vector<size_t> CollectibleItem::cancelTransportAndReleaseFollowers()
+{
+	if (!isTransporting())
+	{
+		return {};
+	}
+
+	std::vector<size_t> releasedFollowerIndices;
+	releasedFollowerIndices.swap(m_attachedFollowerIndices);
+	m_state = State::WaitingForFollowers;
+	return releasedFollowerIndices;
+}
+
 bool CollectibleItem::isAcceptingFollowers() const
 {
 	return
