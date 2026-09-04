@@ -140,6 +140,8 @@ namespace {
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
 	// 遠距離呼び戻しの半径は、赤いサークルの半径にこの倍率を掛ける。
 	constexpr float LONG_RECALL_RADIUS_MULTIPLIER = 1.5f;
+	// 自陣を示す白いサークルは、赤いサークルの半径にこの倍率を掛ける。
+	constexpr float BASE_CIRCLE_RADIUS_MULTIPLIER = 0.5f;
 
 	struct Load3DInfo {
 		std::string meshid{};
@@ -2461,6 +2463,12 @@ void WallScene::draw(uint64_t deltatime)
 			rangeSegment.Draw(identityMtx, circleColor);
 		}
 	};
+
+	// リスポーン地点を現在の自陣として、赤サークルの半分の白い円で常時表示する。
+	drawFollowerRangeCircle(
+		m_playerRespawnPosition,
+		throwSelectionRadius * BASE_CIRCLE_RADIUS_MULTIPLIER,
+		Color(1.0f, 1.0f, 1.0f, 0.95f));
 
 	// 接続を受け付けている各アイテムの自動接続範囲を黄色で常時表示する。
 	for (const auto& collectible : m_collectibleItems)
