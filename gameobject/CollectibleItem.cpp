@@ -6,13 +6,14 @@
 
 namespace
 {
-	// 収集アイテムの必要台数・大きさ・接続範囲はここで調整する。
+	// 収集アイテムの必要台数・大きさ・接続範囲・運搬速度倍率はここで調整する。
 	const CollectibleItemSettings COLLECTIBLE_ITEM_SETTINGS
 	{
 		2,		// requiredFollowerCount: 運搬開始に必要な車の台数
 		1.2f,	// playerSizeMultiplier: プレイヤーに対するモデルの大きさ
 		1.8f,	// attachmentRadiusMultiplier: 車を円形配置する半径
 		2.5f,	// connectionRadiusMultiplier: 黄色い自動接続サークルの半径
+		0.5f,	// transportSpeedMultiplier: フォロワー追従速度に掛ける運搬速度倍率
 		10.0f,	// arrivalDistance: 納品完了と判定する距離
 		10.0f	// labelHeightOffset: モデル上端から台数表示までの高さ
 	};
@@ -73,9 +74,8 @@ bool CollectibleItem::tryAttachFollower(size_t followerIndex)
 }
 
 bool CollectibleItem::updateTransport(
-	uint64_t delta,
 	const Vector3& targetPosition,
-	float transportSpeedPerSecond)
+	float transportMoveDistance)
 {
 	if (!isTransporting())
 	{
@@ -86,9 +86,10 @@ bool CollectibleItem::updateTransport(
 	toTarget.y = 0.0f;
 	const float distance =
 		std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+	// WallSceneでフォロワー追従と同じフレーム基準に変換済みの移動量を使う。
+	// deltatimeのマイクロ秒・ミリ秒を取り違えないため、ここでは再変換しない。
 	const float moveDistance =
-		std::max(transportSpeedPerSecond, 0.0f) *
-		(static_cast<float>(delta) / 1000.0f);
+		std::max(transportMoveDistance, 0.0f);
 
 	if (distance <= COLLECTIBLE_ITEM_SETTINGS.arrivalDistance ||
 		moveDistance >= distance)
