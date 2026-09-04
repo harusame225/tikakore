@@ -13,7 +13,8 @@ namespace
 		1.2f,	// playerSizeMultiplier: プレイヤーに対するモデルの大きさ
 		1.8f,	// attachmentRadiusMultiplier: 車を円形配置する半径
 		2.5f,	// connectionRadiusMultiplier: 黄色い自動接続サークルの半径
-		0.5f,	// transportSpeedMultiplier: フォロワー追従速度に掛ける運搬速度倍率
+		0.5f,	// transportSpeedMultiplier: フォロワー追従速度に掛ける通常運搬速度倍率
+		2.0f,	// fullCapacitySpeedMultiplier: 最大台数接続時に通常運搬速度へ掛ける倍率
 		10.0f,	// arrivalDistance: 納品完了と判定する距離
 		10.0f	// labelHeightOffset: モデル上端から台数表示までの高さ
 	};
@@ -65,7 +66,8 @@ bool CollectibleItem::tryAttachFollower(size_t followerIndex)
 	}
 
 	m_attachedFollowerIndices.push_back(followerIndex);
-	if (getAttachedFollowerCount() >= getRequiredFollowerCount())
+	if (m_state == State::WaitingForFollowers &&
+		getAttachedFollowerCount() >= getRequiredFollowerCount())
 	{
 		m_state = State::Transporting;
 	}
@@ -127,8 +129,9 @@ std::vector<size_t> CollectibleItem::cancelTransportAndReleaseFollowers()
 bool CollectibleItem::isAcceptingFollowers() const
 {
 	return
-		m_state == State::WaitingForFollowers &&
-		getAttachedFollowerCount() < getRequiredFollowerCount();
+		(m_state == State::WaitingForFollowers ||
+			m_state == State::Transporting) &&
+		getAttachedFollowerCount() < getMaximumFollowerCount();
 }
 
 bool CollectibleItem::isTransporting() const
@@ -151,6 +154,16 @@ int CollectibleItem::getRequiredFollowerCount() const
 	return (m_requiredFollowerCount > 0)
 		? m_requiredFollowerCount
 		: COLLECTIBLE_ITEM_SETTINGS.requiredFollowerCount;
+}
+
+int CollectibleItem::getMaximumFollowerCount() const
+{
+	return getRequiredFollowerCount() * 2;
+}
+
+bool CollectibleItem::hasMaximumFollowerCount() const
+{
+	return getAttachedFollowerCount() >= getMaximumFollowerCount();
 }
 
 int CollectibleItem::getAttachmentSlot(size_t followerIndex) const
@@ -178,7 +191,9 @@ Vector3 CollectibleItem::getAttachmentPosition(
 		return m_srt.pos;
 	}
 
-	const int slotCount = std::max(getRequiredFollowerCount(), 1);
+	const int slotCount = std::max(
+		getAttachedFollowerCount(),
+		getRequiredFollowerCount());
 	const float angle =
 		TWO_PI *
 		(static_cast<float>(slot) / static_cast<float>(slotCount));
