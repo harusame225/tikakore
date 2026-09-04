@@ -1711,7 +1711,7 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	// 必要台数が揃ったアイテムをリスポーン地点へ運び、到着した車を待機状態にする。
-	// 最大台数（必要台数の2倍）が接続したアイテムだけ、通常運搬速度へ追加倍率を掛ける。
+	// 必要台数から最大台数まで、車が1台増えるごとに通常速度から満載速度へ段階的に上げる。
 	for (size_t collectibleIndex = 0;
 		collectibleIndex < m_collectibleItems.size();
 		++collectibleIndex)
@@ -1722,11 +1722,30 @@ void WallScene::update(uint64_t deltatime)
 			continue;
 		}
 
+		const int requiredFollowerCount =
+			std::max(collectible->getRequiredFollowerCount(), 1);
+		const int additionalFollowerCapacity =
+			std::max(
+				collectible->getMaximumFollowerCount() -
+					requiredFollowerCount,
+				1);
+		const int additionalFollowerCount =
+			std::max(
+				0,
+				std::min(
+					collectible->getAttachedFollowerCount() -
+						requiredFollowerCount,
+					additionalFollowerCapacity));
+		const float additionalFollowerRatio =
+			static_cast<float>(additionalFollowerCount) /
+			static_cast<float>(additionalFollowerCapacity);
+		const float progressiveSpeedMultiplier =
+			1.0f +
+			(collectibleSettings.fullCapacitySpeedMultiplier - 1.0f) *
+				additionalFollowerRatio;
 		const float currentTransportSpeedMultiplier =
 			collectibleSettings.transportSpeedMultiplier *
-			(collectible->hasMaximumFollowerCount()
-				? collectibleSettings.fullCapacitySpeedMultiplier
-				: 1.0f);
+			progressiveSpeedMultiplier;
 		const float collectibleTransportMoveDistance =
 			followerSettings.followMaxSpeed *
 			currentTransportSpeedMultiplier *
