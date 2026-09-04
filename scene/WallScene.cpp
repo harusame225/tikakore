@@ -1658,11 +1658,13 @@ void WallScene::update(uint64_t deltatime)
 			m_recallAimPosition,
 			longRecallRadius);
 
-		// 青サークルが運搬中のアイテムへ触れた場合だけ、その場へ置いて接続車を呼び戻す。
-		// プレイヤー中心の赤サークルでは、この運搬中断処理を行わない。
+		// 青サークルが接続車のいるアイテムへ触れた場合、その場へ置いて接続車を呼び戻す。
+		// 必要台数に達する前も対象にし、プレイヤー中心の赤サークルでは解除しない。
 		for (auto& collectible : m_collectibleItems)
 		{
-			if (!collectible || !collectible->isTransporting())
+			if (!collectible ||
+				collectible->isDelivered() ||
+				collectible->getAttachedFollowerCount() <= 0)
 			{
 				continue;
 			}
