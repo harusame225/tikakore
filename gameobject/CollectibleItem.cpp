@@ -115,7 +115,7 @@ bool CollectibleItem::updateTransport(
 
 std::vector<size_t> CollectibleItem::cancelTransportAndReleaseFollowers()
 {
-	if (!isTransporting())
+	if (isDelivered() || m_attachedFollowerIndices.empty())
 	{
 		return {};
 	}
