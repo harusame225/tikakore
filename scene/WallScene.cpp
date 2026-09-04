@@ -140,8 +140,30 @@ namespace {
 
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
-	// 遠距離呼び戻しの半径は、赤いサークルの半径にこの倍率を掛ける。
+	// 青サークルが開始半径から最大半径まで広がる時間。
+	constexpr uint32_t LONG_RECALL_EXPAND_TIME_MS = 1000;
+	// 遠距離呼び戻しの最大半径は、赤いサークルの半径にこの倍率を掛ける。
 	constexpr float LONG_RECALL_RADIUS_MULTIPLIER = 1.5f;
+
+	float calculateExpandingRecallRadius(
+		uint32_t holdTimeMs,
+		float startRadius,
+		float maximumRadius)
+	{
+		if (LONG_RECALL_EXPAND_TIME_MS == 0)
+		{
+			return maximumRadius;
+		}
+
+		const float expansionRatio =
+			std::min(
+				static_cast<float>(holdTimeMs) /
+					static_cast<float>(LONG_RECALL_EXPAND_TIME_MS),
+				1.0f);
+		return
+			startRadius +
+			(maximumRadius - startRadius) * expansionRatio;
+	}
 	// 自陣を示す白いサークルは、赤いサークルの半径にこの倍率を掛ける。
 	constexpr float BASE_CIRCLE_RADIUS_MULTIPLIER = 0.5f;
 
@@ -1645,13 +1667,20 @@ void WallScene::update(uint64_t deltatime)
 		currentPlayerPosition,
 		throwSelectionRadius);
 
-	// 右クリック中は、マウス位置の青いサークルに入った車を即座に呼び戻す。
-	const float longRecallRadius =
+	// 右クリック中は、黄色サークルと同じ半径から最大半径まで青サークルを広げる。
+	// 呼び戻し判定にも、現在描画されている青サークルと同じ半径を使う。
+	const uint32_t longRecallHoldTimeMs =
+		gameplayInput.GetMouseHoldTime(CInputManager::MOUSE_RIGHT);
+	const float maximumLongRecallRadius =
 		throwSelectionRadius * LONG_RECALL_RADIUS_MULTIPLIER;
+	const float longRecallRadius =
+		calculateExpandingRecallRadius(
+			longRecallHoldTimeMs,
+			collectibleConnectionRadius,
+			maximumLongRecallRadius);
 	const bool isLongRecallActive =
 		m_isRecallRangeVisible &&
-		gameplayInput.GetMouseHoldTime(CInputManager::MOUSE_RIGHT) >=
-		FOLLOWER_RECALL_HOLD_TIME_MS;
+		longRecallHoldTimeMs >= FOLLOWER_RECALL_HOLD_TIME_MS;
 	if (isLongRecallActive)
 	{
 		recallWaitingFollowersInRange(
@@ -2630,8 +2659,16 @@ void WallScene::draw(uint64_t deltatime)
 	}
 	if (m_isRecallRangeVisible)
 	{
-		const float longRecallRadius =
+		const uint32_t longRecallHoldTimeMs =
+			CInputManager::GetInstance().GetMouseHoldTime(
+				CInputManager::MOUSE_RIGHT);
+		const float maximumLongRecallRadius =
 			throwSelectionRadius * LONG_RECALL_RADIUS_MULTIPLIER;
+		const float longRecallRadius =
+			calculateExpandingRecallRadius(
+				longRecallHoldTimeMs,
+				collectibleConnectionRadius,
+				maximumLongRecallRadius);
 		drawFollowerRangeCircle(
 			m_recallAimPosition,
 			longRecallRadius,
