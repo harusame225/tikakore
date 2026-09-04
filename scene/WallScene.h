@@ -25,7 +25,7 @@ class WallScene : public IScene
 public:
 	static constexpr uint8_t WALLNUM = 4;
 	static constexpr int ENEMYMAX = 4;
-	static constexpr int FOLLOWER_CAR_MAX = 10;
+	static constexpr int FOLLOWER_CAR_MAX = 20;
 	static constexpr int COLLECTIBLE_ITEM_COUNT = 3;
 
 	explicit WallScene();
