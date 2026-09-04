@@ -43,6 +43,7 @@ public:
 	bool updateTransport(
 		const Vector3& targetPosition,
 		float transportMoveDistance);
+	std::vector<size_t> cancelTransportAndReleaseFollowers();
 
 	bool isAcceptingFollowers() const;
 	bool isTransporting() const;
