@@ -140,8 +140,6 @@ namespace {
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
 	// 遠距離呼び戻しの半径は、赤いサークルの半径にこの倍率を掛ける。
 	constexpr float LONG_RECALL_RADIUS_MULTIPLIER = 1.5f;
-	// フォロワーの1フレーム移動量を1秒あたりの運搬速度へ変換する基準FPS。
-	constexpr float FOLLOWER_REFERENCE_FRAMES_PER_SECOND = 60.0f;
 
 	struct Load3DInfo {
 		std::string meshid{};
@@ -975,10 +973,6 @@ void WallScene::update(uint64_t deltatime)
 	const float collectibleConnectionRadius =
 		m_localbsplayer.radius *
 		collectibleSettings.connectionRadiusMultiplier;
-	// 呼び戻されたフォロワーの最高追従速度を、そのままアイテム運搬へ使う。
-	const float collectibleTransportSpeedPerSecond =
-		followerSettings.followMaxSpeed *
-		FOLLOWER_REFERENCE_FRAMES_PER_SECOND;
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
 
@@ -1628,6 +1622,12 @@ void WallScene::update(uint64_t deltatime)
 			longRecallRadius);
 	}
 
+	// 呼び戻されたフォロワーの追従速度を基準に、設定倍率を掛けた1フレーム移動量にする。
+	const float collectibleTransportMoveDistance =
+		followerSettings.followMaxSpeed *
+		collectibleSettings.transportSpeedMultiplier *
+		frameScale;
+
 	// 必要台数が揃ったアイテムをリスポーン地点へ運び、到着した車を待機状態にする。
 	for (size_t collectibleIndex = 0;
 		collectibleIndex < m_collectibleItems.size();
@@ -1641,9 +1641,8 @@ void WallScene::update(uint64_t deltatime)
 
 		const bool delivered =
 			collectible->updateTransport(
-				deltatime,
 				m_playerRespawnPosition,
-				collectibleTransportSpeedPerSecond);
+				collectibleTransportMoveDistance);
 
 		SRT collectibleSrt = collectible->getSRT();
 		collectibleSrt.pos.y =
