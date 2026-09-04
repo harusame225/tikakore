@@ -27,10 +27,21 @@ public:
 		Delivered
 	};
 
+	enum class VisualType
+	{
+		Humanoid,
+		DefeatedEnemy
+	};
+
 	static const CollectibleItemSettings& getSettings();
 
-	explicit CollectibleItem(IScene* scene)
+	explicit CollectibleItem(
+		IScene* scene,
+		int requiredFollowerCount = 0,
+		VisualType visualType = VisualType::Humanoid)
 		: gameobject(scene)
+		, m_requiredFollowerCount(requiredFollowerCount)
+		, m_visualType(visualType)
 	{
 	}
 
@@ -48,6 +59,10 @@ public:
 	bool isAcceptingFollowers() const;
 	bool isTransporting() const;
 	bool isDelivered() const;
+	VisualType getVisualType() const
+	{
+		return m_visualType;
+	}
 
 	int getAttachedFollowerCount() const;
 	int getRequiredFollowerCount() const;
@@ -63,5 +78,7 @@ public:
 
 private:
 	State m_state{ State::WaitingForFollowers };
+	int m_requiredFollowerCount{ 0 };
+	VisualType m_visualType{ VisualType::Humanoid };
 	std::vector<size_t> m_attachedFollowerIndices;
 };
