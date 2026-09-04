@@ -13,6 +13,7 @@ struct CollectibleItemSettings
 	float attachmentRadiusMultiplier;
 	float connectionRadiusMultiplier;
 	float transportSpeedMultiplier;
+	float fullCapacitySpeedMultiplier;
 	float arrivalDistance;
 	float labelHeightOffset;
 };
@@ -66,6 +67,8 @@ public:
 
 	int getAttachedFollowerCount() const;
 	int getRequiredFollowerCount() const;
+	int getMaximumFollowerCount() const;
+	bool hasMaximumFollowerCount() const;
 	int getAttachmentSlot(size_t followerIndex) const;
 	Vector3 getAttachmentPosition(
 		size_t followerIndex,
