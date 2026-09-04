@@ -141,10 +141,9 @@ namespace {
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
 	// 青サークルが開始半径から最大半径まで広がる時間。
-	constexpr uint32_t LONG_RECALL_EXPAND_TIME_MS = 200;
+	constexpr uint32_t LONG_RECALL_EXPAND_TIME_MS = 300;
 	// 青サークルの最小半径は、プレイヤーの境界球半径にこの倍率を掛ける。
-	// 黄色サークルのconnectionRadiusMultiplierとは別に調整できる。
-	constexpr float LONG_RECALL_MIN_RADIUS_MULTIPLIER = 2.5f;
+	constexpr float LONG_RECALL_MIN_RADIUS_MULTIPLIER = 1.0f;
 	// 遠距離呼び戻しの最大半径は、赤いサークルの半径にこの倍率を掛ける。
 	constexpr float LONG_RECALL_RADIUS_MULTIPLIER = 1.5f;
 
