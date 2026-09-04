@@ -148,7 +148,9 @@ int CollectibleItem::getAttachedFollowerCount() const
 
 int CollectibleItem::getRequiredFollowerCount() const
 {
-	return COLLECTIBLE_ITEM_SETTINGS.requiredFollowerCount;
+	return (m_requiredFollowerCount > 0)
+		? m_requiredFollowerCount
+		: COLLECTIBLE_ITEM_SETTINGS.requiredFollowerCount;
 }
 
 int CollectibleItem::getAttachmentSlot(size_t followerIndex) const
