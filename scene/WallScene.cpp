@@ -987,6 +987,24 @@ void WallScene::update(uint64_t deltatime)
 	const float collectibleAttachmentRadius =
 		m_localbsplayer.radius *
 		collectibleSettings.attachmentRadiusMultiplier;
+	// 大型の敵アイテムでは、接続車がモデルへ埋まらない半径まで外側へ広げる。
+	auto getCollectibleAttachmentRadius =
+		[&](const CollectibleItem& collectible)
+	{
+		if (collectible.getVisualType() !=
+			CollectibleItem::VisualType::DefeatedEnemy)
+		{
+			return collectibleAttachmentRadius;
+		}
+
+		const GM31::GE::Collision::BoundingSphere itemSphere =
+			transformBSphere(m_localbsplayer, collectible.getSRT());
+		const float followerRadius =
+			m_localbsplayer.radius * followerSettings.followerScale;
+		return std::max(
+			collectibleAttachmentRadius,
+			itemSphere.radius + followerRadius * 1.25f);
+	};
 	const float collectibleConnectionRadius =
 		m_localbsplayer.radius *
 		collectibleSettings.connectionRadiusMultiplier;
@@ -1577,7 +1595,7 @@ void WallScene::update(uint64_t deltatime)
 			followerSrt.pos =
 				collectible->getAttachmentPosition(
 					followerIndex,
-					collectibleAttachmentRadius);
+					getCollectibleAttachmentRadius(*collectible));
 			followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
 			followerSrt.rot = collectible->getSRT().rot;
 			m_followerCars[followerIndex]->setSRT(followerSrt);
@@ -1736,7 +1754,7 @@ void WallScene::update(uint64_t deltatime)
 			followerSrt.pos =
 				collectible->getAttachmentPosition(
 					followerIndex,
-					collectibleAttachmentRadius);
+					getCollectibleAttachmentRadius(*collectible));
 			followerSrt.pos.y =
 				m_field->GetHeight2(followerSrt.pos);
 			followerSrt.rot = collectibleSrt.rot;
@@ -1789,7 +1807,7 @@ void WallScene::update(uint64_t deltatime)
 				followerSrt.pos =
 					collectible->getAttachmentPosition(
 						followerIndex,
-						collectibleAttachmentRadius);
+						getCollectibleAttachmentRadius(*collectible));
 				followerSrt.pos.y =
 					m_field->GetHeight2(followerSrt.pos);
 				followerSrt.rot = collectible->getSRT().rot;
@@ -1935,7 +1953,7 @@ void WallScene::update(uint64_t deltatime)
 				followerSrt.pos =
 					collectible->getAttachmentPosition(
 						followerIndex,
-						collectibleAttachmentRadius);
+						getCollectibleAttachmentRadius(*collectible));
 				followerSrt.pos.y =
 					m_field->GetHeight2(followerSrt.pos);
 				followerSrt.rot = collectible->getSRT().rot;
@@ -2003,8 +2021,7 @@ void WallScene::update(uint64_t deltatime)
 					auto defeatedEnemyCollectible =
 						std::make_unique<CollectibleItem>(
 							this,
-							BOSS_ENEMY_SETTINGS.
-								defeatedCollectibleRequiredFollowerCount,
+							BOSS_ENEMY_SETTINGS.defeatedCollectibleRequiredFollowerCount,
 							CollectibleItem::VisualType::DefeatedEnemy);
 					defeatedEnemyCollectible->init();
 					defeatedEnemyCollectible->setSRT(
