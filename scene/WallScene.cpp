@@ -1615,13 +1615,63 @@ void WallScene::update(uint64_t deltatime)
 	// 右クリック中は、マウス位置の青いサークルに入った車を即座に呼び戻す。
 	const float longRecallRadius =
 		throwSelectionRadius * LONG_RECALL_RADIUS_MULTIPLIER;
-	if (m_isRecallRangeVisible &&
+	const bool isLongRecallActive =
+		m_isRecallRangeVisible &&
 		gameplayInput.GetMouseHoldTime(CInputManager::MOUSE_RIGHT) >=
-		FOLLOWER_RECALL_HOLD_TIME_MS)
+		FOLLOWER_RECALL_HOLD_TIME_MS;
+	if (isLongRecallActive)
 	{
 		recallWaitingFollowersInRange(
 			m_recallAimPosition,
 			longRecallRadius);
+
+		// 青サークルが運搬中のアイテムへ触れた場合だけ、その場へ置いて接続車を呼び戻す。
+		// プレイヤー中心の赤サークルでは、この運搬中断処理を行わない。
+		for (auto& collectible : m_collectibleItems)
+		{
+			if (!collectible || !collectible->isTransporting())
+			{
+				continue;
+			}
+
+			const GM31::GE::Collision::BoundingSphere collectibleSphere =
+				transformBSphere(
+					m_localbscollectible,
+					collectible->getSRT());
+			Vector3 recallToCollectible =
+				collectibleSphere.center - m_recallAimPosition;
+			recallToCollectible.y = 0.0f;
+			const float overlapDistance =
+				longRecallRadius + collectibleSphere.radius;
+			const float distanceSquared =
+				recallToCollectible.x * recallToCollectible.x +
+				recallToCollectible.z * recallToCollectible.z;
+			if (distanceSquared > overlapDistance * overlapDistance)
+			{
+				continue;
+			}
+
+			const std::vector<size_t> releasedFollowerIndices =
+				collectible->cancelTransportAndReleaseFollowers();
+			for (const size_t followerIndex : releasedFollowerIndices)
+			{
+				if (followerIndex >= m_followerCars.size())
+				{
+					continue;
+				}
+
+				FollowerCarState& followerState =
+					m_followerCarStates[followerIndex];
+				followerState.isThrown = false;
+				followerState.isWaitingForRecall = false;
+				followerState.attachedCollectibleIndex = -1;
+				followerState.throwVelocity = Vector3(0, 0, 0);
+				followerState.throwTime = 0.0f;
+				m_followerAvoidSides[followerIndex] = 0;
+				m_followerCars[followerIndex]->stopMove();
+				m_followerCars[followerIndex]->setWallHit(false);
+			}
+		}
 	}
 
 	// 呼び戻されたフォロワーの追従速度を基準に、設定倍率を掛けた1フレーム移動量にする。
