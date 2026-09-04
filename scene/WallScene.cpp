@@ -46,6 +46,7 @@ namespace {
 		float chaseSpeedRate;
 		int maxHealth;
 		int thrownCarDamage;
+		int defeatedCollectibleRequiredFollowerCount;
 		float damageBarDelaySeconds;
 		float damageBarDrainPerSecond;
 		float healthBarWidth;
@@ -60,6 +61,7 @@ namespace {
 		0.30f,		// chaseSpeedRate: 通常の敵移動量に掛ける低速倍率
 		10,			// maxHealth: 最大体力
 		1,			// thrownCarDamage: 投擲1回の攻撃力
+		3,			// defeatedCollectibleRequiredFollowerCount: 倒した敵の運搬に必要な台数
 		0.35f,		// damageBarDelaySeconds: 減少分を赤く残す時間
 		4.0f,		// damageBarDrainPerSecond: 赤い部分が縮む速さ
 		90.0f,		// healthBarWidth: 体力バーの横幅
@@ -956,6 +958,19 @@ namespace {
 		return worldSphere;
 	}
 
+	// 人型アイテムと倒した敵アイテムで、描画モデルに対応した境界球を選ぶ。
+	const GM31::GE::Collision::BoundingSphere& getCollectibleLocalSphere(
+		const CollectibleItem& collectible,
+		const GM31::GE::Collision::BoundingSphere& humanoidSphere,
+		const GM31::GE::Collision::BoundingSphere& playerCarSphere)
+	{
+		return
+			(collectible.getVisualType() ==
+				CollectibleItem::VisualType::DefeatedEnemy)
+			? playerCarSphere
+			: humanoidSphere;
+	}
+
 }
 
 WallScene::WallScene()
@@ -1636,7 +1651,10 @@ void WallScene::update(uint64_t deltatime)
 
 			const GM31::GE::Collision::BoundingSphere collectibleSphere =
 				transformBSphere(
-					m_localbscollectible,
+					getCollectibleLocalSphere(
+						*collectible,
+						m_localbscollectible,
+						m_localbsplayer),
 					collectible->getSRT());
 			Vector3 recallToCollectible =
 				collectibleSphere.center - m_recallAimPosition;
@@ -1892,7 +1910,10 @@ void WallScene::update(uint64_t deltatime)
 
 				const GM31::GE::Collision::BoundingSphere collectibleSphere =
 					transformBSphere(
-						m_localbscollectible,
+						getCollectibleLocalSphere(
+							*collectible,
+							m_localbscollectible,
+							m_localbsplayer),
 						collectible->getSRT());
 
 				if (!GM31::GE::Collision::CollisionSphere(
@@ -1974,6 +1995,28 @@ void WallScene::update(uint64_t deltatime)
 					static_cast<float>(previousHealth));
 				m_bossEnemyDamageBarDelay[bossIndex] =
 					BOSS_ENEMY_SETTINGS.damageBarDelaySeconds;
+
+				// 体力が0になった瞬間、敵の位置・大きさ・モデルを引き継いだ運搬アイテムへ変換する。
+				if (previousHealth > 0 &&
+					m_bossEnemyHealth[bossIndex] <= 0)
+				{
+					auto defeatedEnemyCollectible =
+						std::make_unique<CollectibleItem>(
+							this,
+							BOSS_ENEMY_SETTINGS.
+								defeatedCollectibleRequiredFollowerCount,
+							CollectibleItem::VisualType::DefeatedEnemy);
+					defeatedEnemyCollectible->init();
+					defeatedEnemyCollectible->setSRT(
+						m_enemies[bossIndex]->getSRT());
+					m_collectibleItems.push_back(
+						std::move(defeatedEnemyCollectible));
+
+					// 敵側の残像と体力バーは消し、以降は収集アイテム側だけを描画する。
+					m_bossEnemyDamageBarHealth[bossIndex] = 0.0f;
+					m_bossEnemyDamageBarDelay[bossIndex] = 0.0f;
+				}
+
 				followerState.hasDamagedBossThisThrow[bossIndex] = true;
 
 				Vector3 bossToFollower =
@@ -2344,17 +2387,13 @@ void WallScene::draw(uint64_t deltatime)
 	}
 
 
-	// 大型敵4体はプレイヤーと同じモデルを拡大して描画する。
-	// 各敵は体力0の最後の赤ゲージが消えるまで表示する。
+	// 生存中の大型敵だけを描画する。体力0の敵は同じ見た目の収集アイテムへ切り替わる。
 	const size_t bossCount = std::min(
 		m_enemies.size(),
 		static_cast<size_t>(ENEMYMAX));
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
-		const bool isBossVisible =
-			m_bossEnemyHealth[bossIndex] > 0 ||
-			m_bossEnemyDamageBarHealth[bossIndex] > 0.0f;
-		if (!isBossVisible)
+		if (m_bossEnemyHealth[bossIndex] <= 0)
 		{
 			continue;
 		}
@@ -2443,7 +2482,7 @@ void WallScene::draw(uint64_t deltatime)
 		}
 	}
 
-	// 納品前の収集アイテムを、人型モデルで描画する。
+	// 通常アイテムは人型、倒した敵アイテムは敵と同じ車モデルで描画する。
 	for (const auto& collectible : m_collectibleItems)
 	{
 		if (!collectible || collectible->isDelivered())
@@ -2455,8 +2494,13 @@ void WallScene::draw(uint64_t deltatime)
 		Matrix4x4 collectibleWorldMtx = collectibleSrt.GetMatrix();
 		Renderer::SetWorldMatrix(&collectibleWorldMtx);
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
+		const char* collectibleMeshId =
+			(collectible->getVisualType() ==
+				CollectibleItem::VisualType::DefeatedEnemy)
+			? "car000.x"
+			: "man.fbx";
 		MeshManager::getRenderer<CStaticMeshRenderer>(
-			"man.fbx")->Draw();
+			collectibleMeshId)->Draw();
 	}
 
 	// 追従車モデル。car001.xが黄色、car002.xが青。
@@ -2686,7 +2730,10 @@ void WallScene::draw(uint64_t deltatime)
 
 			const GM31::GE::Collision::BoundingSphere collectibleSphere =
 				transformBSphere(
-					m_localbscollectible,
+					getCollectibleLocalSphere(
+						*collectible,
+						m_localbscollectible,
+						m_localbsplayer),
 					collectible->getSRT());
 			Vector3 labelWorldPosition = collectibleSphere.center;
 			labelWorldPosition.y +=
@@ -2985,7 +3032,7 @@ void WallScene::init()
 
 	// 人型収集アイテムを、互い・リスポーン地点・大型敵から離して3個生成する。
 	m_collectibleItems.clear();
-	m_collectibleItems.reserve(COLLECTIBLE_ITEM_COUNT);
+	m_collectibleItems.reserve(COLLECTIBLE_ITEM_COUNT + ENEMYMAX);
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
 	const float collectibleScale =
