@@ -1037,6 +1037,81 @@ namespace {
 		return false;
 	}
 
+	// 運搬物と接続車をひとつの球として扱い、壁を先読みして左右へ回り込ませる。
+	Vector3 calculateTransportWallAvoidingMove(
+		std::vector<WallData>& walldatas,
+		float radius,
+		const Vector3& pos,
+		const Vector3& requestedMove,
+		float lookAheadDistance,
+		int preferredSide)
+	{
+		// 敵が壁際で倒れて運搬物へ変わった場合も、まず壁の外へ戻す。
+		if (hasWallCollisionExact(walldatas, radius, pos))
+		{
+			return calculateWallDepenetrationMove(
+				walldatas,
+				radius,
+				pos);
+		}
+
+		Vector3 avoidingMove = requestedMove;
+		const Vector3 requestedDirection = normalizeXZ(requestedMove);
+
+		if (lengthXZ(requestedDirection) > 0.0001f &&
+			isWallPathBlocked(
+				walldatas,
+				radius,
+				pos,
+				requestedDirection * lookAheadDistance,
+				4))
+		{
+			Vector3 avoidMove(0, 0, 0);
+			bool foundAvoidMove = findAvoidMove(
+				walldatas,
+				radius,
+				pos,
+				requestedMove,
+				lookAheadDistance,
+				preferredSide,
+				avoidMove);
+
+			if (!foundAvoidMove)
+			{
+				foundAvoidMove = findAvoidMove(
+					walldatas,
+					radius,
+					pos,
+					requestedMove,
+					lookAheadDistance,
+					-preferredSide,
+					avoidMove);
+			}
+
+			if (foundAvoidMove)
+			{
+				avoidingMove = avoidMove;
+			}
+		}
+
+		// 接触直前は壁沿いへ滑らせ、その後の分割判定ですり抜けも防ぐ。
+		const Vector3 slidingMove = calculateWallSlidingMove(
+			walldatas,
+			radius,
+			pos,
+			avoidingMove);
+		Vector3 resolvedMove(0, 0, 0);
+		WallCollision firstCollision{};
+		calculateSweptWallMove(
+			walldatas,
+			radius,
+			pos,
+			slidingMove,
+			resolvedMove,
+			firstCollision);
+		return resolvedMove;
+	}
+
 	// ローカルBSをワールドBSにする
 	GM31::GE::Collision::BoundingSphere transformBSphere(
 		const GM31::GE::Collision::BoundingSphere& localSphere,
@@ -1868,7 +1943,7 @@ void WallScene::update(uint64_t deltatime)
 			currentTransportSpeedMultiplier *
 			frameScale;
 
-		// アイテムと接続車も壁の手前で止め、壁が壊れたら運搬を再開する。
+		// アイテムと接続車をひとつの球として扱い、壁の手前から左右へ回り込ませる。
 		const GM31::GE::Collision::BoundingSphere transportSphere =
 			transformBSphere(getCollectibleLocalSphere(
 				*collectible, m_localbscollectible, m_localbsplayer),
@@ -1880,16 +1955,24 @@ void WallScene::update(uint64_t deltatime)
 			m_playerRespawnPosition - collectible->getSRT().pos;
 		const Vector3 requestedTransportMove = normalizeXZ(toRespawn) *
 			std::min(collectibleTransportMoveDistance, lengthXZ(toRespawn));
-		Vector3 resolvedTransportMove;
-		WallCollision transportWallCollision;
-		calculateSweptWallMove(walldatas, transportRadius,
-			transportSphere.center, requestedTransportMove,
-			resolvedTransportMove, transportWallCollision);
+		const float transportLookAheadDistance = std::max(
+			collectibleTransportMoveDistance * 8.0f,
+			transportRadius * 2.5f);
+		const int preferredAvoidSide =
+			(collectibleIndex % 2 == 0) ? 1 : -1;
+		const Vector3 resolvedTransportMove =
+			calculateTransportWallAvoidingMove(
+			walldatas,
+			transportRadius,
+			transportSphere.center,
+			requestedTransportMove,
+			transportLookAheadDistance,
+			preferredAvoidSide);
 
 		const bool delivered =
 			collectible->updateTransport(
 				m_playerRespawnPosition,
-				lengthXZ(resolvedTransportMove));
+				resolvedTransportMove);
 
 		SRT collectibleSrt = collectible->getSRT();
 		collectibleSrt.pos.y =

@@ -36,7 +36,7 @@ void CollectibleItem::init()
 
 void CollectibleItem::update(uint64_t delta)
 {
-	// 運搬先と地形高さが必要なため、移動更新はupdateTransportで行う。
+	// 運搬先と壁回避後の移動量が必要なため、移動更新はupdateTransportで行う。
 }
 
 void CollectibleItem::draw(uint64_t delta)
@@ -77,7 +77,7 @@ bool CollectibleItem::tryAttachFollower(size_t followerIndex)
 
 bool CollectibleItem::updateTransport(
 	const Vector3& targetPosition,
-	float transportMoveDistance)
+	const Vector3& transportMove)
 {
 	if (!isTransporting())
 	{
@@ -86,15 +86,10 @@ bool CollectibleItem::updateTransport(
 
 	Vector3 toTarget = targetPosition - m_srt.pos;
 	toTarget.y = 0.0f;
-	const float distance =
+	float distance =
 		std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
-	// WallSceneでフォロワー追従と同じフレーム基準に変換済みの移動量を使う。
-	// deltatimeのマイクロ秒・ミリ秒を取り違えないため、ここでは再変換しない。
-	const float moveDistance =
-		std::max(transportMoveDistance, 0.0f);
 
-	if (distance <= COLLECTIBLE_ITEM_SETTINGS.arrivalDistance ||
-		moveDistance >= distance)
+	if (distance <= COLLECTIBLE_ITEM_SETTINGS.arrivalDistance)
 	{
 		m_srt.pos.x = targetPosition.x;
 		m_srt.pos.z = targetPosition.z;
@@ -102,12 +97,30 @@ bool CollectibleItem::updateTransport(
 		return true;
 	}
 
-	if (distance > 0.0001f)
+	// WallSceneで壁回避とすり抜け防止を済ませた実際の移動ベクトルを使う。
+	Vector3 resolvedMove = transportMove;
+	resolvedMove.y = 0.0f;
+	const float moveDistance =
+		std::sqrt(
+			resolvedMove.x * resolvedMove.x +
+			resolvedMove.z * resolvedMove.z);
+
+	if (moveDistance > 0.0001f)
 	{
-		const Vector3 direction = toTarget * (1.0f / distance);
-		m_srt.pos.x += direction.x * moveDistance;
-		m_srt.pos.z += direction.z * moveDistance;
-		m_srt.rot.y = std::atan2(-direction.x, -direction.z);
+		m_srt.pos.x += resolvedMove.x;
+		m_srt.pos.z += resolvedMove.z;
+		m_srt.rot.y = std::atan2(-resolvedMove.x, -resolvedMove.z);
+	}
+
+	toTarget = targetPosition - m_srt.pos;
+	toTarget.y = 0.0f;
+	distance = std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+	if (distance <= COLLECTIBLE_ITEM_SETTINGS.arrivalDistance)
+	{
+		m_srt.pos.x = targetPosition.x;
+		m_srt.pos.z = targetPosition.z;
+		m_state = State::Delivered;
+		return true;
 	}
 
 	return false;

@@ -54,7 +54,7 @@ public:
 	bool tryAttachFollower(size_t followerIndex);
 	bool updateTransport(
 		const Vector3& targetPosition,
-		float transportMoveDistance);
+		const Vector3& transportMove);
 	std::vector<size_t> cancelTransportAndReleaseFollowers();
 
 	bool isAcceptingFollowers() const;
