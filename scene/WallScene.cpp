@@ -89,10 +89,11 @@ namespace {
 		float height;
 		float depth;
 		int durability;
+		int hitsPerHeightStage;
 		Color color;
 	};
 
-	// 黒い壁の位置・大きさ・壊すまでの投擲命中回数はここで調整する。
+	// 破壊可能な壁の位置・大きさ・耐久値・高さが下がる間隔はここで調整する。
 	const BreakableWallSettings BREAKABLE_WALL_SETTINGS
 	{
 		Vector3(0.0f, 0.0f, -100.0f), // position: 地面を基準とした位置
@@ -100,9 +101,33 @@ namespace {
 		200.0f,                     // width: 幅
 		100.0f,                     // height: 高さ
 		20.0f,                      // depth: 見下ろし視点でも見える厚み
-		10,                         // durability: 車の投擲が10回命中すると破壊
-		Color(0.0f, 0.0f, 0.0f, 1.0f) // color: 不透明な黒
+		15,                         // durability: 車の投擲が15回命中すると破壊
+		5,                          // hitsPerHeightStage: 5回命中するごとに1段低くする
+		Color(0.55f, 0.55f, 0.55f, 1.0f) // color: 不透明な灰色
 	};
+
+	// 底面を地面に固定し、15～11で全高、10～6で2/3、5～1で1/3、0で高さ0にする。
+	void updateBreakableWallHeight(wall& targetWall, int health)
+	{
+		const int maximumHealth = std::max(BREAKABLE_WALL_SETTINGS.durability, 1);
+		const int hitsPerStage = std::max(BREAKABLE_WALL_SETTINGS.hitsPerHeightStage, 1);
+		const int remainingHealth = std::clamp(health, 0, maximumHealth);
+		const int totalStages = 1 + (maximumHealth - 1) / hitsPerStage;
+		const int remainingStages = remainingHealth > 0
+			? totalStages - (maximumHealth - remainingHealth) / hitsPerStage : 0;
+		const float newHeight = BREAKABLE_WALL_SETTINGS.height *
+			static_cast<float>(remainingStages) / static_cast<float>(totalStages);
+
+		SRT wallSrt = targetWall.getSRT();
+		const float bottomY = wallSrt.pos.y - targetWall.getheight() * 0.5f;
+		wallSrt.pos.y = bottomY + newHeight * 0.5f;
+		targetWall.setheight(newHeight);
+		targetWall.setSRT(wallSrt);
+		if (newHeight > 0.0f)
+		{
+			targetWall.calcEqation();
+		}
+	}
 
 	struct SceneLightingSettings
 	{
@@ -242,7 +267,7 @@ namespace {
 		bool hitflag{ false };             // 衝突中か
 	};
 
-	// 黒い壁は6面を描き、当たり判定と同じ厚みを持たせる。
+	// 破壊可能な壁は6面を描き、当たり判定と同じ厚みを持たせる。
 	void drawSolidWall(const WallData& wallData, const Color& color)
 	{
 		const float yaw = wallData.rot.y;
@@ -1983,6 +2008,8 @@ void WallScene::update(uint64_t deltatime)
 				{
 					followerState.hasDamagedWallThisThrow = true;
 					--m_breakableWallHealth;
+					auto& damagedWall = *m_walls[BREAKABLE_WALL_INDEX];
+					updateBreakableWallHeight(damagedWall, m_breakableWallHealth);
 					if (m_breakableWallHealth == 0)
 					{
 						// このフレームの残りの車も、壊れた壁を通り抜けられるようにする。
@@ -1993,6 +2020,20 @@ void WallScene::update(uint64_t deltatime)
 								return wallData.pwallobj ==
 									m_walls[BREAKABLE_WALL_INDEX].get();
 							}), walldatas.end());
+					}
+					else
+					{
+						// 同じフレーム内の次の車も、縮んだ後の高さで衝突判定する。
+						for (auto& wallData : walldatas)
+						{
+							if (wallData.pwallobj == &damagedWall)
+							{
+								wallData.height = damagedWall.getheight();
+								wallData.pos = damagedWall.getSRT().pos;
+								wallData.plane = damagedWall.getEquation();
+								break;
+							}
+						}
 					}
 				}
 
@@ -3067,7 +3108,7 @@ void WallScene::init()
 	m_field->init();
 
 
-	// 外周4枚と、中央から少し離した破壊可能な黒い壁1枚を生成する。
+	// 外周4枚と、中央から少し離した破壊可能な灰色の壁1枚を生成する。
 	constexpr float FIELD_SIZE_X = 1000.0f;
 	constexpr float FIELD_SIZE_Z = 1000.0f;
 	constexpr float BOUNDARY_WALL_HEIGHT = 100.0f;
@@ -3275,7 +3316,7 @@ void WallScene::init()
 				continue;
 			}
 
-			// 収集アイテムと接続範囲が、黒い壁へ埋まらない位置だけを採用する。
+			// 収集アイテムと接続範囲が、破壊可能な壁へ埋まらない位置だけを採用する。
 			const SRT obstacleSrt = m_walls[BREAKABLE_WALL_INDEX]->getSRT();
 			const Vector3 obstacleToCandidate = Vector3::Transform(
 				candidate - obstacleSrt.pos,
