@@ -1037,14 +1037,15 @@ namespace {
 		return false;
 	}
 
-	// 運搬物と接続車をひとつの球として扱い、壁を先読みして左右へ回り込ませる。
-	Vector3 calculateTransportWallAvoidingMove(
+	// 移動物をひとつの球として扱い、壁を先読みして左右へ回り込ませる。
+	Vector3 calculateWallAvoidingMove(
 		std::vector<WallData>& walldatas,
 		float radius,
 		const Vector3& pos,
 		const Vector3& requestedMove,
 		float lookAheadDistance,
-		int preferredSide)
+		int defaultSide,
+		int& avoidSide)
 	{
 		// 敵が壁際で倒れて運搬物へ変わった場合も、まず壁の外へ戻す。
 		if (hasWallCollisionExact(walldatas, radius, pos))
@@ -1058,14 +1059,22 @@ namespace {
 		Vector3 avoidingMove = requestedMove;
 		const Vector3 requestedDirection = normalizeXZ(requestedMove);
 
-		if (lengthXZ(requestedDirection) > 0.0001f &&
+		const bool wallAhead =
+			lengthXZ(requestedDirection) > 0.0001f &&
 			isWallPathBlocked(
 				walldatas,
 				radius,
 				pos,
 				requestedDirection * lookAheadDistance,
-				4))
+				4);
+
+		if (wallAhead)
 		{
+			if (avoidSide == 0)
+			{
+				avoidSide = (defaultSide < 0) ? -1 : 1;
+			}
+
 			Vector3 avoidMove(0, 0, 0);
 			bool foundAvoidMove = findAvoidMove(
 				walldatas,
@@ -1073,18 +1082,19 @@ namespace {
 				pos,
 				requestedMove,
 				lookAheadDistance,
-				preferredSide,
+				avoidSide,
 				avoidMove);
 
 			if (!foundAvoidMove)
 			{
+				avoidSide *= -1;
 				foundAvoidMove = findAvoidMove(
 					walldatas,
 					radius,
 					pos,
 					requestedMove,
 					lookAheadDistance,
-					-preferredSide,
+					avoidSide,
 					avoidMove);
 			}
 
@@ -1092,6 +1102,10 @@ namespace {
 			{
 				avoidingMove = avoidMove;
 			}
+		}
+		else
+		{
+			avoidSide = 0;
 		}
 
 		// 接触直前は壁沿いへ滑らせ、その後の分割判定ですり抜けも防ぐ。
@@ -1369,6 +1383,10 @@ void WallScene::update(uint64_t deltatime)
 	const size_t bossCount = std::min(
 		m_enemies.size(),
 		static_cast<size_t>(ENEMYMAX));
+	if (m_enemyAvoidSides.size() < bossCount)
+	{
+		m_enemyAvoidSides.resize(bossCount, 0);
+	}
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
 		if (m_bossEnemyHealth[bossIndex] <= 0)
@@ -1413,14 +1431,28 @@ void WallScene::update(uint64_t deltatime)
 				(allowedMoveDistance / requestedMoveDistance);
 		}
 
-		bossMove = calculateWallSlidingMove(
+		// 進行方向を先読みし、敵ごとに保持した側から壁を回り込む。
+		const float bossLookAheadDistance = std::max(
+			lengthXZ(bossMove) * 8.0f,
+			beforeBossSphere.radius * 2.5f);
+		const int defaultAvoidSide =
+			(bossIndex % 2 == 0) ? 1 : -1;
+		bossMove = calculateWallAvoidingMove(
 			walldatas,
 			beforeBossSphere.radius,
 			beforeBossSphere.center,
-			bossMove);
+			bossMove,
+			bossLookAheadDistance,
+			defaultAvoidSide,
+			m_enemyAvoidSides[bossIndex]);
 
 		afterBossSrt.pos.x = beforeBossSrt.pos.x + bossMove.x;
 		afterBossSrt.pos.z = beforeBossSrt.pos.z + bossMove.z;
+		if (lengthXZ(bossMove) > 0.0001f)
+		{
+			afterBossSrt.rot.y =
+				std::atan2(-bossMove.x, -bossMove.z);
+		}
 		afterBossSrt.pos.y = m_field->GetHeight2(afterBossSrt.pos);
 		bossEnemy->setSRT(afterBossSrt);
 	}
@@ -1960,14 +1992,16 @@ void WallScene::update(uint64_t deltatime)
 			transportRadius * 2.5f);
 		const int preferredAvoidSide =
 			(collectibleIndex % 2 == 0) ? 1 : -1;
+		int transportAvoidSide = preferredAvoidSide;
 		const Vector3 resolvedTransportMove =
-			calculateTransportWallAvoidingMove(
+			calculateWallAvoidingMove(
 			walldatas,
 			transportRadius,
 			transportSphere.center,
 			requestedTransportMove,
 			transportLookAheadDistance,
-			preferredAvoidSide);
+			preferredAvoidSide,
+			transportAvoidSide);
 
 		const bool delivered =
 			collectible->updateTransport(
