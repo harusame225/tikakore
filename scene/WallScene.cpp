@@ -80,7 +80,29 @@ namespace {
 
 	// 壁OBBの奥行き。SetOBBに渡す値と事前判定で同じ値を使う
 	constexpr float WALL_COLLISION_DEPTH = 2.0f;
-	constexpr float WALL_COLLISION_HALF_DEPTH = WALL_COLLISION_DEPTH * 0.5f;
+
+	struct BreakableWallSettings
+	{
+		Vector3 position;
+		float rotationY;
+		float width;
+		float height;
+		float depth;
+		int durability;
+		Color color;
+	};
+
+	// 黒い壁の位置・大きさ・壊すまでの投擲命中回数はここで調整する。
+	const BreakableWallSettings BREAKABLE_WALL_SETTINGS
+	{
+		Vector3(0.0f, 0.0f, -100.0f), // position: 地面を基準とした位置
+		0.0f,                       // rotationY: 壁の向き（ラジアン）
+		200.0f,                     // width: 幅
+		100.0f,                     // height: 高さ
+		20.0f,                      // depth: 見下ろし視点でも見える厚み
+		10,                         // durability: 車の投擲が10回命中すると破壊
+		Color(0.0f, 0.0f, 0.0f, 1.0f) // color: 不透明な黒
+	};
 
 	struct SceneLightingSettings
 	{
@@ -214,10 +236,37 @@ namespace {
 		Vector3 rot{ 0,0,0 };             // 姿勢
 		float height{ 0 };                 // 高さ
 		float width{ 0 };                  // 幅
+		float depth{ WALL_COLLISION_DEPTH }; // 描画に対応する厚み
 		CPlane plane{};                    // 平面方程式
 		wall* pwallobj{ nullptr };         // WALL obj
 		bool hitflag{ false };             // 衝突中か
 	};
+
+	// 黒い壁は6面を描き、当たり判定と同じ厚みを持たせる。
+	void drawSolidWall(const WallData& wallData, const Color& color)
+	{
+		const float yaw = wallData.rot.y;
+		const Vector3 right(std::cos(yaw), 0.0f, -std::sin(yaw));
+		const Vector3 forward(std::sin(yaw), 0.0f, std::cos(yaw));
+		auto drawFace = [&](const Vector3& offset, const Vector3& rotation,
+			float width, float height)
+		{
+			const Vector3 center = wallData.pos + offset;
+			PlaneDrawerDraw(rotation, width, height, color,
+				center.x, center.y, center.z);
+		};
+
+		for (const float side : { -1.0f, 1.0f })
+		{
+			drawFace(forward * (side * wallData.depth * 0.5f),
+				Vector3(0.0f, yaw, 0.0f), wallData.width, wallData.height);
+			drawFace(right * (side * wallData.width * 0.5f),
+				Vector3(0.0f, yaw + PI * 0.5f, 0.0f),
+				wallData.depth, wallData.height);
+			drawFace(Vector3(0.0f, side * wallData.height * 0.5f, 0.0f),
+				Vector3(PI * 0.5f, yaw, 0.0f), wallData.width, wallData.depth);
+		}
+	}
 
 	// 衝突した壁データ
 	struct WallCollision {
@@ -248,11 +297,11 @@ namespace {
 				+ pi.plane.c * nextpos.z
 				+ pi.plane.d;
 
-			if (fabs(lng) < radius + WALL_COLLISION_HALF_DEPTH)
+			if (fabs(lng) < radius + wall.depth * 0.5f)
 			{
 				GM31::GE::Collision::BoundingBoxOBB obb =
 					GM31::GE::Collision::SetOBB(
-						wall.rot, wall.pos, wall.width, wall.height, WALL_COLLISION_DEPTH);
+						wall.rot, wall.pos, wall.width, wall.height, wall.depth);
 
 				GM31::GE::Collision::BoundingSphere sphere(nextpos, radius);
 
@@ -301,7 +350,7 @@ namespace {
 				pi.plane.c * nextpos.z +
 				pi.plane.d;
 
-			if (std::fabs(distance) >= radius + WALL_COLLISION_HALF_DEPTH)
+			if (std::fabs(distance) >= radius + wall.depth * 0.5f)
 			{
 				continue;
 			}
@@ -312,7 +361,7 @@ namespace {
 					wall.pos,
 					wall.width,
 					wall.height,
-					WALL_COLLISION_DEPTH);
+					wall.depth);
 
 			if (GM31::GE::Collision::CollisionSphereOBB(sphere, obb))
 			{
@@ -341,7 +390,7 @@ namespace {
 					wall.pos,
 					wall.width,
 					wall.height,
-					WALL_COLLISION_DEPTH);
+					wall.depth);
 
 			if (GM31::GE::Collision::CollisionSphereOBB(sphere, obb))
 			{
@@ -611,7 +660,7 @@ namespace {
 						wall.pos,
 						wall.width,
 						wall.height,
-						WALL_COLLISION_DEPTH);
+						wall.depth);
 
 				GM31::GE::Collision::BoundingSphere sphere(
 					correctedPos,
@@ -1065,7 +1114,14 @@ void WallScene::update(uint64_t deltatime)
 	walldatas.reserve(WALLNUM);
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
+		if (wcnt == BREAKABLE_WALL_INDEX && m_breakableWallHealth <= 0)
+		{
+			continue;
+		}
+
 		WallData wd;
+		wd.depth = wcnt == BREAKABLE_WALL_INDEX
+			? BREAKABLE_WALL_SETTINGS.depth : WALL_COLLISION_DEPTH;
 		wd.height = m_walls[wcnt]->getheight();
 		wd.width = m_walls[wcnt]->getwidth();
 		wd.plane = m_walls[wcnt]->getEquation();
@@ -1533,6 +1589,7 @@ void WallScene::update(uint64_t deltatime)
 			followerState.isWaitingForRecall = false;
 			followerState.attachedCollectibleIndex = -1;
 			followerState.hasDamagedBossThisThrow.fill(false);
+			followerState.hasDamagedWallThisThrow = false;
 			followerState.throwTime = 0.0f;
 			m_followerAvoidSides[aimedFollowerIndex] = 0;
 			followerState.throwVelocity =
@@ -1786,10 +1843,28 @@ void WallScene::update(uint64_t deltatime)
 			currentTransportSpeedMultiplier *
 			frameScale;
 
+		// アイテムと接続車も壁の手前で止め、壁が壊れたら運搬を再開する。
+		const GM31::GE::Collision::BoundingSphere transportSphere =
+			transformBSphere(getCollectibleLocalSphere(
+				*collectible, m_localbscollectible, m_localbsplayer),
+				collectible->getSRT());
+		const float transportRadius = std::max(transportSphere.radius,
+			getCollectibleAttachmentRadius(*collectible) +
+				m_localbsplayer.radius * followerSettings.followerScale);
+		const Vector3 toRespawn =
+			m_playerRespawnPosition - collectible->getSRT().pos;
+		const Vector3 requestedTransportMove = normalizeXZ(toRespawn) *
+			std::min(collectibleTransportMoveDistance, lengthXZ(toRespawn));
+		Vector3 resolvedTransportMove;
+		WallCollision transportWallCollision;
+		calculateSweptWallMove(walldatas, transportRadius,
+			transportSphere.center, requestedTransportMove,
+			resolvedTransportMove, transportWallCollision);
+
 		const bool delivered =
 			collectible->updateTransport(
 				m_playerRespawnPosition,
-				collectibleTransportMoveDistance);
+				lengthXZ(resolvedTransportMove));
 
 		SRT collectibleSrt = collectible->getSRT();
 		collectibleSrt.pos.y =
@@ -1900,6 +1975,27 @@ void WallScene::update(uint64_t deltatime)
 
 			if (hitWall)
 			{
+				// 跳ね返った車が再接触しても、同じ投擲では耐久値を1だけ減らす。
+				if (m_breakableWallHealth > 0 &&
+					thrownWallCollision.walldata.pwallobj ==
+						m_walls[BREAKABLE_WALL_INDEX].get() &&
+					!followerState.hasDamagedWallThisThrow)
+				{
+					followerState.hasDamagedWallThisThrow = true;
+					--m_breakableWallHealth;
+					if (m_breakableWallHealth == 0)
+					{
+						// このフレームの残りの車も、壊れた壁を通り抜けられるようにする。
+						walldatas.erase(std::remove_if(
+							walldatas.begin(), walldatas.end(),
+							[&](const WallData& wallData)
+							{
+								return wallData.pwallobj ==
+									m_walls[BREAKABLE_WALL_INDEX].get();
+							}), walldatas.end());
+					}
+				}
+
 				const Vector3 impactCenter =
 					followerSphere.center + resolvedHorizontalMove;
 				Vector3 wallToFollower =
@@ -2728,7 +2824,14 @@ void WallScene::draw(uint64_t deltatime)
 	walldatas.reserve(WALLNUM);
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
+		if (wcnt == BREAKABLE_WALL_INDEX && m_breakableWallHealth <= 0)
+		{
+			continue;
+		}
+
 		WallData wd;
+		wd.depth = wcnt == BREAKABLE_WALL_INDEX
+			? BREAKABLE_WALL_SETTINGS.depth : WALL_COLLISION_DEPTH;
 		wd.height = m_walls[wcnt]->getheight();
 		wd.width = m_walls[wcnt]->getwidth();
 		wd.plane = m_walls[wcnt]->getEquation();
@@ -2782,7 +2885,11 @@ void WallScene::draw(uint64_t deltatime)
 	Renderer::DisableCulling(false);
 	for (const auto& wallData : walldatas)
 	{
-		if (wallData.hitflag)
+		if (wallData.pwallobj == m_walls[BREAKABLE_WALL_INDEX].get())
+		{
+			drawSolidWall(wallData, BREAKABLE_WALL_SETTINGS.color);
+		}
+		else if (wallData.hitflag)
 		{
 			wallData.pwallobj->drawred(deltatime);
 		}
@@ -2960,7 +3067,7 @@ void WallScene::init()
 	m_field->init();
 
 
-	// 中央の障害物を外し、外周4枚だけを生成する。
+	// 外周4枚と、中央から少し離した破壊可能な黒い壁1枚を生成する。
 	constexpr float FIELD_SIZE_X = 1000.0f;
 	constexpr float FIELD_SIZE_Z = 1000.0f;
 	constexpr float BOUNDARY_WALL_HEIGHT = 100.0f;
@@ -2968,6 +3075,7 @@ void WallScene::init()
 	constexpr float FIELD_HALF_SIZE_X = FIELD_SIZE_X * 0.5f;
 	constexpr float FIELD_HALF_SIZE_Z = FIELD_SIZE_Z * 0.5f;
 	constexpr float PLAYER_START_Z = 200.0f;
+	m_breakableWallHealth = std::max(BREAKABLE_WALL_SETTINGS.durability, 1);
 
 	// 大型敵と重ならないよう、プレイヤーを手前側から開始する。
 	m_playerRespawnPosition = Vector3(0.0f, 0.0f, PLAYER_START_Z);
@@ -3021,9 +3129,18 @@ void WallScene::init()
 				FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
 			break;
 
+		case BREAKABLE_WALL_INDEX:
+			wallSrt.pos = BREAKABLE_WALL_SETTINGS.position;
+			wallSrt.pos.y += m_field->GetHeight2(wallSrt.pos) +
+				BREAKABLE_WALL_SETTINGS.height * 0.5f;
+			wallSrt.rot.y = BREAKABLE_WALL_SETTINGS.rotationY;
+			m_walls[wcnt]->setwidth(BREAKABLE_WALL_SETTINGS.width);
+			break;
+
 		}
 
-		m_walls[wcnt]->setheight(BOUNDARY_WALL_HEIGHT);
+		m_walls[wcnt]->setheight(wcnt == BREAKABLE_WALL_INDEX
+			? BREAKABLE_WALL_SETTINGS.height : BOUNDARY_WALL_HEIGHT);
 		m_walls[wcnt]->setSRT(wallSrt);
 		m_walls[wcnt]->calcEqation();
 	}
@@ -3154,6 +3271,22 @@ void WallScene::init()
 			fromRespawn.y = 0.0f;
 			if (lengthXZ(fromRespawn) <
 				COLLECTIBLE_SPAWN_SETTINGS.minimumDistanceFromRespawn)
+			{
+				continue;
+			}
+
+			// 収集アイテムと接続範囲が、黒い壁へ埋まらない位置だけを採用する。
+			const SRT obstacleSrt = m_walls[BREAKABLE_WALL_INDEX]->getSRT();
+			const Vector3 obstacleToCandidate = Vector3::Transform(
+				candidate - obstacleSrt.pos,
+				Matrix4x4::CreateRotationY(-obstacleSrt.rot.y));
+			const float obstacleClearance = m_localbsplayer.radius *
+				std::max(collectibleSettings.playerSizeMultiplier,
+					collectibleSettings.connectionRadiusMultiplier);
+			if (std::fabs(obstacleToCandidate.x) <
+					BREAKABLE_WALL_SETTINGS.width * 0.5f + obstacleClearance &&
+				std::fabs(obstacleToCandidate.z) <
+					BREAKABLE_WALL_SETTINGS.depth * 0.5f + obstacleClearance)
 			{
 				continue;
 			}

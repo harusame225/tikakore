@@ -52,7 +52,8 @@ void wall::dispose() {
 
 void wall::calcEqation() {
 	// 壁の４頂点データ作成
-	std::vector<Vector3>	wallvertices(4);
+	std::vector<Vector3>	wallvertices;
+	wallvertices.reserve(4);
 	Matrix4x4 rotmtxY = Matrix4x4::CreateRotationY(m_srt.rot.y);
 
 	for (unsigned int y = 0; y <= 1; y++) {
