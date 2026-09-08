@@ -11,14 +11,18 @@
 
 class DebugUI {
     static std::vector<std::function<void(void)>> m_debugfunction;
+    static float m_mouseWheelSteps;
 public:
 
     static void Init(ID3D11Device* device, ID3D11DeviceContext* context);
 
-    // �f�o�b�O�\���֐��̓o�^
+    // デバッグ表示関数の登録
     static void RedistDebugFunction(std::function<void(void)> f);
 
     static void Render();
+
+    // ImGuiで取得した直前フレームのホイール量を1度だけ返す。
+    static float ConsumeMouseWheelSteps();
 
     static void DisposeUI();
 };
