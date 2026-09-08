@@ -59,7 +59,7 @@ namespace {
 	{
 		2.5f,		// scale: プレイヤーモデルに対する大きさ
 		0.30f,		// chaseSpeedRate: 通常の敵移動量に掛ける低速倍率
-		10,			// maxHealth: 最大体力
+		5,			// maxHealth: 最大体力
 		1,			// thrownCarDamage: 投擲1回の攻撃力
 		3,			// defeatedCollectibleRequiredFollowerCount: 倒した敵の運搬に必要な台数
 		0.35f,		// damageBarDelaySeconds: 減少分を赤く残す時間
