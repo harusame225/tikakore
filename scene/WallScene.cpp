@@ -44,6 +44,7 @@ namespace {
 	{
 		float scale;
 		float chaseSpeedRate;
+		int wallAvoidReleaseClearFrames;
 		int maxHealth;
 		int thrownCarDamage;
 		int defeatedCollectibleRequiredFollowerCount;
@@ -59,6 +60,7 @@ namespace {
 	{
 		2.5f,		// scale: プレイヤーモデルに対する大きさ
 		0.30f,		// chaseSpeedRate: 通常の敵移動量に掛ける低速倍率
+		18,			// wallAvoidReleaseClearFrames: 壁が見えなくなっても回避方向を保つ時間
 		5,			// maxHealth: 最大体力
 		1,			// thrownCarDamage: 投擲1回の攻撃力
 		3,			// defeatedCollectibleRequiredFollowerCount: 倒した敵の運搬に必要な台数
@@ -1087,7 +1089,9 @@ namespace {
 		const Vector3& requestedMove,
 		float lookAheadDistance,
 		int defaultSide,
-		int& avoidSide)
+		int& avoidSide,
+		int* clearFrameCount = nullptr,
+		int releaseClearFrameCount = 0)
 	{
 		// 敵が壁際で倒れて運搬物へ変わった場合も、まず壁の外へ戻す。
 		if (hasWallCollisionExact(walldatas, radius, pos))
@@ -1110,7 +1114,22 @@ namespace {
 				requestedDirection * lookAheadDistance,
 				4);
 
-		if (wallAhead)
+		bool shouldAvoid = wallAhead;
+		if (clearFrameCount != nullptr)
+		{
+			if (wallAhead)
+			{
+				*clearFrameCount = 0;
+			}
+			else if (avoidSide != 0 &&
+				*clearFrameCount < std::max(releaseClearFrameCount, 0))
+			{
+				++(*clearFrameCount);
+				shouldAvoid = true;
+			}
+		}
+
+		if (shouldAvoid)
 		{
 			if (avoidSide == 0)
 			{
@@ -1127,27 +1146,41 @@ namespace {
 				avoidSide,
 				avoidMove);
 
-			if (!foundAvoidMove)
+			if (!foundAvoidMove && wallAhead)
 			{
-				avoidSide *= -1;
+				const int oppositeSide = -avoidSide;
 				foundAvoidMove = findAvoidMove(
 					walldatas,
 					radius,
 					pos,
 					requestedMove,
 					lookAheadDistance,
-					avoidSide,
+					oppositeSide,
 					avoidMove);
+				if (foundAvoidMove)
+				{
+					avoidSide = oppositeSide;
+				}
 			}
 
 			if (foundAvoidMove)
 			{
 				avoidingMove = avoidMove;
 			}
+			else if (!wallAhead)
+			{
+				// 保持中の側が塞がった場合は反転せず、直進へ滑らかに戻す。
+				avoidSide = 0;
+				*clearFrameCount = 0;
+			}
 		}
 		else
 		{
 			avoidSide = 0;
+			if (clearFrameCount != nullptr)
+			{
+				*clearFrameCount = 0;
+			}
 		}
 
 		// 接触直前は壁沿いへ滑らせ、その後の分割判定ですり抜けも防ぐ。
@@ -1266,14 +1299,14 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	// 見下ろし中だけホイールで傾きを変える。上回転で真上、下回転で斜めへ動かす。
-	const ImGuiIO& cameraInput = ImGui::GetIO();
+	const float cameraWheelSteps = DebugUI::ConsumeMouseWheelSteps();
 	if (m_isTopDownCamera &&
-		!cameraInput.WantCaptureMouse &&
-		std::abs(cameraInput.MouseWheel) > 0.0001f)
+		!ImGui::GetIO().WantCaptureMouse &&
+		std::abs(cameraWheelSteps) > 0.0001f)
 	{
 		m_topDownCameraAngleDegrees = clampTopDownCameraAngle(
 			m_topDownCameraAngleDegrees +
-			cameraInput.MouseWheel *
+			cameraWheelSteps *
 				GAMEPLAY_CAMERA_SETTINGS.topDownWheelAngleStepDegrees);
 	}
 
@@ -1441,6 +1474,10 @@ void WallScene::update(uint64_t deltatime)
 	{
 		m_enemyAvoidSides.resize(bossCount, 0);
 	}
+	if (m_enemyAvoidClearFrames.size() < bossCount)
+	{
+		m_enemyAvoidClearFrames.resize(bossCount, 0);
+	}
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
 		if (m_bossEnemyHealth[bossIndex] <= 0)
@@ -1498,7 +1535,9 @@ void WallScene::update(uint64_t deltatime)
 			bossMove,
 			bossLookAheadDistance,
 			defaultAvoidSide,
-			m_enemyAvoidSides[bossIndex]);
+			m_enemyAvoidSides[bossIndex],
+			&m_enemyAvoidClearFrames[bossIndex],
+			BOSS_ENEMY_SETTINGS.wallAvoidReleaseClearFrames);
 
 		afterBossSrt.pos.x = beforeBossSrt.pos.x + bossMove.x;
 		afterBossSrt.pos.z = beforeBossSrt.pos.z + bossMove.z;
@@ -3416,6 +3455,8 @@ void WallScene::init()
 	g_enemySpeedRates.reserve(ENEMYMAX);
 	m_enemyAvoidSides.clear();
 	m_enemyAvoidSides.reserve(ENEMYMAX);
+	m_enemyAvoidClearFrames.clear();
+	m_enemyAvoidClearFrames.reserve(ENEMYMAX);
 	m_playerEnemyCollisionStates.clear();
 	m_playerEnemyCollisionStates.reserve(ENEMYMAX);
 	m_bossEnemyHealth.fill(0);
@@ -3437,6 +3478,7 @@ void WallScene::init()
 		m_enemies.push_back(std::move(bossEnemy));
 		g_enemySpeedRates.push_back(BOSS_ENEMY_SETTINGS.chaseSpeedRate);
 		m_enemyAvoidSides.push_back(0);
+		m_enemyAvoidClearFrames.push_back(0);
 		m_playerEnemyCollisionStates.push_back(0);
 		m_bossEnemyHealth[bossIndex] = BOSS_ENEMY_SETTINGS.maxHealth;
 		m_bossEnemyDamageBarHealth[bossIndex] =
