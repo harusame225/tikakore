@@ -8,22 +8,22 @@
 
 void gameinit() 
 {
-	// ƒŒƒ“ƒ_ƒ‰‚Ì‰Šú‰»    
+	// ãƒ¬ãƒ³ãƒ€ãƒ©ã®åˆæœŸåŒ–    
 	Renderer::Init();
 
-	// DirectInput‚Ì‰Šú‰»
+	// DirectInputã®åˆæœŸåŒ–
 	CDirectInput::GetInstance().Init(Application::GetHInstance(), 
 		Application::GetWindow(),
 		Application::GetWidth(),
 		Application::GetHeight());
 
-	// ƒfƒoƒbƒOUI‚Ì‰Šú‰»
+	// ãƒ‡ãƒãƒƒã‚°UIã®åˆæœŸåŒ–
 	DebugUI::Init(Renderer::GetDevice(), Renderer::GetDeviceContext());
 
-	// ƒV[ƒ“ƒ}ƒl[ƒWƒƒ‚Ì‰Šú‰»
+	// ã‚·ãƒ¼ãƒ³ãƒãƒãƒ¼ã‚¸ãƒ£ã®åˆæœŸåŒ–
 	SceneManager::Init();
 
-	//@ƒV[ƒ“‘I‘ğ
+	//ã€€ã‚·ãƒ¼ãƒ³é¸æŠ
 	SceneManager::SetCurrentScene("WallScene");
 
 }
@@ -32,35 +32,38 @@ void gameupdate(uint64_t deltatime)
 {
 	CInputManager::GetInstance().Update();
 
-	// ƒV[ƒ“ƒ}ƒl[ƒWƒƒ‚ÌXV
+	// ImGuiã®å…¥åŠ›ã‚¤ãƒ™ãƒ³ãƒˆã‚’åæ˜ ã—ã¦ã‹ã‚‰ã€ã‚·ãƒ¼ãƒ³å´ã§ãƒ›ã‚¤ãƒ¼ãƒ«å€¤ã‚’èª­ã‚€ã€‚
+	DebugUI::BeginFrame();
+
+	// ã‚·ãƒ¼ãƒ³ãƒãƒãƒ¼ã‚¸ãƒ£ã®æ›´æ–°
 	SceneManager::Update(deltatime);
 
 }
 
 void gamedraw(uint64_t deltatime) 
 {
-	// ƒŒƒ“ƒ_ƒŠƒ“ƒO‘Oˆ—
+	// ãƒ¬ãƒ³ãƒ€ãƒªãƒ³ã‚°å‰å‡¦ç†
 	Renderer::Begin();
 
-	// ƒV[ƒ“ƒ}ƒl[ƒWƒƒ‚Ì•`‰æ
+	// ã‚·ãƒ¼ãƒ³ãƒãƒãƒ¼ã‚¸ãƒ£ã®æç”»
 	SceneManager::Draw(deltatime);
 
-	// ƒfƒoƒbƒOUI‚Ì•`‰æ
+	// ãƒ‡ãƒãƒƒã‚°UIã®æç”»
 	DebugUI::Render();
 
-	// ƒŒƒ“ƒ_ƒŠƒ“ƒOŒãˆ—
+	// ãƒ¬ãƒ³ãƒ€ãƒªãƒ³ã‚°å¾Œå‡¦ç†
 	Renderer::End();
 }
 
 void gamedispose() 
 {
-	// ƒfƒoƒbƒOUI‚ÌI—¹ˆ—
+	// ãƒ‡ãƒãƒƒã‚°UIã®çµ‚äº†å‡¦ç†
 	DebugUI::DisposeUI();
 
-	// ƒV[ƒ“ƒ}ƒl[ƒWƒƒ‚ÌI—¹ˆ—
+	// ã‚·ãƒ¼ãƒ³ãƒãƒãƒ¼ã‚¸ãƒ£ã®çµ‚äº†å‡¦ç†
 	SceneManager::Dispose();
 
-	// ƒŒƒ“ƒ_ƒ‰‚ÌI—¹ˆ—
+	// ãƒ¬ãƒ³ãƒ€ãƒ©ã®çµ‚äº†å‡¦ç†
 	Renderer::Dispose();
 
 }
@@ -69,17 +72,17 @@ void gameloop()
 {
 	uint64_t delta_time = 0;
 
-	// ƒtƒŒ[ƒ€‚Ì‘Ò‚¿ŠÔ‚ğŒvZ‚·‚é
+	// ãƒ•ãƒ¬ãƒ¼ãƒ ã®å¾…ã¡æ™‚é–“ã‚’è¨ˆç®—ã™ã‚‹
 	static FPS fpsrate(65);
 
-	// ‘O‰ñÀs‚³‚ê‚Ä‚©‚ç‚ÌŒo‰ßŠÔ‚ğŒvZ‚·‚é
+	// å‰å›å®Ÿè¡Œã•ã‚Œã¦ã‹ã‚‰ã®çµŒéæ™‚é–“ã‚’è¨ˆç®—ã™ã‚‹
 	delta_time = fpsrate.BeginFrame();
 
-	// XVˆ—A•`‰æˆ—‚ğŒÄ‚Ño‚·
+	// æ›´æ–°å‡¦ç†ã€æç”»å‡¦ç†ã‚’å‘¼ã³å‡ºã™
 	gameupdate(delta_time);
 	gamedraw(delta_time);
 
-	// ‹K’èŠÔ‚Ü‚ÅWAIT
+	// è¦å®šæ™‚é–“ã¾ã§WAIT
 	fpsrate.EndFrame();
 
 }
