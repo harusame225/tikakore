@@ -56,6 +56,7 @@ private:
 
 	Camera m_camera;									// プレイヤー追従カメラ
 	bool m_isTopDownCamera{ false };				// Cキーで切り替える見下ろし視点
+	float m_topDownCameraAngleDegrees{ 0.0f };	// 見下ろし角度（90度に近いほど真上）
 	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
 
 	std::unique_ptr<player>	m_player;			//	プレイヤ
