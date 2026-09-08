@@ -153,16 +153,58 @@ namespace {
 		float followHeight;
 		float followRotateSpeed;
 		float topDownHeight;
+		float topDownInitialAngleDegrees;
+		float topDownMinimumAngleDegrees;
+		float topDownMaximumAngleDegrees;
+		float topDownWheelAngleStepDegrees;
 	};
 
-	// 通常視点と見下ろし視点の距離・高さはここで調整する。
+	// 通常視点と見下ろし視点の高さ・角度・ホイール感度はここで調整する。
+	// 見下ろし角度は90度に近いほど真上、数値を下げるほど斜めになる。
 	const GameplayCameraSettings GAMEPLAY_CAMERA_SETTINGS
 	{
 		300.0f,	// followDistance: 通常視点のプレイヤー後方距離
 		50.0f,	// followHeight: 通常視点の高さ
 		0.05f,	// followRotateSpeed: 通常視点が旋回する速さ
-		500.0f	// topDownHeight: 見下ろし視点の高さ
+		400.0f,	// topDownHeight: 見下ろし視点の高さ
+		75.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
+		45.0f,	// topDownMinimumAngleDegrees: 最も斜めにした角度
+		85.0f,	// topDownMaximumAngleDegrees: 最も真上に近づけた角度
+		5.0f	// topDownWheelAngleStepDegrees: ホイール1目盛りの角度変化
 	};
+
+	float clampTopDownCameraAngle(float angleDegrees)
+	{
+		const float configuredMinimum = std::min(
+			GAMEPLAY_CAMERA_SETTINGS.topDownMinimumAngleDegrees,
+			GAMEPLAY_CAMERA_SETTINGS.topDownMaximumAngleDegrees);
+		const float configuredMaximum = std::max(
+			GAMEPLAY_CAMERA_SETTINGS.topDownMinimumAngleDegrees,
+			GAMEPLAY_CAMERA_SETTINGS.topDownMaximumAngleDegrees);
+		const float minimumAngle = std::clamp(
+			configuredMinimum,
+			1.0f,
+			89.0f);
+		const float maximumAngle = std::clamp(
+			configuredMaximum,
+			minimumAngle,
+			89.0f);
+		return std::clamp(angleDegrees, minimumAngle, maximumAngle);
+	}
+
+	Vector3 calculateTopDownCameraOffset(float angleDegrees)
+	{
+		const float height = std::max(
+			GAMEPLAY_CAMERA_SETTINGS.topDownHeight,
+			1.0f);
+		const float angleRadians =
+			clampTopDownCameraAngle(angleDegrees) * PI / 180.0f;
+		const float horizontalDistance =
+			height / std::tan(angleRadians);
+
+		// -Z側へ傾けることで、画面上方向を従来と同じワールド+Zに保つ。
+		return Vector3(0.0f, height, -horizontalDistance);
+	}
 
 	struct CollectibleSpawnSettings
 	{
@@ -1221,6 +1263,18 @@ void WallScene::update(uint64_t deltatime)
 		CInputManager::GetInstance().IsKeyTriggered(DIK_C))
 	{
 		m_isTopDownCamera = !m_isTopDownCamera;
+	}
+
+	// 見下ろし中だけホイールで傾きを変える。上回転で真上、下回転で斜めへ動かす。
+	const ImGuiIO& cameraInput = ImGui::GetIO();
+	if (m_isTopDownCamera &&
+		!cameraInput.WantCaptureMouse &&
+		std::abs(cameraInput.MouseWheel) > 0.0001f)
+	{
+		m_topDownCameraAngleDegrees = clampTopDownCameraAngle(
+			m_topDownCameraAngleDegrees +
+			cameraInput.MouseWheel *
+				GAMEPLAY_CAMERA_SETTINGS.topDownWheelAngleStepDegrees);
 	}
 
 	// 壁データを作る
@@ -2598,18 +2652,14 @@ void WallScene::update(uint64_t deltatime)
 
 		if (m_isTopDownCamera)
 		{
-			// 真上から見下ろす場合、Y軸のUPベクトルは視線と平行になるため
-			// Z軸を画面上方向として使用する。
 			const Vector3 topDownCameraPosition =
 				playerSrt.pos +
-				Vector3(
-					0.0f,
-					GAMEPLAY_CAMERA_SETTINGS.topDownHeight,
-					0.0f);
+				calculateTopDownCameraOffset(
+					m_topDownCameraAngleDegrees);
 
 			m_camera.SetPosition(topDownCameraPosition);
 			m_camera.SetLookat(playerSrt.pos);
-			m_camera.SetUP(Vector3(0.0f, 0.0f, 1.0f));
+			m_camera.SetUP(Vector3(0.0f, 1.0f, 0.0f));
 		}
 		else
 		{
@@ -3161,6 +3211,8 @@ void WallScene::init()
 
 	// カメラ(3D)の初期化。ゲーム開始時は従来の通常追従視点にする。
 	m_isTopDownCamera = false;
+	m_topDownCameraAngleDegrees = clampTopDownCameraAngle(
+		GAMEPLAY_CAMERA_SETTINGS.topDownInitialAngleDegrees);
 	m_camera.Init();
 	m_camera.SetPosition(Vector3(0, 50, -300));
 	m_camera.SetLookat(Vector3(0, 0, 0));
