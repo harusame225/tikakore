@@ -57,6 +57,7 @@ private:
 	Camera m_camera;									// プレイヤー追従カメラ
 	bool m_isTopDownCamera{ false };				// Cキーで切り替える見下ろし視点
 	float m_topDownCameraAngleDegrees{ 0.0f };	// 見下ろし角度（90度に近いほど真上）
+	float m_pendingTopDownCameraWheelSteps{ 0.0f };	// 描画側で取得し、次の更新で使うホイール量
 	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
 
 	std::unique_ptr<player>	m_player;			//	プレイヤ
@@ -71,6 +72,7 @@ private:
 	std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
 
 	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
+	std::vector<int> m_enemyAvoidClearFrames;		// 壁が見えなくなってから回避を解除するまでのフレーム数
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態
 
 	// 大型追跡敵ごとの体力と、被弾直後に赤く残す表示用体力。
