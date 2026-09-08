@@ -23,12 +23,12 @@ void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context)
     cfg.OversampleV = 1;
     cfg.MergeMode = false;
 
-    // ƒƒCƒŠƒI or Yu Gothic ‚ğ„§iWindows 11 •W€“‹Új
+    // ãƒ¡ã‚¤ãƒªã‚ª or Yu Gothic ã‚’æ¨å¥¨ï¼ˆWindows 11 æ¨™æº–æ­è¼‰ï¼‰
     io.Fonts->AddFontFromFileTTF(
         "C:\\Windows\\Fonts\\meiryo.ttc",
         18.0f,
         &cfg,
-        io.Fonts->GetGlyphRangesJapanese()   // © ‚±‚±‚ªd—v
+        io.Fonts->GetGlyphRangesJapanese()   // â† ã“ã“ãŒé‡è¦
     );
     io.Fonts->Build();
 
@@ -44,31 +44,33 @@ void DebugUI::DisposeUI() {
     ImGui::DestroyContext();
 }
 
-// ƒfƒoƒbƒO•\¦ŠÖ”‚Ì“o˜^
+// ãƒ‡ãƒãƒƒã‚°è¡¨ç¤ºé–¢æ•°ã®ç™»éŒ²
 void DebugUI::RedistDebugFunction(std::function<void(void)> f) {
     m_debugfunction.push_back(std::move(f));
 }
 
-void DebugUI::Render() {
-    // ImGui‚ÌV‚µ‚¢ƒtƒŒ[ƒ€‚ğŠJn
+void DebugUI::BeginFrame() {
+    // å…¥åŠ›ã‚¤ãƒ™ãƒ³ãƒˆã‚’ã‚²ãƒ¼ãƒ æ›´æ–°ã‚ˆã‚Šå…ˆã«åæ˜ ã™ã‚‹ã€‚
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
+}
 
-    // ƒEƒBƒ“ƒhƒE‚ÆƒfƒoƒbƒOî•ñ‚Ì•`‰æ
+void DebugUI::Render() {
+    // ã‚¦ã‚£ãƒ³ãƒ‰ã‚¦ã¨ãƒ‡ãƒãƒƒã‚°æƒ…å ±ã®æç”»
     ImGui::Begin("Debug Information");
     ImGuiIO& io = ImGui::GetIO();
     ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / io.Framerate, io.Framerate);
 
     ImGui::End();
 
-    // ƒfƒoƒbƒOŠÖ”‚ÌÀs
+    // ãƒ‡ãƒãƒƒã‚°é–¢æ•°ã®å®Ÿè¡Œ
     for (auto& f : m_debugfunction)
     {
         f();
     }
 
-    // ƒtƒŒ[ƒ€‚ÌƒŒƒ“ƒ_ƒŠƒ“ƒO‚ğŠ®—¹
+    // ãƒ•ãƒ¬ãƒ¼ãƒ ã®ãƒ¬ãƒ³ãƒ€ãƒªãƒ³ã‚°ã‚’å®Œäº†
     ImGui::Render();
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 }
