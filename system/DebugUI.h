@@ -15,8 +15,10 @@ public:
 
     static void Init(ID3D11Device* device, ID3D11DeviceContext* context);
 
-    // デバッグ表示関数の登録
+    // 繝�繝舌ャ繧ｰ陦ｨ遉ｺ髢｢謨ｰ縺ｮ逋ｻ骭ｲ
     static void RedistDebugFunction(std::function<void(void)> f);
+
+    static void BeginFrame();
 
     static void Render();
 
