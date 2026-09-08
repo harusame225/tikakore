@@ -7,7 +7,7 @@
 
 class Camera {
 protected:
-	Vector3	m_position = Vector3(0.0f, 50.0f, -100.0f);	// カメラ位置
+	Vector3	m_position = Vector3(50.0f, 50.0f, -100.0f);	// カメラ位置
 
 	Vector3		m_lookat{0,0,0};				// 注視点
 	Vector3		m_up = { 0,1,0 };		// アップベクトル			

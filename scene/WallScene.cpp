@@ -166,8 +166,8 @@ namespace {
 		300.0f,	// followDistance: 通常視点のプレイヤー後方距離
 		50.0f,	// followHeight: 通常視点の高さ
 		0.05f,	// followRotateSpeed: 通常視点が旋回する速さ
-		400.0f,	// topDownHeight: 見下ろし視点の高さ
-		75.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
+		350.0f,	// topDownHeight: 見下ろし視点の高さ
+		50.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
 		45.0f,	// topDownMinimumAngleDegrees: 最も斜めにした角度
 		85.0f,	// topDownMaximumAngleDegrees: 最も真上に近づけた角度
 		5.0f	// topDownWheelAngleStepDegrees: ホイール1目盛り当たりの角度変化
