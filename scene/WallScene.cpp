@@ -170,7 +170,7 @@ namespace {
 		75.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
 		45.0f,	// topDownMinimumAngleDegrees: 最も斜めにした角度
 		85.0f,	// topDownMaximumAngleDegrees: 最も真上に近づけた角度
-		5.0f	// topDownWheelAngleStepDegrees: ホイール1目盛りの角度変化
+		5.0f	// topDownWheelAngleStepDegrees: ホイール1目盛り当たりの角度変化
 	};
 
 	float clampTopDownCameraAngle(float angleDegrees)
