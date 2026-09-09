@@ -1701,9 +1701,8 @@ void WallScene::update(uint64_t deltatime)
 		}
 	}
 
-	// 長押し中はマウスが示す地面上の位置を更新する。
-	if (m_isAimingThrow &&
-		gameplayInput.IsMousePressed(CInputManager::MOUSE_LEFT))
+	// 未押下時も投擲ガイドを表示できるよう、マウスが示す地面上の位置を常時更新する。
+	if (isGameplayMouseInput)
 	{
 		const SRT aimingPlayerSrt = m_player->getSRT();
 		const GM31::GE::Collision::BoundingSphere playerSphere =
@@ -1718,6 +1717,16 @@ void WallScene::update(uint64_t deltatime)
 				playerSphere.radius * 0.75f);
 		const float maximumThrowDistance =
 			launchOffsetDistance + maximumFlightDistance;
+		const Vector3 playerForward = normalizeXZ(Vector3(
+			-std::sin(aimingPlayerSrt.rot.y),
+			0.0f,
+			-std::cos(aimingPlayerSrt.rot.y)));
+
+		// マウス位置を取得できない場合は、プレイヤー正面の最大距離を表示する。
+		m_throwAimPosition =
+			aimingPlayerSrt.pos + playerForward * maximumThrowDistance;
+		m_throwAimPosition.y =
+			m_field->GetHeight2(m_throwAimPosition);
 
 		Vector3 mouseGroundPosition;
 		if (calculateMouseGroundPosition(
@@ -3035,8 +3044,8 @@ void WallScene::draw(uint64_t deltatime)
 			Color(0.0f, 0.65f, 1.0f, 0.9f));
 	}
 
-	// 投擲照準中は、プレイヤーから選択中の着地点までを表示する。
-	if (m_isAimingThrow)
+	// 左クリックの状態に関係なく、プレイヤーから現在の着地点までを表示する。
+	if (m_isThrowRangeVisible)
 	{
 		Vector3 aimStart = playerpos;
 		aimStart.y += 3.0f;
