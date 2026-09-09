@@ -1093,7 +1093,7 @@ namespace {
 		int* clearFrameCount = nullptr,
 		int releaseClearFrameCount = 0)
 	{
-		// 敵が壁際で倒れて運搬物へ変わった場合も、まず壁の外へ戻す。
+		// 壁内にいる移動物は、その移動処理が始まった時点で外へ戻す。
 		if (hasWallCollisionExact(walldatas, radius, pos))
 		{
 			return calculateWallDepenetrationMove(
@@ -1481,12 +1481,14 @@ void WallScene::update(uint64_t deltatime)
 	}
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
+		auto& bossEnemy = m_enemies[bossIndex];
 		if (m_bossEnemyHealth[bossIndex] <= 0)
 		{
+			// アイテム化後は敵AIも敵側の壁回避も更新しない。
+			bossEnemy->stopMove();
 			continue;
 		}
 
-		auto& bossEnemy = m_enemies[bossIndex];
 		const SRT beforeBossSrt = bossEnemy->getSRT();
 		const GM31::GE::Collision::BoundingSphere beforeBossSphere =
 			transformBSphere(m_localbsplayer, beforeBossSrt);
@@ -2070,6 +2072,7 @@ void WallScene::update(uint64_t deltatime)
 			frameScale;
 
 		// アイテムと接続車をひとつの球として扱い、壁の手前から左右へ回り込ませる。
+		// アイテム化後の壁回避は、この運搬中の処理だけで行う。
 		const GM31::GE::Collision::BoundingSphere transportSphere =
 			transformBSphere(getCollectibleLocalSphere(
 				*collectible, m_localbscollectible, m_localbsplayer),
@@ -2425,6 +2428,13 @@ void WallScene::update(uint64_t deltatime)
 				if (previousHealth > 0 &&
 					m_bossEnemyHealth[bossIndex] <= 0)
 				{
+					// 敵AI側の移動・壁回避状態を破棄し、位置と見た目だけを引き継ぐ。
+					m_enemyAvoidSides[bossIndex] = 0;
+					m_enemyAvoidClearFrames[bossIndex] = 0;
+					m_enemies[bossIndex]->setWallAvoidSide(0);
+					m_enemies[bossIndex]->setWallHit(false);
+					m_enemies[bossIndex]->stopMove();
+
 					auto defeatedEnemyCollectible =
 						std::make_unique<CollectibleItem>(
 							this,
