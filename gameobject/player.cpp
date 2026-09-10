@@ -15,7 +15,7 @@ namespace
 	// プレイヤーから出る投擲ガイドと、実際に投げる車の設定。
 	const PlayerThrowSettings PLAYER_THROW_SETTINGS
 	{
-		4.0f,	// throwHorizontalSpeed: 大きくするとガイドが長くなり、遠くへ投げられる
+		4.5f,	// throwHorizontalSpeed: 大きくするとガイドが長くなり、遠くへ投げられる
 		3.5f,	// throwVerticalSpeed: 投げる高さ。滞空時間とガイドの長さにも影響する
 		0.25f,	// throwGravity: 投擲中の重力。大きいほど早く落ちる
 		1.5f,	// launchOffsetRadiusMultiplier: 投げ始める前方距離（プレイヤー半径の倍率）
