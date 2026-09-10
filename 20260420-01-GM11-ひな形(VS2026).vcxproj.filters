@@ -186,6 +186,9 @@
     <ClInclude Include="system\TransportNavigation.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\EnemyNavigation.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\TriangleDrawer.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
