@@ -13,9 +13,7 @@ namespace
 		0.5f,		// followMaxSpeed: 追従時の最高速度
 		4.0f,		// throwHorizontalSpeed: 投擲の最大水平速度
 		3.5f,		// throwVerticalSpeed: 投擲の上向き速度
-		0.25f,		// throwGravity: 投擲中の重力
-		200.0f,		// enemyVisionRange: 敵の扇形視界の距離
-		45.0f		// enemyVisionHalfAngleDegrees: 敵の正面から片側への角度（全体は90度）
+		0.25f		// throwGravity: 投擲中の重力
 	};
 }
 
