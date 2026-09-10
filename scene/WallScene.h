@@ -18,13 +18,14 @@
 #include "../gameobject/enemy.h"
 #include "../gameobject/FollowerCar.h"
 #include "../gameobject/CollectibleItem.h"
+#include "../system/TransportNavigation.h"
 
 
 class WallScene : public IScene
 {
 public:
 	static constexpr int BOUNDARY_WALL_COUNT = 4;
-	static constexpr int FIXED_INTERIOR_WALL_COUNT = 6;
+	static constexpr int FIXED_INTERIOR_WALL_COUNT = 7;
 	static constexpr int BREAKABLE_WALL_COUNT = 3;
 	static constexpr int BREAKABLE_WALL_FIRST_INDEX =
 		BOUNDARY_WALL_COUNT + FIXED_INTERIOR_WALL_COUNT;
@@ -77,6 +78,7 @@ private:
 	std::vector<std::unique_ptr<enemy>> m_enemies;
 	std::vector<std::unique_ptr<FollowerCar>> m_followerCars;
 	std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
+	std::vector<TransportNavigation::Route> m_collectibleTransportRoutes;
 
 	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態

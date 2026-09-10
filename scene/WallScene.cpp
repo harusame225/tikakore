@@ -118,7 +118,10 @@ namespace {
 		{ Vector3(-253.5f, 0.0f, 195.0f), 0.0f,
 			493.0f, 100.0f, 20.0f },
 		{ Vector3(350.0f, 0.0f, 195.0f), 0.0f,
-			300.0f, 100.0f, 20.0f }
+			300.0f, 100.0f, 20.0f },
+		// 赤丸の横壁。中央と右の縦壁の下端をつなぐ。
+		{ Vector3(94.0f, 0.0f, -70.0f), 0.0f,
+			242.0f, 100.0f, 20.0f }
 	}};
 
 	struct BreakableWallSettings
@@ -1252,126 +1255,6 @@ namespace {
 		return avoidingMove;
 	}
 
-	// 移動物をひとつの球として扱い、壁を先読みして左右へ回り込ませる。
-	Vector3 calculateWallAvoidingMove(
-		std::vector<WallData>& walldatas,
-		float radius,
-		const Vector3& pos,
-		const Vector3& requestedMove,
-		float lookAheadDistance,
-		int defaultSide,
-		int& avoidSide,
-		int* clearFrameCount = nullptr,
-		int releaseClearFrameCount = 0)
-	{
-		// 壁内にいる移動物は、その移動処理が始まった時点で外へ戻す。
-		if (hasWallCollisionExact(walldatas, radius, pos))
-		{
-			return calculateWallDepenetrationMove(
-				walldatas,
-				radius,
-				pos);
-		}
-
-		Vector3 avoidingMove = requestedMove;
-		const Vector3 requestedDirection = normalizeXZ(requestedMove);
-
-		const bool wallAhead =
-			lengthXZ(requestedDirection) > 0.0001f &&
-			isWallPathBlocked(
-				walldatas,
-				radius,
-				pos,
-				requestedDirection * lookAheadDistance,
-				4);
-
-		bool shouldAvoid = wallAhead;
-		if (clearFrameCount != nullptr)
-		{
-			if (wallAhead)
-			{
-				*clearFrameCount = 0;
-			}
-			else if (avoidSide != 0 &&
-				*clearFrameCount < std::max(releaseClearFrameCount, 0))
-			{
-				++(*clearFrameCount);
-				shouldAvoid = true;
-			}
-		}
-
-		if (shouldAvoid)
-		{
-			if (avoidSide == 0)
-			{
-				avoidSide = (defaultSide < 0) ? -1 : 1;
-			}
-
-			Vector3 avoidMove(0, 0, 0);
-			bool foundAvoidMove = findAvoidMove(
-				walldatas,
-				radius,
-				pos,
-				requestedMove,
-				lookAheadDistance,
-				avoidSide,
-				avoidMove);
-
-			if (!foundAvoidMove && wallAhead)
-			{
-				const int oppositeSide = -avoidSide;
-				foundAvoidMove = findAvoidMove(
-					walldatas,
-					radius,
-					pos,
-					requestedMove,
-					lookAheadDistance,
-					oppositeSide,
-					avoidMove);
-				if (foundAvoidMove)
-				{
-					avoidSide = oppositeSide;
-				}
-			}
-
-			if (foundAvoidMove)
-			{
-				avoidingMove = avoidMove;
-			}
-			else if (!wallAhead)
-			{
-				// 保持中の側が塞がった場合は反転せず、直進へ滑らかに戻す。
-				avoidSide = 0;
-				*clearFrameCount = 0;
-			}
-		}
-		else
-		{
-			avoidSide = 0;
-			if (clearFrameCount != nullptr)
-			{
-				*clearFrameCount = 0;
-			}
-		}
-
-		// 接触直前は壁沿いへ滑らせ、その後の分割判定ですり抜けも防ぐ。
-		const Vector3 slidingMove = calculateWallSlidingMove(
-			walldatas,
-			radius,
-			pos,
-			avoidingMove);
-		Vector3 resolvedMove(0, 0, 0);
-		WallCollision firstCollision{};
-		calculateSweptWallMove(
-			walldatas,
-			radius,
-			pos,
-			slidingMove,
-			resolvedMove,
-			firstCollision);
-		return resolvedMove;
-	}
-
 	// ローカルBSをワールドBSにする
 	GM31::GE::Collision::BoundingSphere transformBSphere(
 		const GM31::GE::Collision::BoundingSphere& localSphere,
@@ -2398,13 +2281,23 @@ void WallScene::update(uint64_t deltatime)
 
 	// 必要台数が揃ったアイテムをリスポーン地点へ運び、到着した車を待機状態にする。
 	// 必要台数から最大台数まで、車が1台増えるごとに通常速度から満載速度へ段階的に上げる。
+	std::vector<TransportNavigation::Wall> transportWalls;
+	transportWalls.reserve(walldatas.size());
+	for (const auto& wallData : walldatas)
+	{
+		transportWalls.push_back({ { wallData.pos.x, wallData.pos.z },
+			wallData.rot.y, wallData.width, wallData.depth });
+	}
+	m_collectibleTransportRoutes.resize(m_collectibleItems.size());
 	for (size_t collectibleIndex = 0;
 		collectibleIndex < m_collectibleItems.size();
 		++collectibleIndex)
 	{
 		auto& collectible = m_collectibleItems[collectibleIndex];
+		auto& route = m_collectibleTransportRoutes[collectibleIndex];
 		if (!collectible || !collectible->isTransporting())
 		{
+			route.reset();
 			continue;
 		}
 
@@ -2437,34 +2330,24 @@ void WallScene::update(uint64_t deltatime)
 			currentTransportSpeedMultiplier *
 			frameScale;
 
-		// アイテムと接続車をひとつの球として扱い、壁の手前から左右へ回り込ませる。
-		// アイテム化後の壁回避は、この運搬中の処理だけで行う。
-		const GM31::GE::Collision::BoundingSphere transportSphere =
-			transformBSphere(getCollectibleLocalSphere(
-				*collectible, m_localbscollectible, m_localbsplayer),
-				collectible->getSRT());
-		const float transportRadius = std::max(transportSphere.radius,
+		// 接続車も含む円が通れる経路を保存し、壁角・狭い通路でも同じ経路を進む。
+		// モデル境界球の中心ずれも半径へ含め、アイテム原点を経路の中心にする。
+		const SRT transportSrt = collectible->getSRT();
+		const auto& localSphere = getCollectibleLocalSphere(
+			*collectible, m_localbscollectible, m_localbsplayer);
+		const float itemScale = std::max({ transportSrt.scale.x,
+			transportSrt.scale.y, transportSrt.scale.z });
+		const float transportRadius = std::max(
+			(localSphere.radius + lengthXZ(localSphere.center)) * itemScale,
 			getCollectibleAttachmentRadius(*collectible) +
-				m_localbsplayer.radius * followerSettings.followerScale);
-		const Vector3 toRespawn =
-			m_playerRespawnPosition - collectible->getSRT().pos;
-		const Vector3 requestedTransportMove = normalizeXZ(toRespawn) *
-			std::min(collectibleTransportMoveDistance, lengthXZ(toRespawn));
-		const float transportLookAheadDistance = std::max(
-			collectibleTransportMoveDistance * 8.0f,
-			transportRadius * 2.5f);
-		const int preferredAvoidSide =
-			(collectibleIndex % 2 == 0) ? 1 : -1;
-		int transportAvoidSide = preferredAvoidSide;
-		const Vector3 resolvedTransportMove =
-			calculateWallAvoidingMove(
-			walldatas,
-			transportRadius,
-			transportSphere.center,
-			requestedTransportMove,
-			transportLookAheadDistance,
-			preferredAvoidSide,
-			transportAvoidSide);
+				(m_localbsplayer.radius + lengthXZ(m_localbsplayer.center)) *
+				followerSettings.followerScale);
+		// 壁が壊れたり配置が変われば経路を再計算する。待機中には移動しない。
+		const TransportNavigation::Point routeMove = route.nextMove(
+			{ transportSrt.pos.x, transportSrt.pos.z },
+			{ m_playerRespawnPosition.x, m_playerRespawnPosition.z },
+			transportRadius, collectibleTransportMoveDistance, transportWalls);
+		const Vector3 resolvedTransportMove(routeMove.x, 0.0f, routeMove.z);
 
 		const bool delivered =
 			collectible->updateTransport(
@@ -3972,6 +3855,7 @@ void WallScene::init()
 
 	// 添付マップの黄色い星位置へ、人型収集アイテムを4個配置する。
 	m_collectibleItems.clear();
+	m_collectibleTransportRoutes.clear();
 	m_collectibleItems.reserve(COLLECTIBLE_ITEM_COUNT + ENEMYMAX);
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
