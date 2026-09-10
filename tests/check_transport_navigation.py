@@ -11,6 +11,7 @@ import tempfile
 root = Path(__file__).resolve().parent.parent
 scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
 header = (root / "scene/WallScene.h").read_text(encoding="utf-8-sig")
+enemy = (root / "gameobject/enemy.cpp").read_text(encoding="utf-8-sig")
 
 
 def number(text):
@@ -18,9 +19,9 @@ def number(text):
     return math.pi * float(text.split("*")[1]) if "PI" in text else float(text)
 
 
-def array(name):
-    start = scene.index(name)
-    return scene[start:scene.index(";", start)]
+def array(name, source=scene):
+    start = source.index(name)
+    return source[start:source.index(";", start)]
 
 
 def walls(name):
@@ -32,9 +33,9 @@ def walls(name):
     return result
 
 
-def positions(name):
+def positions(name, source=scene):
     result = []
-    for position in re.findall(r"Vector3\(([^)]+)\)", array(name)):
+    for position in re.findall(r"Vector3\(([^)]+)\)", array(name, source)):
         x, _, z = map(number, position.split(","))
         result.append(f"{{ {x}f, {z}f }}")
     return result
@@ -58,7 +59,7 @@ fixture = "\n".join([
     "const std::vector<Wall> mapFixedWalls{ " + ",\n".join(perimeter + fixed) + " };",
     "const std::vector<Wall> mapBreakableWalls{ " + ",\n".join(broken) + " };",
     "const std::vector<Point> mapItems{ " + ",".join(positions("COLLECTIBLE_START_POSITIONS")) + " };",
-    "const std::vector<Point> mapEnemies{ " + ",".join(positions("BOSS_ENEMY_START_POSITIONS")) + " };",
+    "const std::vector<Point> mapEnemies{ " + ",".join(positions("ENEMY_START_POSITIONS", enemy)) + " };",
     f"const Point mapBase{{ {base_x}f, {base_z}f }};",
 ])
 

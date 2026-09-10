@@ -1,22 +1,45 @@
 ﻿#pragma once
 
 #include <cstdint>
+#include <vector>
 #include "gameobject.h"
 #include "../system/IScene.h"
 #include "../system/commontypes.h"
 #include "../system/collision.h"
 
+// 敵の数値は enemy.cpp の ENEMY_SETTINGS / ENEMY_VISION_RANGE で調整する。
+struct EnemySettings
+{
+	float movePerFrame;
+	float turnRate;
+	float scale;
+	float chaseSpeedRate;
+	int maxHealth;
+	int thrownCarDamage;
+	int defeatedCollectibleRequiredFollowerCount;
+	float damageBarDelaySeconds;
+	float damageBarDrainPerSecond;
+	float healthBarWidth;
+	int healthBarThickness;
+	float healthBarHeightOffset;
+	int healthBarBorderThickness;
+	Color healthBarColor;
+	Color damageBarColor;
+	Color healthBarBackgroundColor;
+	int visionSegments;
+	int visionLineWidth;
+	float visionHeightOffset;
+	Color visionColor;
+};
+
 class enemy : public gameobject {
-	static constexpr float VALUE_MOVE_MODEL = 2.0f;			// 移動量
-	static constexpr float VALUE_ROTATE_MODEL = PI * 0.02f;	// 回転量
-	static constexpr float RATE_ROTATE_MODEL = 0.4f;		// 回転割合
-	static constexpr float RATE_MOVE_MODEL = 0.2f;			// 移動減衰割合
-	static constexpr float JUMP_INITIAL_VELOCITY = 6.0f;	// ジャンプ初速
-	static constexpr float JUMP_GRAVITY = 0.15f;			// ジャンプ中の重力
 
 public:
 	// 全方向の円形視界の半径は enemy.cpp の ENEMY_VISION_RANGE で調整する。
 	static float getVisionRange();
+	static const EnemySettings& getSettings();
+	// 初期位置の行を増減すると、敵の数も変わる。
+	static const std::vector<Vector3>& getSpawnPositions();
 
 	// ISceneのポインタを受け取るコンストラクタ
 	enemy(IScene* scene)

@@ -36,50 +36,8 @@
 // 無名名前空間
 namespace {
 
-	// Enemyごとの移動速度倍率
-	std::vector<float> g_enemySpeedRates;
-
 	constexpr int BOSS_TARGET_NONE = -2;
 	constexpr int BOSS_TARGET_PLAYER = -1;
-	constexpr float BOSS_ENEMY_MOVE_PER_FRAME = 0.5f;
-	constexpr float BOSS_ENEMY_TURN_RATE = 0.4f;
-	constexpr int BOSS_ENEMY_VISION_SEGMENTS = 64;
-
-	struct BossEnemySettings
-	{
-		float scale;
-		float chaseSpeedRate;
-		int maxHealth;
-		int thrownCarDamage;
-		int defeatedCollectibleRequiredFollowerCount;
-		float damageBarDelaySeconds;
-		float damageBarDrainPerSecond;
-		float healthBarWidth;
-		int healthBarThickness;
-		float healthBarHeightOffset;
-	};
-
-	// 大型追跡敵の位置・大きさ・速度・体力・体力バーはここで調整する。
-	const BossEnemySettings BOSS_ENEMY_SETTINGS
-	{
-		2.5f,		// scale: プレイヤーモデルに対する大きさ
-		0.30f,		// chaseSpeedRate: 通常の敵移動量に掛ける低速倍率
-		5,			// maxHealth: 最大体力
-		1,			// thrownCarDamage: 投擲1回の攻撃力
-		3,			// defeatedCollectibleRequiredFollowerCount: 倒した敵の運搬に必要な台数
-		0.35f,		// damageBarDelaySeconds: 減少分を赤く残す時間
-		4.0f,		// damageBarDrainPerSecond: 赤い部分が縮む速さ
-		90.0f,		// healthBarWidth: 体力バーの横幅
-		8,			// healthBarThickness: 体力バーの太さ
-		8.0f		// healthBarHeightOffset: 敵上端からの高さ
-	};
-
-	// 添付マップの赤いひし形に合わせた大型敵2体の初期位置。
-	const std::array<Vector3, WallScene::ENEMYMAX> BOSS_ENEMY_START_POSITIONS
-	{
-		Vector3(-182.0f, 0.0f, -370.0f),
-		Vector3(374.0f, 0.0f, 51.0f)
-	};
 
 	// 添付マップの黄色い星に合わせた収集アイテム4個の初期位置。
 	const std::array<Vector3, WallScene::COLLECTIBLE_ITEM_COUNT>
@@ -221,65 +179,6 @@ namespace {
 		Color(0.10f, 0.11f, 0.14f, 1.0f),		// 環境光の色と強さ
 		Color(0.015f, 0.020f, 0.035f, 1.0f)	// 背景色
 	};
-
-	struct GameplayCameraSettings
-	{
-		float followDistance;
-		float followHeight;
-		float followRotateSpeed;
-		float topDownHeight;
-		float topDownInitialAngleDegrees;
-		float topDownMinimumAngleDegrees;
-		float topDownMaximumAngleDegrees;
-		float topDownWheelAngleStepDegrees;
-	};
-
-	// 通常視点と見下ろし視点の高さ・角度・ホイール感度はここで調整する。
-	// 見下ろし角度は90度に近いほど真上、数値を下げるほど斜めになる。
-	const GameplayCameraSettings GAMEPLAY_CAMERA_SETTINGS
-	{
-		300.0f,	// followDistance: 通常視点のプレイヤー後方距離
-		100.0f,	// followHeight: 通常視点の高さ
-		0.05f,	// followRotateSpeed: 通常視点が旋回する速さ
-		300.0f,	// topDownHeight: 見下ろし視点の高さ
-		85.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
-		50.0f,	// topDownMinimumAngleDegrees: 最も斜めにした角度
-		85.0f,	// topDownMaximumAngleDegrees: 最も真上に近づけた角度
-		5.0f	// topDownWheelAngleStepDegrees: ホイール1目盛り当たりの角度変化
-	};
-
-	float clampTopDownCameraAngle(float angleDegrees)
-	{
-		const float configuredMinimum = std::min(
-			GAMEPLAY_CAMERA_SETTINGS.topDownMinimumAngleDegrees,
-			GAMEPLAY_CAMERA_SETTINGS.topDownMaximumAngleDegrees);
-		const float configuredMaximum = std::max(
-			GAMEPLAY_CAMERA_SETTINGS.topDownMinimumAngleDegrees,
-			GAMEPLAY_CAMERA_SETTINGS.topDownMaximumAngleDegrees);
-		const float minimumAngle = std::clamp(
-			configuredMinimum,
-			1.0f,
-			89.0f);
-		const float maximumAngle = std::clamp(
-			configuredMaximum,
-			minimumAngle,
-			89.0f);
-		return std::clamp(angleDegrees, minimumAngle, maximumAngle);
-	}
-
-	Vector3 calculateTopDownCameraOffset(float angleDegrees)
-	{
-		const float height = std::max(
-			GAMEPLAY_CAMERA_SETTINGS.topDownHeight,
-			1.0f);
-		const float angleRadians =
-			clampTopDownCameraAngle(angleDegrees) * PI / 180.0f;
-		const float horizontalDistance =
-			height / std::tan(angleRadians);
-
-		// -Z側へ傾けることで、画面上方向を従来と同じワールド+Zに保つ。
-		return Vector3(0.0f, height, -horizontalDistance);
-	}
 
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
@@ -1251,6 +1150,9 @@ WallScene::WallScene()
 
 void WallScene::update(uint64_t deltatime)
 {
+	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
+	const EnemySettings& enemySettings = enemy::getSettings();
+	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
 	const float enemyVisionRange = enemy::getVisionRange();
@@ -1315,10 +1217,10 @@ void WallScene::update(uint64_t deltatime)
 		!ImGui::GetIO().WantCaptureMouse &&
 		std::abs(cameraWheelSteps) > 0.0001f)
 	{
-		m_topDownCameraAngleDegrees = clampTopDownCameraAngle(
+		m_topDownCameraAngleDegrees = Camera::clampTopDownAngle(
 			m_topDownCameraAngleDegrees +
 			cameraWheelSteps *
-				GAMEPLAY_CAMERA_SETTINGS.topDownWheelAngleStepDegrees);
+				cameraSettings.topDownWheelAngleStepDegrees);
 	}
 
 	// 壁データを作る
@@ -1489,9 +1391,7 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	// 発見前は停止し、全方向の円形視界へ触れた対象だけを追跡する。
-	const size_t bossCount = std::min(
-		m_enemies.size(),
-		static_cast<size_t>(ENEMYMAX));
+	const size_t bossCount = m_enemies.size();
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
 		auto& bossEnemy = m_enemies[bossIndex];
@@ -1608,8 +1508,8 @@ void WallScene::update(uint64_t deltatime)
 			0.0f,
 			4.0f);
 		const float bossMoveDistance =
-			BOSS_ENEMY_MOVE_PER_FRAME *
-			BOSS_ENEMY_SETTINGS.chaseSpeedRate * bossFrameScale;
+			enemySettings.movePerFrame *
+			enemySettings.chaseSpeedRate * bossFrameScale;
 		const TransportNavigation::Point routeMove =
 			m_enemyChaseRoutes[bossIndex].nextMove(
 				{ beforeBossSphere.center.x, beforeBossSphere.center.z },
@@ -1669,7 +1569,7 @@ void WallScene::update(uint64_t deltatime)
 
 			// 1フレームに一度だけ、実際に進む方向へ回転する。
 			const float turnRate = 1.0f -
-				std::pow(1.0f - BOSS_ENEMY_TURN_RATE, bossFrameScale);
+				std::pow(1.0f - std::clamp(enemySettings.turnRate, 0.0f, 1.0f), bossFrameScale);
 			afterBossSrt.rot.y = std::remainder(
 				afterBossSrt.rot.y + rotationDifference * turnRate,
 				PI * 2.0f);
@@ -1724,13 +1624,13 @@ void WallScene::update(uint64_t deltatime)
 		const GM31::GE::Collision::BoundingSphere playerSphere =
 			transformBSphere(m_localbsplayer, currentPlayerSrt);
 		const float launchOffsetDistance =
-			playerSphere.radius * 1.5f;
+			playerSphere.radius * throwSettings.launchOffsetRadiusMultiplier;
 		const float maximumFlightDistance =
 			calculateMaximumThrowDistance(
-				followerSettings.throwHorizontalSpeed,
-				followerSettings.throwVerticalSpeed,
-				followerSettings.throwGravity,
-				playerSphere.radius * 0.75f);
+				throwSettings.throwHorizontalSpeed,
+				throwSettings.throwVerticalSpeed,
+				throwSettings.throwGravity,
+				playerSphere.radius * throwSettings.launchHeightRadiusMultiplier);
 		const float maximumThrowDistance =
 			launchOffsetDistance + maximumFlightDistance;
 
@@ -1817,13 +1717,13 @@ void WallScene::update(uint64_t deltatime)
 			const GM31::GE::Collision::BoundingSphere playerSphere =
 				transformBSphere(m_localbsplayer, currentPlayerSrt);
 			const float launchOffsetDistance =
-				playerSphere.radius * 1.5f;
+				playerSphere.radius * throwSettings.launchOffsetRadiusMultiplier;
 			const float maximumFlightDistance =
 				calculateMaximumThrowDistance(
-					followerSettings.throwHorizontalSpeed,
-					followerSettings.throwVerticalSpeed,
-					followerSettings.throwGravity,
-					playerSphere.radius * 0.75f);
+					throwSettings.throwHorizontalSpeed,
+					throwSettings.throwVerticalSpeed,
+					throwSettings.throwGravity,
+					playerSphere.radius * throwSettings.launchHeightRadiusMultiplier);
 			const float maximumThrowDistance =
 				launchOffsetDistance + maximumFlightDistance;
 			const Vector3 playerForward = normalizeXZ(Vector3(
@@ -1847,13 +1747,13 @@ void WallScene::update(uint64_t deltatime)
 		const GM31::GE::Collision::BoundingSphere playerSphere =
 			transformBSphere(m_localbsplayer, aimingPlayerSrt);
 		const float launchOffsetDistance =
-			playerSphere.radius * 1.5f;
+			playerSphere.radius * throwSettings.launchOffsetRadiusMultiplier;
 		const float maximumFlightDistance =
 			calculateMaximumThrowDistance(
-				followerSettings.throwHorizontalSpeed,
-				followerSettings.throwVerticalSpeed,
-				followerSettings.throwGravity,
-				playerSphere.radius * 0.75f);
+				throwSettings.throwHorizontalSpeed,
+				throwSettings.throwVerticalSpeed,
+				throwSettings.throwGravity,
+				playerSphere.radius * throwSettings.launchHeightRadiusMultiplier);
 		const float maximumThrowDistance =
 			launchOffsetDistance + maximumFlightDistance;
 		const Vector3 playerForward = normalizeXZ(Vector3(
@@ -1918,13 +1818,13 @@ void WallScene::update(uint64_t deltatime)
 			GM31::GE::Collision::BoundingSphere playerSphere =
 				transformBSphere(m_localbsplayer, playerSrt);
 			const float launchOffsetDistance =
-				playerSphere.radius * 1.5f;
+				playerSphere.radius * throwSettings.launchOffsetRadiusMultiplier;
 			const float maximumFlightDistance =
 				calculateMaximumThrowDistance(
-					followerSettings.throwHorizontalSpeed,
-					followerSettings.throwVerticalSpeed,
-					followerSettings.throwGravity,
-					playerSphere.radius * 0.75f);
+					throwSettings.throwHorizontalSpeed,
+					throwSettings.throwVerticalSpeed,
+					throwSettings.throwGravity,
+					playerSphere.radius * throwSettings.launchHeightRadiusMultiplier);
 			const float maximumThrowDistance =
 				launchOffsetDistance + maximumFlightDistance;
 
@@ -1964,15 +1864,15 @@ void WallScene::update(uint64_t deltatime)
 			followerState.isThrown = true;
 			followerState.isWaitingForRecall = false;
 			followerState.attachedCollectibleIndex = -1;
-			followerState.hasDamagedBossThisThrow.fill(false);
+			followerState.hasDamagedBossThisThrow.assign(m_enemies.size(), false);
 			followerState.hasDamagedBreakableWallThisThrow.fill(false);
 			followerState.throwTime = 0.0f;
 			m_followerAvoidSides[aimedFollowerIndex] = 0;
 			followerState.throwVelocity =
 				throwDirection *
-				(followerSettings.throwHorizontalSpeed * distanceRate);
+				(throwSettings.throwHorizontalSpeed * distanceRate);
 			followerState.throwVelocity.y =
-				followerSettings.throwVerticalSpeed;
+				throwSettings.throwVerticalSpeed;
 
 			// 手前を選んだ場合は持ち上げ位置も縮め、照準地点と着地点を合わせる。
 			Vector3 launchMove =
@@ -1988,7 +1888,7 @@ void WallScene::update(uint64_t deltatime)
 			thrownCarSrt.pos.x = playerSrt.pos.x + launchMove.x;
 			thrownCarSrt.pos.z = playerSrt.pos.z + launchMove.z;
 			thrownCarSrt.pos.y =
-				playerSrt.pos.y + playerSphere.radius * 0.75f;
+				playerSrt.pos.y + playerSphere.radius * throwSettings.launchHeightRadiusMultiplier;
 			thrownCarSrt.rot = playerSrt.rot;
 			m_followerCars[aimedFollowerIndex]->setSRT(thrownCarSrt);
 			m_followerCars[aimedFollowerIndex]->setMove(
@@ -2462,7 +2362,7 @@ void WallScene::update(uint64_t deltatime)
 			followerSrt.pos.y +=
 				followerState.throwVelocity.y * frameScale;
 			followerState.throwVelocity.y -=
-				followerSettings.throwGravity * frameScale;
+				throwSettings.throwGravity * frameScale;
 			followerState.throwTime +=
 				static_cast<float>(deltatime) / 1000.0f;
 
@@ -2585,12 +2485,12 @@ void WallScene::update(uint64_t deltatime)
 				m_bossEnemyHealth[bossIndex] = std::max(
 					0,
 					m_bossEnemyHealth[bossIndex] -
-					BOSS_ENEMY_SETTINGS.thrownCarDamage);
+					enemySettings.thrownCarDamage);
 				m_bossEnemyDamageBarHealth[bossIndex] = std::max(
 					m_bossEnemyDamageBarHealth[bossIndex],
 					static_cast<float>(previousHealth));
 				m_bossEnemyDamageBarDelay[bossIndex] =
-					BOSS_ENEMY_SETTINGS.damageBarDelaySeconds;
+					enemySettings.damageBarDelaySeconds;
 
 				// 体力が0になった瞬間、敵の位置・大きさ・モデルを引き継いだ運搬アイテムへ変換する。
 				if (previousHealth > 0 &&
@@ -2606,7 +2506,7 @@ void WallScene::update(uint64_t deltatime)
 					auto defeatedEnemyCollectible =
 						std::make_unique<CollectibleItem>(
 							this,
-							BOSS_ENEMY_SETTINGS.defeatedCollectibleRequiredFollowerCount,
+							enemySettings.defeatedCollectibleRequiredFollowerCount,
 							CollectibleItem::VisualType::DefeatedEnemy);
 					defeatedEnemyCollectible->init();
 					defeatedEnemyCollectible->setSRT(
@@ -2814,75 +2714,23 @@ void WallScene::update(uint64_t deltatime)
 			m_bossEnemyDamageBarHealth[bossIndex] = std::max(
 				static_cast<float>(m_bossEnemyHealth[bossIndex]),
 				m_bossEnemyDamageBarHealth[bossIndex] -
-				BOSS_ENEMY_SETTINGS.damageBarDrainPerSecond *
+				enemySettings.damageBarDrainPerSecond *
 				bossDeltaSeconds);
 		}
 	}
 
 	m_collisionParticles.Update(deltatime);
 
-	// Cキーで切り替えたモードに合わせて、プレイヤーを追従する。
-	{
-		const SRT playerSrt = m_player->getSRT();
-
-		if (m_isTopDownCamera)
-		{
-			const Vector3 topDownCameraPosition =
-				playerSrt.pos +
-				calculateTopDownCameraOffset(
-					m_topDownCameraAngleDegrees);
-
-			m_camera.SetPosition(topDownCameraPosition);
-			m_camera.SetLookat(playerSrt.pos);
-			m_camera.SetUP(Vector3(0.0f, 1.0f, 0.0f));
-		}
-		else
-		{
-			// カメラが向きたい角度
-			float targetRot = playerSrt.rot.y + PI;
-
-			// 現在のカメラ位置から現在角度を取得
-			const Vector3 cameraPos = m_camera.GetPosition();
-			const Vector3 cameraOffset = cameraPos - playerSrt.pos;
-
-			float currentRot = std::atan2(
-				-cameraOffset.x,
-				-cameraOffset.z);
-
-			// 角度差を -PI ～ PI にする
-			float angleDiff = targetRot - currentRot;
-
-			while (angleDiff > PI)
-			{
-				angleDiff -= PI * 2.0f;
-			}
-			while (angleDiff < -PI)
-			{
-				angleDiff += PI * 2.0f;
-			}
-
-			currentRot +=
-				angleDiff *
-				GAMEPLAY_CAMERA_SETTINGS.followRotateSpeed;
-
-			const Vector3 newCameraPos =
-				playerSrt.pos +
-				Vector3(
-					-std::sin(currentRot) *
-					GAMEPLAY_CAMERA_SETTINGS.followDistance,
-					GAMEPLAY_CAMERA_SETTINGS.followHeight,
-					-std::cos(currentRot) *
-					GAMEPLAY_CAMERA_SETTINGS.followDistance);
-
-			m_camera.SetPosition(newCameraPos);
-			m_camera.SetLookat(playerSrt.pos);
-			m_camera.SetUP(Vector3(0.0f, 1.0f, 0.0f));
-		}
-	}
+	// Cキーで切り替えたモードに合わせて、camera.cppの設定で追従する。
+	const SRT cameraPlayerSrt = m_player->getSRT();
+	m_camera.FollowPlayer(cameraPlayerSrt.pos, cameraPlayerSrt.rot.y,
+		m_isTopDownCamera, m_topDownCameraAngleDegrees);
 }
 
 void WallScene::draw(uint64_t deltatime)
 {
+	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
+	const EnemySettings& enemySettings = enemy::getSettings();
 	const float enemyVisionRange = enemy::getVisionRange();
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
@@ -2952,36 +2800,35 @@ void WallScene::draw(uint64_t deltatime)
 		const Vector3 circleCenter =
 			transformBSphere(m_localbsplayer, enemySrt).center;
 		const Matrix4x4 identityMtx = Matrix4x4::Identity;
-		const Color edgeColor(1.0f, 0.45f, 0.0f, 0.9f);
+		const Color edgeColor = enemySettings.visionColor;
+		const int visionSegments = std::max(enemySettings.visionSegments, 3);
 
 		auto makeCirclePoint = [&](float angle)
 		{
 			Vector3 point = circleCenter +
 				Vector3(std::cos(angle), 0.0f, std::sin(angle)) * visionRange;
-			point.y = m_field->GetHeight2(point) + 1.5f;
+			point.y = m_field->GetHeight2(point) + enemySettings.visionHeightOffset;
 			return point;
 		};
 
 		Vector3 previousPoint = makeCirclePoint(0.0f);
 		for (int segmentIndex = 1;
-			segmentIndex <= BOSS_ENEMY_VISION_SEGMENTS;
+			segmentIndex <= visionSegments;
 			++segmentIndex)
 		{
 			const float angle = PI * 2.0f *
 				static_cast<float>(segmentIndex) /
-				static_cast<float>(BOSS_ENEMY_VISION_SEGMENTS);
+				static_cast<float>(visionSegments);
 			const Vector3 currentPoint = makeCirclePoint(angle);
 			Segment circleSegment(previousPoint, currentPoint);
-			circleSegment.SetWidth(3);
+			circleSegment.SetWidth(std::max(enemySettings.visionLineWidth, 1));
 			circleSegment.Draw(identityMtx, edgeColor);
 			previousPoint = currentPoint;
 		}
 	};
 
 	// 生存中の大型敵だけを描画する。体力0の敵は同じ見た目の収集アイテムへ切り替わる。
-	const size_t bossCount = std::min(
-		m_enemies.size(),
-		static_cast<size_t>(ENEMYMAX));
+	const size_t bossCount = m_enemies.size();
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
 		if (m_bossEnemyHealth[bossIndex] <= 0)
@@ -3016,61 +2863,61 @@ void WallScene::draw(uint64_t deltatime)
 		Vector3 barCenter = bossSphere.center;
 		barCenter.y +=
 			bossSphere.radius +
-			BOSS_ENEMY_SETTINGS.healthBarHeightOffset;
+			enemySettings.healthBarHeightOffset;
 		const Vector3 barLeft =
 			barCenter -
 			barRightDirection *
-			(BOSS_ENEMY_SETTINGS.healthBarWidth * 0.5f);
+			(enemySettings.healthBarWidth * 0.5f);
 		const Vector3 barRight =
 			barCenter +
 			barRightDirection *
-			(BOSS_ENEMY_SETTINGS.healthBarWidth * 0.5f);
+			(enemySettings.healthBarWidth * 0.5f);
 
 		const float currentHealthRate = std::clamp(
 			static_cast<float>(m_bossEnemyHealth[bossIndex]) /
-			static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth),
+			static_cast<float>(enemySettings.maxHealth),
 			0.0f,
 			1.0f);
 		const float damageBarRate = std::clamp(
 			m_bossEnemyDamageBarHealth[bossIndex] /
-			static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth),
+			static_cast<float>(enemySettings.maxHealth),
 			0.0f,
 			1.0f);
 		const Vector3 damageBarEnd =
 			barLeft +
 			barRightDirection *
-			(BOSS_ENEMY_SETTINGS.healthBarWidth * damageBarRate);
+			(enemySettings.healthBarWidth * damageBarRate);
 		const Vector3 currentHealthEnd =
 			barLeft +
 			barRightDirection *
-			(BOSS_ENEMY_SETTINGS.healthBarWidth * currentHealthRate);
+			(enemySettings.healthBarWidth * currentHealthRate);
 		const Matrix4x4 identityMtx = Matrix4x4::Identity;
 
 		Segment healthBackground(barLeft, barRight);
 		healthBackground.SetWidth(
-			BOSS_ENEMY_SETTINGS.healthBarThickness + 4);
+			enemySettings.healthBarThickness + enemySettings.healthBarBorderThickness);
 		healthBackground.Draw(
 			identityMtx,
-			Color(0.05f, 0.05f, 0.05f, 0.95f));
+			enemySettings.healthBarBackgroundColor);
 
 		if (damageBarRate > 0.0f)
 		{
 			Segment damageHealthBar(barLeft, damageBarEnd);
 			damageHealthBar.SetWidth(
-				BOSS_ENEMY_SETTINGS.healthBarThickness);
+				enemySettings.healthBarThickness);
 			damageHealthBar.Draw(
 				identityMtx,
-				Color(1.0f, 0.1f, 0.1f, 1.0f));
+				enemySettings.damageBarColor);
 		}
 
 		if (currentHealthRate > 0.0f)
 		{
 			Segment currentHealthBar(barLeft, currentHealthEnd);
 			currentHealthBar.SetWidth(
-				BOSS_ENEMY_SETTINGS.healthBarThickness);
+				enemySettings.healthBarThickness);
 			currentHealthBar.Draw(
 				identityMtx,
-				Color(0.1f, 0.9f, 0.2f, 1.0f));
+				enemySettings.healthBarColor);
 		}
 	}
 
@@ -3201,18 +3048,18 @@ void WallScene::draw(uint64_t deltatime)
 	if (m_isThrowRangeVisible)
 	{
 		Vector3 aimStart = playerpos;
-		aimStart.y += 3.0f;
+		aimStart.y += throwSettings.guideHeightOffset;
 		Vector3 aimMarker = m_throwAimPosition;
-		aimMarker.y = m_field->GetHeight2(aimMarker) + 3.0f;
+		aimMarker.y = m_field->GetHeight2(aimMarker) + throwSettings.guideHeightOffset;
 
 		Matrix4x4 identityMtx = Matrix4x4::Identity;
 		Segment aimLine(aimStart, aimMarker);
-		aimLine.SetWidth(3);
-		aimLine.Draw(identityMtx, Color(1.0f, 0.75f, 0.0f, 0.9f));
+		aimLine.SetWidth(std::max(throwSettings.guideLineWidth, 1));
+		aimLine.Draw(identityMtx, throwSettings.guideLineColor);
 
 		SphereDrawerDraw(
-			5.0f,
-			Color(1.0f, 0.5f, 0.0f, 0.85f),
+			std::max(throwSettings.guideMarkerRadius, 0.0f),
+			throwSettings.guideMarkerColor,
 			aimMarker.x,
 			aimMarker.y,
 			aimMarker.z);
@@ -3419,6 +3266,8 @@ void WallScene::draw(uint64_t deltatime)
 
 void WallScene::init()
 {
+	const EnemySettings& enemySettings = enemy::getSettings();
+	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
 
@@ -3438,15 +3287,12 @@ void WallScene::init()
 		static_cast<int>(Application::GetHeight()),
 		"assets/texture/Title.png");
 
-	// カメラ(3D)の初期化。ゲーム開始時は従来の通常追従視点にする。
-	m_isTopDownCamera = false;
+	// 初期視点はcamera.cppで設定する。デフォルトは見下ろし視点。
+	m_isTopDownCamera = cameraSettings.startTopDown;
 	m_pendingTopDownCameraWheelSteps = 0.0f;
-	m_topDownCameraAngleDegrees = clampTopDownCameraAngle(
-		GAMEPLAY_CAMERA_SETTINGS.topDownInitialAngleDegrees);
+	m_topDownCameraAngleDegrees = Camera::clampTopDownAngle(
+		cameraSettings.topDownInitialAngleDegrees);
 	m_camera.Init();
-	m_camera.SetPosition(Vector3(0, 50, -300));
-	m_camera.SetLookat(Vector3(0, 0, 0));
-	m_camera.SetUP(Vector3(0, 1, 0));
 
 	// 収集アイテムの必要台数を頭上へ表示するためのフォントを初期化する。
 	FontData collectibleFont;
@@ -3531,6 +3377,8 @@ void WallScene::init()
 	SRT playerStartSrt = m_player->getSRT();
 	playerStartSrt.pos = m_playerRespawnPosition;
 	m_player->setSRT(playerStartSrt);
+	m_camera.FollowPlayer(playerStartSrt.pos, playerStartSrt.rot.y,
+		m_isTopDownCamera, m_topDownCameraAngleDegrees, true);
 
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
@@ -3677,25 +3525,25 @@ void WallScene::init()
 			: 0.0f;
 		});
 
-	// 添付マップの赤いひし形位置へ、プレイヤーと同じモデルの大型敵を2体配置する。
+	// 敵の初期位置と台数はenemy.cppのENEMY_START_POSITIONSで設定する。
+	const auto& enemyStartPositions = enemy::getSpawnPositions();
+	const size_t enemyCount = enemyStartPositions.size();
 	m_enemies.clear();
-	m_enemies.reserve(ENEMYMAX);
-	g_enemySpeedRates.clear();
-	g_enemySpeedRates.reserve(ENEMYMAX);
-	for (auto& route : m_enemyChaseRoutes) route.reset();
-	m_playerEnemyCollisionStates.clear();
-	m_playerEnemyCollisionStates.reserve(ENEMYMAX);
-	m_bossEnemyHealth.fill(0);
-	m_bossEnemyDamageBarHealth.fill(0.0f);
-	m_bossEnemyDamageBarDelay.fill(0.0f);
-	m_bossEnemyTargetIndices.fill(BOSS_TARGET_NONE);
+	m_enemies.reserve(enemyCount);
+	m_enemyChaseRoutes.clear();
+	m_enemyChaseRoutes.resize(enemyCount);
+	m_playerEnemyCollisionStates.assign(enemyCount, 0);
+	m_bossEnemyHealth.assign(enemyCount, 0);
+	m_bossEnemyDamageBarHealth.assign(enemyCount, 0.0f);
+	m_bossEnemyDamageBarDelay.assign(enemyCount, 0.0f);
+	m_bossEnemyTargetIndices.assign(enemyCount, BOSS_TARGET_NONE);
 
-	for (size_t bossIndex = 0; bossIndex < ENEMYMAX; ++bossIndex)
+	for (size_t bossIndex = 0; bossIndex < enemyCount; ++bossIndex)
 	{
 		std::unique_ptr<enemy> bossEnemy = std::make_unique<enemy>(this);
 		bossEnemy->init();
 		SRT bossSrt = bossEnemy->getSRT();
-		bossSrt.pos = BOSS_ENEMY_START_POSITIONS[bossIndex];
+		bossSrt.pos = enemyStartPositions[bossIndex];
 		bossSrt.pos.y = m_field->GetHeight2(bossSrt.pos);
 		Vector3 bossToCenter = Vector3(0.0f, 0.0f, 0.0f) - bossSrt.pos;
 		bossToCenter.y = 0.0f;
@@ -3705,22 +3553,20 @@ void WallScene::init()
 				std::atan2(-bossToCenter.x, -bossToCenter.z);
 		}
 		bossSrt.scale = Vector3(
-			BOSS_ENEMY_SETTINGS.scale,
-			BOSS_ENEMY_SETTINGS.scale,
-			BOSS_ENEMY_SETTINGS.scale);
+			enemySettings.scale,
+			enemySettings.scale,
+			enemySettings.scale);
 		bossEnemy->setSRT(bossSrt);
 		m_enemies.push_back(std::move(bossEnemy));
-		g_enemySpeedRates.push_back(BOSS_ENEMY_SETTINGS.chaseSpeedRate);
-		m_playerEnemyCollisionStates.push_back(0);
-		m_bossEnemyHealth[bossIndex] = BOSS_ENEMY_SETTINGS.maxHealth;
+		m_bossEnemyHealth[bossIndex] = enemySettings.maxHealth;
 		m_bossEnemyDamageBarHealth[bossIndex] =
-			static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth);
+			static_cast<float>(enemySettings.maxHealth);
 	}
 
 	// 添付マップの黄色い星位置へ、人型収集アイテムを4個配置する。
 	m_collectibleItems.clear();
 	m_collectibleTransportRoutes.clear();
-	m_collectibleItems.reserve(COLLECTIBLE_ITEM_COUNT + ENEMYMAX);
+	m_collectibleItems.reserve(COLLECTIBLE_ITEM_COUNT + enemyCount);
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
 	const float collectibleScale =
@@ -3766,6 +3612,7 @@ void WallScene::init()
 	for (auto& followerState : m_followerCarStates)
 	{
 		followerState = FollowerCarState{};
+		followerState.hasDamagedBossThisThrow.assign(enemyCount, false);
 	}
 	m_followerAvoidSides.fill(0);
 

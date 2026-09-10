@@ -5,6 +5,22 @@
 #include	"../system/IScene.h"
 #include	"../system/commontypes.h"	
 
+// 数値は player.cpp の PLAYER_THROW_SETTINGS で調整する。
+// ガイド・青サークルの到達距離・実際の投擲は同じ投擲設定を参照する。
+struct PlayerThrowSettings
+{
+	float throwHorizontalSpeed;
+	float throwVerticalSpeed;
+	float throwGravity;
+	float launchOffsetRadiusMultiplier;
+	float launchHeightRadiusMultiplier;
+	float guideHeightOffset;
+	int guideLineWidth;
+	float guideMarkerRadius;
+	Color guideLineColor;
+	Color guideMarkerColor;
+};
+
 class player : public gameobject {
 	//	
 	/* 本来のコード
@@ -23,6 +39,7 @@ public:
 public:
 	// 投擲可能範囲の半径。数値は player.cpp で設定する。
 	static float getThrowSelectionRadius();
+	static const PlayerThrowSettings& getThrowSettings();
 
 	// ISceneのポインタを受け取るコンストラクタを追加
 	player(IScene* scene) :gameobject(scene) {}

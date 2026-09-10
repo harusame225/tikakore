@@ -5,7 +5,7 @@
 #include "../system/IScene.h"
 #include "../system/commontypes.h"
 
-// フォロワーの追従・投擲パラメータ。
+// フォロワーの追従パラメータ。投擲ガイドと投擲は player.cpp で調整する。
 // 実際の数値は FollowerCar.cpp の FOLLOWER_CAR_SETTINGS で設定する。
 struct FollowerCarSettings
 {
@@ -15,9 +15,6 @@ struct FollowerCarSettings
 	float followSpeed;
 	float followCatchUpRate;
 	float followMaxSpeed;
-	float throwHorizontalSpeed;
-	float throwVerticalSpeed;
-	float throwGravity;
 };
 
 class FollowerCar : public gameobject

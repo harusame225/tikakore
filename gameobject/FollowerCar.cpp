@@ -10,10 +10,7 @@ namespace
 		0.4f,		// followerScale: フォロワー車の大きさ
 		2.0f,		// followSpeed: 通常の追従速度
 		0.025f,		// followCatchUpRate: 距離に応じた加速率
-		0.5f,		// followMaxSpeed: 追従時の最高速度
-		4.0f,		// throwHorizontalSpeed: 投擲の最大水平速度
-		3.5f,		// throwVerticalSpeed: 投擲の上向き速度
-		0.25f		// throwGravity: 投擲中の重力
+		0.5f		// followMaxSpeed: 追従時の最高速度
 	};
 }
 
