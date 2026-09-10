@@ -10,11 +10,58 @@ namespace
 	// 敵を中心とした円形視界の半径。大きいほど遠くまで発見する（0で無効）。
 	// 表示サークルとプレイヤー・フォロワーの発見判定が同じ数値を使う。
 	constexpr float ENEMY_VISION_RANGE = 100.0f;
+
+	// 敵の速度・大きさ・体力・運搬・表示の設定。
+	const EnemySettings ENEMY_SETTINGS
+	{
+		0.5f,	// movePerFrame: 60fps時の基準移動量
+		0.4f,	// turnRate: 進行方向へ向きを合わせる速さ（0～1）
+		2.5f,	// scale: プレイヤーモデルに対する大きさ
+		0.30f,	// chaseSpeedRate: 基準移動量に掛ける追跡速度倍率
+		5,		// maxHealth: 最大体力
+		1,		// thrownCarDamage: 車の投擲1回で受けるダメージ
+		3,		// defeatedCollectibleRequiredFollowerCount: 倒した敵の運搬に必要な台数
+		0.35f,	// damageBarDelaySeconds: 減少分を赤く残す時間（秒）
+		4.0f,	// damageBarDrainPerSecond: 赤い部分が縮む速さ
+		90.0f,	// healthBarWidth: 体力バーの横幅
+		8,		// healthBarThickness: 体力バーの太さ
+		8.0f,	// healthBarHeightOffset: 敵上端から体力バーまでの高さ
+		4,		// healthBarBorderThickness: 背景の太さに加える値
+		Color(0.1f, 0.9f, 0.2f, 1.0f),		// healthBarColor: 残り体力の色
+		Color(1.0f, 0.1f, 0.1f, 1.0f),		// damageBarColor: 減少分の色
+		Color(0.05f, 0.05f, 0.05f, 0.95f),	// healthBarBackgroundColor: 背景の色
+		64,		// visionSegments: 視野サークルの分割数（3以上）
+		3,		// visionLineWidth: 視野サークルの線の太さ
+		1.5f,	// visionHeightOffset: 視野サークルを地面から浮かせる高さ
+		Color(1.0f, 0.45f, 0.0f, 0.9f)	// visionColor: 視野サークルの色
+	};
+
+	// 初期位置（X, Y, Z）。行を増減すると敵の数も変わる。Yは地面に合わせる。
+	const std::vector<Vector3> ENEMY_START_POSITIONS
+	{
+		Vector3(-182.0f, 0.0f, -370.0f),
+		Vector3(374.0f, 0.0f, 51.0f)
+	};
+
+	// 旧ジャンプ敵用。現在の大型追跡敵には使用しない。
+	constexpr float RATE_MOVE_MODEL = 0.2f;
+	constexpr float JUMP_INITIAL_VELOCITY = 6.0f;
+	constexpr float JUMP_GRAVITY = 0.15f;
 }
 
 float enemy::getVisionRange()
 {
 	return ENEMY_VISION_RANGE;
+}
+
+const EnemySettings& enemy::getSettings()
+{
+	return ENEMY_SETTINGS;
+}
+
+const std::vector<Vector3>& enemy::getSpawnPositions()
+{
+	return ENEMY_START_POSITIONS;
 }
 
 void enemy::init() {
@@ -49,7 +96,7 @@ void enemy::update(uint64_t dt) {
 	}
 
 	// 回転割合を使って滑らかに回転する
-	m_srt.rot.y += diffrot * RATE_ROTATE_MODEL;
+	m_srt.rot.y += diffrot * ENEMY_SETTINGS.turnRate;
 	if (m_srt.rot.y > PI)
 	{
 		m_srt.rot.y -= PI * 2.0f;
@@ -63,7 +110,7 @@ void enemy::update(uint64_t dt) {
 		-std::sinf(m_srt.rot.y),
 		0,
 		-std::cosf(m_srt.rot.y)
-	) * 0.5f;
+	) * ENEMY_SETTINGS.movePerFrame;
 
 	// 位置を移動する
 	m_srt.pos += m_move;

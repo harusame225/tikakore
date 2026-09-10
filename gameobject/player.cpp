@@ -11,11 +11,31 @@ namespace
 {
 	// プレイヤーを中心とした赤い投擲可能範囲の半径。
 	constexpr float THROW_SELECTION_RADIUS = 70.0f;
+
+	// プレイヤーから出る投擲ガイドと、実際に投げる車の設定。
+	const PlayerThrowSettings PLAYER_THROW_SETTINGS
+	{
+		4.0f,	// throwHorizontalSpeed: 大きくするとガイドが長くなり、遠くへ投げられる
+		3.5f,	// throwVerticalSpeed: 投げる高さ。滞空時間とガイドの長さにも影響する
+		0.25f,	// throwGravity: 投擲中の重力。大きいほど早く落ちる
+		1.5f,	// launchOffsetRadiusMultiplier: 投げ始める前方距離（プレイヤー半径の倍率）
+		0.75f,	// launchHeightRadiusMultiplier: 投げ始める高さ（プレイヤー半径の倍率）
+		3.0f,	// guideHeightOffset: ガイドを地面から浮かせる高さ
+		3,		// guideLineWidth: ガイド線の太さ
+		5.0f,	// guideMarkerRadius: 着地点マーカーの半径
+		Color(1.0f, 0.75f, 0.0f, 0.9f),	// guideLineColor: ガイド線の色
+		Color(1.0f, 0.5f, 0.0f, 0.85f)	// guideMarkerColor: 着地点マーカーの色
+	};
 }
 
 float player::getThrowSelectionRadius()
 {
 	return THROW_SELECTION_RADIUS;
+}
+
+const PlayerThrowSettings& player::getThrowSettings()
+{
+	return PLAYER_THROW_SETTINGS;
 }
 
 void player::init() {

@@ -5,9 +5,26 @@
 #include	"CPolar3D.h"
 #include	"../application.h"
 
+// 数値は camera.cpp の GAMEPLAY_CAMERA_SETTINGS で調整する。
+struct GameplayCameraSettings
+{
+	bool startTopDown;
+	float followDistance;
+	float followHeight;
+	float followRotateSpeed;
+	float topDownHeight;
+	float topDownInitialAngleDegrees;
+	float topDownMinimumAngleDegrees;
+	float topDownMaximumAngleDegrees;
+	float topDownWheelAngleStepDegrees;
+	float fieldOfViewDegrees;
+	float nearPlane;
+	float farPlane;
+};
+
 class Camera {
 protected:
-	Vector3	m_position = Vector3(50.0f, 50.0f, -100.0f);	// カメラ位置
+	Vector3	m_position{};	// カメラ位置
 
 	Vector3		m_lookat{0,0,0};				// 注視点
 	Vector3		m_up = { 0,1,0 };		// アップベクトル			
@@ -20,6 +37,12 @@ public:
 
 	Camera(Vector3 pos, Vector3 lookat,Vector3 up)
 		:m_position(pos),m_lookat(lookat),m_up(up) {}
+
+	static const GameplayCameraSettings& getSettings();
+	static float clampTopDownAngle(float angleDegrees);
+	static Vector3 calculateTopDownOffset(float angleDegrees);
+	void FollowPlayer(const Vector3& playerPosition, float playerYaw,
+		bool topDown, float angleDegrees, bool snap = false);
 
 	void Init();
 	void Dispose();

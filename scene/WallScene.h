@@ -7,7 +7,7 @@
 #include "../system/SceneClassFactory.h"
 #include "../system/IScene.h"
 #include "../system/C3DShape.h"
-#include "../system/Camera.h"
+#include "../system/camera.h"
 #include "../system/collision.h"
 #include "../system/CollisionParticleSystem.h"
 #include "../system/CSprite.h"
@@ -34,7 +34,6 @@ public:
 		BOUNDARY_WALL_COUNT +
 		FIXED_INTERIOR_WALL_COUNT +
 		BREAKABLE_WALL_COUNT);
-	static constexpr int ENEMYMAX = 2;
 	static constexpr int FOLLOWER_CAR_MAX = 20;
 	static constexpr int COLLECTIBLE_ITEM_COUNT = 4;
 
@@ -64,7 +63,7 @@ private:
 	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;
 
 	Camera m_camera;									// プレイヤー追従カメラ
-	bool m_isTopDownCamera{ false };				// Cキーで切り替える見下ろし視点
+	bool m_isTopDownCamera{};				// Cキーで切り替える見下ろし視点
 	float m_topDownCameraAngleDegrees{ 0.0f };	// 見下ろし角度（90度に近いほど真上）
 	float m_pendingTopDownCameraWheelSteps{ 0.0f };	// 描画側で取得し、次の更新で使うホイール量
 	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
@@ -81,15 +80,15 @@ private:
 	std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
 	std::vector<TransportNavigation::Route> m_collectibleTransportRoutes;
 
-	std::array<EnemyNavigation::ChaseRoute, ENEMYMAX> m_enemyChaseRoutes;
+	std::vector<EnemyNavigation::ChaseRoute> m_enemyChaseRoutes;
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態
 
 	// 大型追跡敵ごとの体力と、被弾直後に赤く残す表示用体力。
-	std::array<int, ENEMYMAX> m_bossEnemyHealth{};
-	std::array<float, ENEMYMAX> m_bossEnemyDamageBarHealth{};
-	std::array<float, ENEMYMAX> m_bossEnemyDamageBarDelay{};
+	std::vector<int> m_bossEnemyHealth{};
+	std::vector<float> m_bossEnemyDamageBarHealth{};
+	std::vector<float> m_bossEnemyDamageBarDelay{};
 	// -2: 未発見、-1: プレイヤー、0以上: 追跡中のフォロワー番号。
-	std::array<int, ENEMYMAX> m_bossEnemyTargetIndices{};
+	std::vector<int> m_bossEnemyTargetIndices{};
 
 	std::array<uint8_t, WALLNUM> m_playerWallCollisionStates{};	// プレイヤーと各壁の前フレーム接触状態
 
@@ -99,7 +98,7 @@ private:
 		bool isWaitingForRecall{ false };
 		int attachedCollectibleIndex{ -1 };
 		// 1回の投擲で、各大型敵へ重複ダメージを与えないための記録。
-		std::array<bool, ENEMYMAX> hasDamagedBossThisThrow{};
+		std::vector<bool> hasDamagedBossThisThrow{};
 		// 1回の投擲で、各破壊壁へ重複ダメージを与えないための記録。
 		std::array<bool, BREAKABLE_WALL_COUNT>
 			hasDamagedBreakableWallThisThrow{};
