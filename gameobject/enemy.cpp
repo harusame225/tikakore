@@ -8,7 +8,7 @@
 namespace
 {
 	// 敵の扇形視界の大きさはここで調整する。
-	constexpr float ENEMY_VISION_RANGE = 200.0f;
+	constexpr float ENEMY_VISION_RANGE = 100.0f;
 	constexpr float ENEMY_VISION_HALF_ANGLE_DEGREES = 45.0f;
 }
 
