@@ -8,7 +8,6 @@
 #include	<vector>
 #include	<cmath>
 #include	"WallScene.h"
-#include	"../system/Randomengine.h"
 #include	"../system/CShader.h"
 #include	"../system/MeshManager.h"
 #include	"../system/CStaticMesh.h"
@@ -75,17 +74,52 @@ namespace {
 		8.0f		// healthBarHeightOffset: 敵上端からの高さ
 	};
 
-	// 大型敵4体の初期位置。中央付近で重ならないよう四方向へ配置する。
+	// 添付マップの赤いひし形に合わせた大型敵2体の初期位置。
 	const std::array<Vector3, WallScene::ENEMYMAX> BOSS_ENEMY_START_POSITIONS
 	{
-		Vector3(-140.0f, 0.0f, -140.0f),
-		Vector3(140.0f, 0.0f, -140.0f),
-		Vector3(-140.0f, 0.0f, 140.0f),
-		Vector3(140.0f, 0.0f, 140.0f)
+		Vector3(-182.0f, 0.0f, -370.0f),
+		Vector3(374.0f, 0.0f, 51.0f)
+	};
+
+	// 添付マップの黄色い星に合わせた収集アイテム4個の初期位置。
+	const std::array<Vector3, WallScene::COLLECTIBLE_ITEM_COUNT>
+		COLLECTIBLE_START_POSITIONS
+	{
+		Vector3(-420.0f, 0.0f, -414.0f),
+		Vector3(104.0f, 0.0f, -244.0f),
+		Vector3(-415.0f, 0.0f, 59.0f),
+		Vector3(411.0f, 0.0f, 384.0f)
 	};
 
 	// 壁OBBの奥行き。SetOBBに渡す値と事前判定で同じ値を使う
 	constexpr float WALL_COLLISION_DEPTH = 2.0f;
+
+	struct FixedWallSettings
+	{
+		Vector3 position;
+		float rotationY;
+		float width;
+		float height;
+		float depth;
+	};
+
+	// 添付マップの黒い長方形に合わせた固定壁。位置・長さはここで調整する。
+	const std::array<FixedWallSettings,
+		WallScene::FIXED_INTERIOR_WALL_COUNT> FIXED_INTERIOR_WALL_SETTINGS
+	{{
+		{ Vector3(-408.0f, 0.0f, -310.0f), 0.0f,
+			184.0f, 100.0f, 20.0f },
+		{ Vector3(-408.0f, 0.0f, -95.0f), 0.0f,
+			184.0f, 100.0f, 20.0f },
+		{ Vector3(-27.0f, 0.0f, -280.0f), PI * 0.5f,
+			440.0f, 100.0f, 20.0f },
+		{ Vector3(215.0f, 0.0f, -192.0f), PI * 0.5f,
+			265.0f, 100.0f, 20.0f },
+		{ Vector3(-253.5f, 0.0f, 195.0f), 0.0f,
+			493.0f, 100.0f, 20.0f },
+		{ Vector3(350.0f, 0.0f, 195.0f), 0.0f,
+			300.0f, 100.0f, 20.0f }
+	}};
 
 	struct BreakableWallSettings
 	{
@@ -99,29 +133,61 @@ namespace {
 		Color color;
 	};
 
-	// 破壊可能な壁の位置・大きさ・耐久値・高さが下がる間隔はここで調整する。
-	const BreakableWallSettings BREAKABLE_WALL_SETTINGS
+	// 添付マップの灰色の長方形に合わせた破壊壁3枚。
+	// 各壁は耐久値15で、5回命中するごとに1段低くなる。
+	const std::array<BreakableWallSettings,
+		WallScene::BREAKABLE_WALL_COUNT> BREAKABLE_WALL_SETTINGS
+	{{
+		{ Vector3(-335.0f, 0.0f, -405.0f), PI * 0.5f,
+			190.0f, 100.0f, 30.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) },
+		{ Vector3(-335.0f, 0.0f, -202.5f), PI * 0.5f,
+			215.0f, 100.0f, 30.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) },
+		{ Vector3(97.0f, 0.0f, 195.0f), 0.0f,
+			208.0f, 100.0f, 30.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) }
+	}};
+
+	int getBreakableWallSlot(int wallIndex)
 	{
-		Vector3(0.0f, 0.0f, -100.0f), // position: 地面を基準とした位置
-		0.0f,                       // rotationY: 壁の向き（ラジアン）
-		200.0f,                     // width: 幅
-		100.0f,                     // height: 高さ
-		20.0f,                      // depth: 見下ろし視点でも見える厚み
-		15,                         // durability: 車の投擲が15回命中すると破壊
-		5,                          // hitsPerHeightStage: 5回命中するごとに1段低くする
-		Color(0.55f, 0.55f, 0.55f, 1.0f) // color: 不透明な灰色
-	};
+		const int slot = wallIndex - WallScene::BREAKABLE_WALL_FIRST_INDEX;
+		return slot >= 0 && slot < WallScene::BREAKABLE_WALL_COUNT
+			? slot : -1;
+	}
+
+	float getWallDepth(int wallIndex)
+	{
+		const int fixedWallSlot =
+			wallIndex - WallScene::BOUNDARY_WALL_COUNT;
+		if (fixedWallSlot >= 0 &&
+			fixedWallSlot < WallScene::FIXED_INTERIOR_WALL_COUNT)
+		{
+			return FIXED_INTERIOR_WALL_SETTINGS[fixedWallSlot].depth;
+		}
+
+		const int breakableWallSlot = getBreakableWallSlot(wallIndex);
+		if (breakableWallSlot >= 0)
+		{
+			return BREAKABLE_WALL_SETTINGS[breakableWallSlot].depth;
+		}
+
+		return WALL_COLLISION_DEPTH;
+	}
 
 	// 底面を地面に固定し、15～11で全高、10～6で2/3、5～1で1/3、0で高さ0にする。
-	void updateBreakableWallHeight(wall& targetWall, int health)
+	void updateBreakableWallHeight(
+		wall& targetWall,
+		int health,
+		const BreakableWallSettings& settings)
 	{
-		const int maximumHealth = std::max(BREAKABLE_WALL_SETTINGS.durability, 1);
-		const int hitsPerStage = std::max(BREAKABLE_WALL_SETTINGS.hitsPerHeightStage, 1);
+		const int maximumHealth = std::max(settings.durability, 1);
+		const int hitsPerStage = std::max(settings.hitsPerHeightStage, 1);
 		const int remainingHealth = std::clamp(health, 0, maximumHealth);
 		const int totalStages = 1 + (maximumHealth - 1) / hitsPerStage;
 		const int remainingStages = remainingHealth > 0
 			? totalStages - (maximumHealth - remainingHealth) / hitsPerStage : 0;
-		const float newHeight = BREAKABLE_WALL_SETTINGS.height *
+		const float newHeight = settings.height *
 			static_cast<float>(remainingStages) / static_cast<float>(totalStages);
 
 		SRT wallSrt = targetWall.getSRT();
@@ -211,27 +277,6 @@ namespace {
 		// -Z側へ傾けることで、画面上方向を従来と同じワールド+Zに保つ。
 		return Vector3(0.0f, height, -horizontalDistance);
 	}
-
-	struct CollectibleSpawnSettings
-	{
-		float mapMinimum;
-		float mapMaximum;
-		float minimumDistanceFromRespawn;
-		float minimumDistanceBetweenItems;
-		float minimumDistanceFromBoss;
-		int maximumPlacementAttempts;
-	};
-
-	// 3個の収集アイテムを安全なランダム位置へ置くための設定。
-	const CollectibleSpawnSettings COLLECTIBLE_SPAWN_SETTINGS
-	{
-		-400.0f,	// mapMinimum: XZの生成範囲下限
-		400.0f,		// mapMaximum: XZの生成範囲上限
-		150.0f,	// minimumDistanceFromRespawn: リスポーン地点から離す距離
-		160.0f,	// minimumDistanceBetweenItems: アイテム同士の最低距離
-		130.0f,	// minimumDistanceFromBoss: 大型敵の初期位置から離す距離
-		64			// maximumPlacementAttempts: 1個ごとの再抽選回数
-	};
 
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
@@ -1445,14 +1490,15 @@ void WallScene::update(uint64_t deltatime)
 	walldatas.reserve(WALLNUM);
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
-		if (wcnt == BREAKABLE_WALL_INDEX && m_breakableWallHealth <= 0)
+		const int breakableWallSlot = getBreakableWallSlot(wcnt);
+		if (breakableWallSlot >= 0 &&
+			m_breakableWallHealth[breakableWallSlot] <= 0)
 		{
 			continue;
 		}
 
 		WallData wd;
-		wd.depth = wcnt == BREAKABLE_WALL_INDEX
-			? BREAKABLE_WALL_SETTINGS.depth : WALL_COLLISION_DEPTH;
+		wd.depth = getWallDepth(wcnt);
 		wd.height = m_walls[wcnt]->getheight();
 		wd.width = m_walls[wcnt]->getwidth();
 		wd.plane = m_walls[wcnt]->getEquation();
@@ -1596,7 +1642,7 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 
-	// 大型敵4体は発見前に停止し、正面の扇形視界へ触れた対象だけを追跡する。
+	// 大型敵2体は発見前に停止し、正面の扇形視界へ触れた対象だけを追跡する。
 	const size_t bossCount = std::min(
 		m_enemies.size(),
 		static_cast<size_t>(ENEMYMAX));
@@ -2137,7 +2183,7 @@ void WallScene::update(uint64_t deltatime)
 			followerState.isWaitingForRecall = false;
 			followerState.attachedCollectibleIndex = -1;
 			followerState.hasDamagedBossThisThrow.fill(false);
-			followerState.hasDamagedWallThisThrow = false;
+			followerState.hasDamagedBreakableWallThisThrow.fill(false);
 			followerState.throwTime = 0.0f;
 			m_followerAvoidSides[aimedFollowerIndex] = 0;
 			followerState.throwVelocity =
@@ -2534,25 +2580,45 @@ void WallScene::update(uint64_t deltatime)
 
 			if (hitWall)
 			{
-				// 跳ね返った車が再接触しても、同じ投擲では耐久値を1だけ減らす。
-				if (m_breakableWallHealth > 0 &&
-					thrownWallCollision.walldata.pwallobj ==
-						m_walls[BREAKABLE_WALL_INDEX].get() &&
-					!followerState.hasDamagedWallThisThrow)
+				int hitBreakableWallSlot = -1;
+				for (int wallSlot = 0;
+					wallSlot < BREAKABLE_WALL_COUNT;
+					++wallSlot)
 				{
-					followerState.hasDamagedWallThisThrow = true;
-					--m_breakableWallHealth;
-					auto& damagedWall = *m_walls[BREAKABLE_WALL_INDEX];
-					updateBreakableWallHeight(damagedWall, m_breakableWallHealth);
-					if (m_breakableWallHealth == 0)
+					const int wallIndex =
+						BREAKABLE_WALL_FIRST_INDEX + wallSlot;
+					if (thrownWallCollision.walldata.pwallobj ==
+						m_walls[wallIndex].get())
+					{
+						hitBreakableWallSlot = wallSlot;
+						break;
+					}
+				}
+
+				// 跳ね返った車が再接触しても、同じ投擲では同じ壁の耐久値を1だけ減らす。
+				if (hitBreakableWallSlot >= 0 &&
+					m_breakableWallHealth[hitBreakableWallSlot] > 0 &&
+					!followerState.hasDamagedBreakableWallThisThrow[
+						hitBreakableWallSlot])
+				{
+					followerState.hasDamagedBreakableWallThisThrow[
+						hitBreakableWallSlot] = true;
+					--m_breakableWallHealth[hitBreakableWallSlot];
+					const int damagedWallIndex =
+						BREAKABLE_WALL_FIRST_INDEX + hitBreakableWallSlot;
+					auto& damagedWall = *m_walls[damagedWallIndex];
+					updateBreakableWallHeight(
+						damagedWall,
+						m_breakableWallHealth[hitBreakableWallSlot],
+						BREAKABLE_WALL_SETTINGS[hitBreakableWallSlot]);
+					if (m_breakableWallHealth[hitBreakableWallSlot] == 0)
 					{
 						// このフレームの残りの車も、壊れた壁を通り抜けられるようにする。
 						walldatas.erase(std::remove_if(
 							walldatas.begin(), walldatas.end(),
 							[&](const WallData& wallData)
 							{
-								return wallData.pwallobj ==
-									m_walls[BREAKABLE_WALL_INDEX].get();
+								return wallData.pwallobj == &damagedWall;
 							}), walldatas.end());
 					}
 					else
@@ -3429,14 +3495,15 @@ void WallScene::draw(uint64_t deltatime)
 	walldatas.reserve(WALLNUM);
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
-		if (wcnt == BREAKABLE_WALL_INDEX && m_breakableWallHealth <= 0)
+		const int breakableWallSlot = getBreakableWallSlot(wcnt);
+		if (breakableWallSlot >= 0 &&
+			m_breakableWallHealth[breakableWallSlot] <= 0)
 		{
 			continue;
 		}
 
 		WallData wd;
-		wd.depth = wcnt == BREAKABLE_WALL_INDEX
-			? BREAKABLE_WALL_SETTINGS.depth : WALL_COLLISION_DEPTH;
+		wd.depth = getWallDepth(wcnt);
 		wd.height = m_walls[wcnt]->getheight();
 		wd.width = m_walls[wcnt]->getwidth();
 		wd.plane = m_walls[wcnt]->getEquation();
@@ -3490,9 +3557,25 @@ void WallScene::draw(uint64_t deltatime)
 	Renderer::DisableCulling(false);
 	for (const auto& wallData : walldatas)
 	{
-		if (wallData.pwallobj == m_walls[BREAKABLE_WALL_INDEX].get())
+		int breakableWallSlot = -1;
+		for (int wallSlot = 0;
+			wallSlot < BREAKABLE_WALL_COUNT;
+			++wallSlot)
 		{
-			drawSolidWall(wallData, BREAKABLE_WALL_SETTINGS.color);
+			const int wallIndex =
+				BREAKABLE_WALL_FIRST_INDEX + wallSlot;
+			if (wallData.pwallobj == m_walls[wallIndex].get())
+			{
+				breakableWallSlot = wallSlot;
+				break;
+			}
+		}
+
+		if (breakableWallSlot >= 0)
+		{
+			drawSolidWall(
+				wallData,
+				BREAKABLE_WALL_SETTINGS[breakableWallSlot].color);
 		}
 		else if (wallData.hitflag)
 		{
@@ -3675,18 +3758,25 @@ void WallScene::init()
 	m_field->init();
 
 
-	// 外周4枚と、中央から少し離した破壊可能な灰色の壁1枚を生成する。
+	// 添付マップに合わせて、外周・固定壁・破壊壁を生成する。
 	constexpr float FIELD_SIZE_X = 1000.0f;
 	constexpr float FIELD_SIZE_Z = 1000.0f;
 	constexpr float BOUNDARY_WALL_HEIGHT = 100.0f;
 	constexpr float BOUNDARY_WALL_CENTER_Y = BOUNDARY_WALL_HEIGHT * 0.5f;
 	constexpr float FIELD_HALF_SIZE_X = FIELD_SIZE_X * 0.5f;
 	constexpr float FIELD_HALF_SIZE_Z = FIELD_SIZE_Z * 0.5f;
-	constexpr float PLAYER_START_Z = 200.0f;
-	m_breakableWallHealth = std::max(BREAKABLE_WALL_SETTINGS.durability, 1);
+	const Vector3 PLAYER_START_POSITION(-380.0f, 0.0f, 375.0f);
+	for (int wallSlot = 0;
+		wallSlot < BREAKABLE_WALL_COUNT;
+		++wallSlot)
+	{
+		m_breakableWallHealth[wallSlot] = std::max(
+			BREAKABLE_WALL_SETTINGS[wallSlot].durability,
+			1);
+	}
 
-	// 大型敵と重ならないよう、プレイヤーを手前側から開始する。
-	m_playerRespawnPosition = Vector3(0.0f, 0.0f, PLAYER_START_Z);
+	// 添付マップ左下の白いサークルを自陣兼リスポーン地点にする。
+	m_playerRespawnPosition = PLAYER_START_POSITION;
 	m_playerRespawnPosition.y =
 		m_field->GetHeight2(m_playerRespawnPosition);
 	SRT playerStartSrt = m_player->getSRT();
@@ -3700,55 +3790,79 @@ void WallScene::init()
 
 		SRT wallSrt = m_walls[wcnt]->getSRT();
 		wallSrt.rot.y = 0.0f;
+		float wallHeight = BOUNDARY_WALL_HEIGHT;
 
-		switch (wcnt)
+		if (wcnt < BOUNDARY_WALL_COUNT)
 		{
-		case 0:
-			// 奥側（-Z）
-			wallSrt.pos = Vector3(
-				0.0f, BOUNDARY_WALL_CENTER_Y, -FIELD_HALF_SIZE_Z);
-			m_walls[wcnt]->setwidth(
-				FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
-			break;
+			switch (wcnt)
+			{
+			case 0:
+				// 奥側（-Z）
+				wallSrt.pos = Vector3(
+					0.0f, BOUNDARY_WALL_CENTER_Y, -FIELD_HALF_SIZE_Z);
+				m_walls[wcnt]->setwidth(
+					FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
+				break;
 
-		case 1:
-			// 手前側（+Z）
-			wallSrt.pos = Vector3(
-				0.0f, BOUNDARY_WALL_CENTER_Y, FIELD_HALF_SIZE_Z);
-			m_walls[wcnt]->setwidth(
-				FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
-			break;
+			case 1:
+				// 手前側（+Z）
+				wallSrt.pos = Vector3(
+					0.0f, BOUNDARY_WALL_CENTER_Y, FIELD_HALF_SIZE_Z);
+				m_walls[wcnt]->setwidth(
+					FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
+				break;
 
-		case 2:
-			// 左側（-X）
-			wallSrt.pos = Vector3(
-				-FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
-			wallSrt.rot.y = PI * 0.5f;
-			m_walls[wcnt]->setwidth(
-				FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
-			break;
+			case 2:
+				// 左側（-X）
+				wallSrt.pos = Vector3(
+					-FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
+				wallSrt.rot.y = PI * 0.5f;
+				m_walls[wcnt]->setwidth(
+					FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
+				break;
 
-		case 3:
-			// 右側（+X）
-			wallSrt.pos = Vector3(
-				FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
-			wallSrt.rot.y = PI * 0.5f;
-			m_walls[wcnt]->setwidth(
-				FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
-			break;
-
-		case BREAKABLE_WALL_INDEX:
-			wallSrt.pos = BREAKABLE_WALL_SETTINGS.position;
-			wallSrt.pos.y += m_field->GetHeight2(wallSrt.pos) +
-				BREAKABLE_WALL_SETTINGS.height * 0.5f;
-			wallSrt.rot.y = BREAKABLE_WALL_SETTINGS.rotationY;
-			m_walls[wcnt]->setwidth(BREAKABLE_WALL_SETTINGS.width);
-			break;
-
+			case 3:
+				// 右側（+X）
+				wallSrt.pos = Vector3(
+					FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
+				wallSrt.rot.y = PI * 0.5f;
+				m_walls[wcnt]->setwidth(
+					FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
+				break;
+			}
+		}
+		else
+		{
+			const int fixedWallSlot =
+				wcnt - BOUNDARY_WALL_COUNT;
+			if (fixedWallSlot >= 0 &&
+				fixedWallSlot < FIXED_INTERIOR_WALL_COUNT)
+			{
+				const FixedWallSettings& settings =
+					FIXED_INTERIOR_WALL_SETTINGS[fixedWallSlot];
+				wallSrt.pos = settings.position;
+				wallSrt.pos.y = m_field->GetHeight2(wallSrt.pos) +
+					settings.height * 0.5f;
+				wallSrt.rot.y = settings.rotationY;
+				m_walls[wcnt]->setwidth(settings.width);
+				wallHeight = settings.height;
+			}
+			else
+			{
+				const int breakableWallSlot =
+					getBreakableWallSlot(wcnt);
+				const BreakableWallSettings& settings =
+					BREAKABLE_WALL_SETTINGS[breakableWallSlot];
+				wallSrt.pos = settings.position;
+				wallSrt.pos.y = m_field->GetHeight2(wallSrt.pos) +
+					settings.height * 0.5f;
+				wallSrt.rot.y = settings.rotationY;
+				m_walls[wcnt]->setwidth(settings.width);
+				wallHeight = settings.height;
+			}
 		}
 
-		m_walls[wcnt]->setheight(wcnt == BREAKABLE_WALL_INDEX
-			? BREAKABLE_WALL_SETTINGS.height : BOUNDARY_WALL_HEIGHT);
+		m_walls[wcnt]->setheight(wallHeight);
 		m_walls[wcnt]->setSRT(wallSrt);
 		m_walls[wcnt]->calcEqation();
 	}
@@ -3814,7 +3928,7 @@ void WallScene::init()
 			: 0.0f;
 		});
 
-	// 中央付近へ、プレイヤーと同じモデルの大型敵を4体配置する。
+	// 添付マップの赤いひし形位置へ、プレイヤーと同じモデルの大型敵を2体配置する。
 	m_enemies.clear();
 	m_enemies.reserve(ENEMYMAX);
 	g_enemySpeedRates.clear();
@@ -3856,7 +3970,7 @@ void WallScene::init()
 			static_cast<float>(BOSS_ENEMY_SETTINGS.maxHealth);
 	}
 
-	// 人型収集アイテムを、互い・リスポーン地点・大型敵から離して3個生成する。
+	// 添付マップの黄色い星位置へ、人型収集アイテムを4個配置する。
 	m_collectibleItems.clear();
 	m_collectibleItems.reserve(COLLECTIBLE_ITEM_COUNT + ENEMYMAX);
 	const CollectibleItemSettings& collectibleSettings =
@@ -3867,105 +3981,13 @@ void WallScene::init()
 			collectibleSettings.playerSizeMultiplier) /
 			m_localbscollectible.radius
 		: 1.0f;
-	auto& collectibleRandom = RandomEngine::tls();
 
 	for (size_t collectibleIndex = 0;
 		collectibleIndex < COLLECTIBLE_ITEM_COUNT;
 		++collectibleIndex)
 	{
-		Vector3 spawnPosition(0.0f, 0.0f, 0.0f);
-		bool foundPosition = false;
-
-		for (int attempt = 0;
-			attempt < COLLECTIBLE_SPAWN_SETTINGS.maximumPlacementAttempts;
-			++attempt)
-		{
-			Vector3 candidate(
-				static_cast<float>(collectibleRandom.uniformReal(
-					COLLECTIBLE_SPAWN_SETTINGS.mapMinimum,
-					COLLECTIBLE_SPAWN_SETTINGS.mapMaximum)),
-				0.0f,
-				static_cast<float>(collectibleRandom.uniformReal(
-					COLLECTIBLE_SPAWN_SETTINGS.mapMinimum,
-					COLLECTIBLE_SPAWN_SETTINGS.mapMaximum)));
-
-			Vector3 fromRespawn =
-				candidate - m_playerRespawnPosition;
-			fromRespawn.y = 0.0f;
-			if (lengthXZ(fromRespawn) <
-				COLLECTIBLE_SPAWN_SETTINGS.minimumDistanceFromRespawn)
-			{
-				continue;
-			}
-
-			// 収集アイテムと接続範囲が、破壊可能な壁へ埋まらない位置だけを採用する。
-			const SRT obstacleSrt = m_walls[BREAKABLE_WALL_INDEX]->getSRT();
-			const Vector3 obstacleToCandidate = Vector3::Transform(
-				candidate - obstacleSrt.pos,
-				Matrix4x4::CreateRotationY(-obstacleSrt.rot.y));
-			const float obstacleClearance = m_localbsplayer.radius *
-				std::max(collectibleSettings.playerSizeMultiplier,
-					collectibleSettings.connectionRadiusMultiplier);
-			if (std::fabs(obstacleToCandidate.x) <
-					BREAKABLE_WALL_SETTINGS.width * 0.5f + obstacleClearance &&
-				std::fabs(obstacleToCandidate.z) <
-					BREAKABLE_WALL_SETTINGS.depth * 0.5f + obstacleClearance)
-			{
-				continue;
-			}
-
-			bool isSeparated = true;
-			for (const auto& bossEnemy : m_enemies)
-			{
-				Vector3 fromBoss =
-					candidate - bossEnemy->getSRT().pos;
-				fromBoss.y = 0.0f;
-				if (lengthXZ(fromBoss) <
-					COLLECTIBLE_SPAWN_SETTINGS.minimumDistanceFromBoss)
-				{
-					isSeparated = false;
-					break;
-				}
-			}
-			if (!isSeparated)
-			{
-				continue;
-			}
-
-			for (const auto& placedItem : m_collectibleItems)
-			{
-				Vector3 fromItem =
-					candidate - placedItem->getSRT().pos;
-				fromItem.y = 0.0f;
-				if (lengthXZ(fromItem) <
-					COLLECTIBLE_SPAWN_SETTINGS.minimumDistanceBetweenItems)
-				{
-					isSeparated = false;
-					break;
-				}
-			}
-			if (!isSeparated)
-			{
-				continue;
-			}
-
-			spawnPosition = candidate;
-			foundPosition = true;
-			break;
-		}
-
-		if (!foundPosition)
-		{
-			const float fallbackAngle =
-				(6.28318530718f *
-					static_cast<float>(collectibleIndex)) /
-				static_cast<float>(COLLECTIBLE_ITEM_COUNT);
-			spawnPosition = Vector3(
-				std::cos(fallbackAngle) * 320.0f,
-				0.0f,
-				std::sin(fallbackAngle) * 320.0f);
-		}
-
+		Vector3 spawnPosition =
+			COLLECTIBLE_START_POSITIONS[collectibleIndex];
 		spawnPosition.y = m_field->GetHeight2(spawnPosition);
 		auto collectible =
 			std::make_unique<CollectibleItem>(this);

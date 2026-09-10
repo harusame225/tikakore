@@ -23,11 +23,18 @@
 class WallScene : public IScene
 {
 public:
-	static constexpr uint8_t WALLNUM = 5;
-	static constexpr int BREAKABLE_WALL_INDEX = 4;
-	static constexpr int ENEMYMAX = 4;
+	static constexpr int BOUNDARY_WALL_COUNT = 4;
+	static constexpr int FIXED_INTERIOR_WALL_COUNT = 6;
+	static constexpr int BREAKABLE_WALL_COUNT = 3;
+	static constexpr int BREAKABLE_WALL_FIRST_INDEX =
+		BOUNDARY_WALL_COUNT + FIXED_INTERIOR_WALL_COUNT;
+	static constexpr uint8_t WALLNUM = static_cast<uint8_t>(
+		BOUNDARY_WALL_COUNT +
+		FIXED_INTERIOR_WALL_COUNT +
+		BREAKABLE_WALL_COUNT);
+	static constexpr int ENEMYMAX = 2;
 	static constexpr int FOLLOWER_CAR_MAX = 20;
-	static constexpr int COLLECTIBLE_ITEM_COUNT = 3;
+	static constexpr int COLLECTIBLE_ITEM_COUNT = 4;
 
 	explicit WallScene();
 	void update(uint64_t deltatime) override;
@@ -61,10 +68,10 @@ private:
 	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
 
 	std::unique_ptr<player>	m_player;			//	プレイヤ
-	Vector3 m_playerRespawnPosition{ 0.0f, 0.0f, 200.0f };
+	Vector3 m_playerRespawnPosition{ -380.0f, 0.0f, 375.0f };
 	std::unique_ptr<field>	m_field;			//	フィールド
 	std::array<std::unique_ptr<wall>, WALLNUM>	m_walls;	//	ｗａｌｌ
-	int m_breakableWallHealth{ 0 };
+	std::array<int, BREAKABLE_WALL_COUNT> m_breakableWallHealth{};
 
 	// 将来追加する敵AIと、現在プレイヤーへ追従する車を別管理する。
 	std::vector<std::unique_ptr<enemy>> m_enemies;
@@ -90,7 +97,9 @@ private:
 		int attachedCollectibleIndex{ -1 };
 		// 1回の投擲で、各大型敵へ重複ダメージを与えないための記録。
 		std::array<bool, ENEMYMAX> hasDamagedBossThisThrow{};
-		bool hasDamagedWallThisThrow{ false };
+		// 1回の投擲で、各破壊壁へ重複ダメージを与えないための記録。
+		std::array<bool, BREAKABLE_WALL_COUNT>
+			hasDamagedBreakableWallThisThrow{};
 		Vector3 throwVelocity{ 0, 0, 0 };
 		float throwTime{ 0.0f };
 	};
