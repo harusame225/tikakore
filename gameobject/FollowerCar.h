@@ -18,6 +18,8 @@ struct FollowerCarSettings
 	float throwHorizontalSpeed;
 	float throwVerticalSpeed;
 	float throwGravity;
+	float enemyVisionRange;
+	float enemyVisionHalfAngleDegrees;
 };
 
 class FollowerCar : public gameobject
