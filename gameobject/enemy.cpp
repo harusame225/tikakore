@@ -5,6 +5,23 @@
 #include	"../system/transform.h"
 #include	"../system/commontypes.h"
 
+namespace
+{
+	// 敵の扇形視界の大きさはここで調整する。
+	constexpr float ENEMY_VISION_RANGE = 200.0f;
+	constexpr float ENEMY_VISION_HALF_ANGLE_DEGREES = 45.0f;
+}
+
+float enemy::getVisionRange()
+{
+	return ENEMY_VISION_RANGE;
+}
+
+float enemy::getVisionHalfAngleDegrees()
+{
+	return ENEMY_VISION_HALF_ANGLE_DEGREES;
+}
+
 void enemy::init() {
 
 	m_srt.pos = Vector3(0, 0, 0);

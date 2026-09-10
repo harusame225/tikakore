@@ -15,6 +15,10 @@ class enemy : public gameobject {
 	static constexpr float JUMP_GRAVITY = 0.15f;			// ジャンプ中の重力
 
 public:
+	// 扇形視界の大きさは enemy.cpp の定数で調整する。
+	static float getVisionRange();
+	static float getVisionHalfAngleDegrees();
+
 	// ISceneのポインタを受け取るコンストラクタ
 	enemy(IScene* scene)
 		: gameobject(scene)
