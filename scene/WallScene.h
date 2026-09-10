@@ -79,6 +79,8 @@ private:
 	std::array<int, ENEMYMAX> m_bossEnemyHealth{};
 	std::array<float, ENEMYMAX> m_bossEnemyDamageBarHealth{};
 	std::array<float, ENEMYMAX> m_bossEnemyDamageBarDelay{};
+	// -2: 未発見、-1: プレイヤー、0以上: 追跡中のフォロワー番号。
+	std::array<int, ENEMYMAX> m_bossEnemyTargetIndices{};
 
 	std::array<uint8_t, WALLNUM> m_playerWallCollisionStates{};	// プレイヤーと各壁の前フレーム接触状態
 
