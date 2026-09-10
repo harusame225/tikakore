@@ -1306,6 +1306,9 @@ void WallScene::update(uint64_t deltatime)
 {
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
+	const float enemyVisionRange = enemy::getVisionRange();
+	const float enemyVisionHalfAngleDegrees =
+		enemy::getVisionHalfAngleDegrees();
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
 	const float collectibleAttachmentRadius =
@@ -1602,8 +1605,8 @@ void WallScene::update(uint64_t deltatime)
 				if (!isSphereTouchingEnemyVision(
 					beforeBossSphere.center,
 					beforeBossSrt.rot.y,
-					followerSettings.enemyVisionRange,
-					followerSettings.enemyVisionHalfAngleDegrees,
+					enemyVisionRange,
+					enemyVisionHalfAngleDegrees,
 					candidateSphere))
 				{
 					return;
@@ -2954,8 +2957,9 @@ void WallScene::update(uint64_t deltatime)
 
 void WallScene::draw(uint64_t deltatime)
 {
-	const FollowerCarSettings& followerSettings =
-		FollowerCar::getSettings();
+	const float enemyVisionRange = enemy::getVisionRange();
+	const float enemyVisionHalfAngleDegrees =
+		enemy::getVisionHalfAngleDegrees();
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
 	const float collectibleConnectionRadius =
@@ -3020,10 +3024,10 @@ void WallScene::draw(uint64_t deltatime)
 		[&](const SRT& enemySrt)
 	{
 		const float visionRange =
-			std::max(followerSettings.enemyVisionRange, 0.0f);
+			std::max(enemyVisionRange, 0.0f);
 		const float halfAngleRadians =
 			std::clamp(
-				followerSettings.enemyVisionHalfAngleDegrees,
+				enemyVisionHalfAngleDegrees,
 				0.0f,
 				180.0f) *
 			PI / 180.0f;
