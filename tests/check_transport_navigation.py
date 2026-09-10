@@ -1,0 +1,74 @@
+"""Run the C++ transport regression tests with map values from WallScene.cpp.
+
+Requires Python 3 and g++; no DirectX or generated files in the project tree.
+"""
+from pathlib import Path
+import math
+import re
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parent.parent
+scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
+header = (root / "scene/WallScene.h").read_text(encoding="utf-8-sig")
+
+
+def number(text):
+    text = text.strip().removesuffix("f")
+    return math.pi * float(text.split("*")[1]) if "PI" in text else float(text)
+
+
+def array(name):
+    start = scene.index(name)
+    return scene[start:scene.index(";", start)]
+
+
+def walls(name):
+    result = []
+    pattern = r"Vector3\(([^)]+)\),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^,}]+)"
+    for position, yaw, width, height, depth in re.findall(pattern, array(name)):
+        x, _, z = map(number, position.split(","))
+        result.append(f"{{ {{ {x}f, {z}f }}, {number(yaw)}f, {number(width)}f, {number(depth)}f }}")
+    return result
+
+
+def positions(name):
+    result = []
+    for position in re.findall(r"Vector3\(([^)]+)\)", array(name)):
+        x, _, z = map(number, position.split(","))
+        result.append(f"{{ {x}f, {z}f }}")
+    return result
+
+
+fixed = walls("FIXED_INTERIOR_WALL_SETTINGS")
+broken = walls("BREAKABLE_WALL_SETTINGS")
+assert len(fixed) == int(re.search(r"FIXED_INTERIOR_WALL_COUNT = (\d+)", header)[1])
+assert len(broken) == int(re.search(r"BREAKABLE_WALL_COUNT = (\d+)", header)[1])
+width = number(re.search(r"FIELD_SIZE_X = ([^;]+)", scene)[1])
+depth = number(re.search(r"FIELD_SIZE_Z = ([^;]+)", scene)[1])
+wall_depth = number(re.search(r"WALL_COLLISION_DEPTH = ([^;]+)", scene)[1])
+perimeter = [
+    f"{{ {{ 0, {-depth / 2}f }}, 0, {width + wall_depth * 2}f, {wall_depth}f }}",
+    f"{{ {{ 0, {depth / 2}f }}, 0, {width + wall_depth * 2}f, {wall_depth}f }}",
+    f"{{ {{ {-width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
+    f"{{ {{ {width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
+]
+base_x, _, base_z = map(number, re.search(r"PLAYER_START_POSITION\(([^)]+)\)", scene)[1].split(","))
+fixture = "\n".join([
+    "const std::vector<Wall> mapFixedWalls{ " + ",\n".join(perimeter + fixed) + " };",
+    "const std::vector<Wall> mapBreakableWalls{ " + ",\n".join(broken) + " };",
+    "const std::vector<Point> mapItems{ " + ",".join(positions("COLLECTIBLE_START_POSITIONS")) + " };",
+    "const std::vector<Point> mapEnemies{ " + ",".join(positions("BOSS_ENEMY_START_POSITIONS")) + " };",
+    f"const Point mapBase{{ {base_x}f, {base_z}f }};",
+])
+
+with tempfile.TemporaryDirectory(prefix="transport-check-") as temporary:
+    directory = Path(temporary)
+    (directory / "transport_map_fixture.h").write_text(fixture)
+    executable = directory / "transport_checks"
+    subprocess.run([
+        "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O2",
+        "-I", temporary, str(root / "tests/transport_navigation_tests.cpp"),
+        "-o", str(executable),
+    ], check=True)
+    subprocess.run([str(executable)], check=True)

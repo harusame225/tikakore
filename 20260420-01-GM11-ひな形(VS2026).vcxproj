@@ -219,6 +219,7 @@
     <ClInclude Include="system\stb_image.h" />
     <ClInclude Include="system\stb_perlin.h" />
     <ClInclude Include="system\transform.h" />
+    <ClInclude Include="system\TransportNavigation.h" />
     <ClInclude Include="system\TriangleDrawer.h" />
     <ClInclude Include="system\utility.h" />
   </ItemGroup>
