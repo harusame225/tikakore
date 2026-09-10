@@ -13,8 +13,8 @@ namespace
 		1.2f,	// playerSizeMultiplier: プレイヤーに対するモデルの大きさ
 		1.8f,	// attachmentRadiusMultiplier: 車を円形配置する半径
 		2.5f,	// connectionRadiusMultiplier: 黄色い自動接続サークルの半径
-		0.5f,	// transportSpeedMultiplier: フォロワー追従速度に掛ける通常運搬速度倍率
-		2.0f,	// fullCapacitySpeedMultiplier: 最大台数接続時に通常運搬速度へ掛ける倍率
+		0.2f,	// transportSpeedMultiplier: フォロワー追従速度に掛ける通常運搬速度倍率
+		1.5f,	// fullCapacitySpeedMultiplier: 最大台数接続時に通常運搬速度へ掛ける倍率
 		10.0f,	// arrivalDistance: 納品完了と判定する距離
 		10.0f	// labelHeightOffset: モデル上端から台数表示までの高さ
 	};
