@@ -88,6 +88,16 @@ namespace TransportNavigation
 	class Route
 	{
 	public:
+		// 敵の追跡でも同じ壁形状を使う。運搬ルートの状態は変更しない。
+		static std::vector<Point> plan(Point start, Point goal, float radius,
+			const std::vector<Wall>& walls)
+		{
+			Route planner;
+			planner.m_radius = std::max(radius, 0.0f);
+			planner.m_walls = walls;
+			return planner.findPath(start, goal);
+		}
+
 		void reset()
 		{
 			m_initialized = false;

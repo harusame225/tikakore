@@ -19,6 +19,7 @@
 #include "../gameobject/FollowerCar.h"
 #include "../gameobject/CollectibleItem.h"
 #include "../system/TransportNavigation.h"
+#include "../system/EnemyNavigation.h"
 
 
 class WallScene : public IScene
@@ -80,7 +81,7 @@ private:
 	std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
 	std::vector<TransportNavigation::Route> m_collectibleTransportRoutes;
 
-	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
+	std::array<EnemyNavigation::ChaseRoute, ENEMYMAX> m_enemyChaseRoutes;
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態
 
 	// 大型追跡敵ごとの体力と、被弾直後に赤く残す表示用体力。

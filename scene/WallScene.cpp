@@ -43,7 +43,7 @@ namespace {
 	constexpr int BOSS_TARGET_PLAYER = -1;
 	constexpr float BOSS_ENEMY_MOVE_PER_FRAME = 0.5f;
 	constexpr float BOSS_ENEMY_TURN_RATE = 0.4f;
-	constexpr int BOSS_ENEMY_VISION_SEGMENTS = 24;
+	constexpr int BOSS_ENEMY_VISION_SEGMENTS = 64;
 
 	struct BossEnemySettings
 	{
@@ -540,60 +540,15 @@ namespace {
 		return Vector3(v.x / length, 0, v.z / length);
 	}
 
-	// 敵モデルのY回転から、XZ平面上の正面方向を求める。
-	Vector3 getEnemyForwardDirection(float rotationY)
-	{
-		return Vector3(
-			-std::sin(rotationY),
-			0.0f,
-			-std::cos(rotationY));
-	}
-
-	// 対象の境界球が、敵正面の扇形視界へ触れているか判定する。
+	// 対象の境界球が、敵を中心とした円形視界へ触れているか判定する。
 	bool isSphereTouchingEnemyVision(
 		const Vector3& enemyCenter,
-		float enemyRotationY,
 		float visionRange,
-		float visionHalfAngleDegrees,
 		const GM31::GE::Collision::BoundingSphere& targetSphere)
 	{
-		Vector3 enemyToTarget = targetSphere.center - enemyCenter;
-		enemyToTarget.y = 0.0f;
-		const float targetDistance = lengthXZ(enemyToTarget);
-		const float targetRadius = std::max(targetSphere.radius, 0.0f);
-		const float safeVisionRange = std::max(visionRange, 0.0f);
-
-		if (targetDistance > safeVisionRange + targetRadius)
-		{
-			return false;
-		}
-
-		// 敵の中心へ重なるほど近い対象は、角度に関係なく視界へ触れている。
-		if (targetDistance <= targetRadius + 0.0001f)
-		{
-			return true;
-		}
-
-		const Vector3 targetDirection = normalizeXZ(enemyToTarget);
-		const Vector3 enemyForward =
-			getEnemyForwardDirection(enemyRotationY);
-		const float directionDot = std::clamp(
-			enemyForward.x * targetDirection.x +
-			enemyForward.z * targetDirection.z,
-			-1.0f,
-			1.0f);
-		const float halfAngleRadians =
-			std::clamp(visionHalfAngleDegrees, 0.0f, 180.0f) *
-			PI / 180.0f;
-		const float angularPadding = std::asin(std::clamp(
-			targetRadius / targetDistance,
-			0.0f,
-			1.0f));
-		const float touchingHalfAngle = std::min(
-			halfAngleRadians + angularPadding,
-			PI);
-
-		return directionDot >= std::cos(touchingHalfAngle);
+		return EnemyNavigation::touchesVision(
+			{ enemyCenter.x, enemyCenter.z }, visionRange,
+			{ targetSphere.center.x, targetSphere.center.z }, targetSphere.radius);
 	}
 
 	// 現在の投擲パラメータで、元の投擲より遠くならない最大水平距離を求める。
@@ -1299,8 +1254,6 @@ void WallScene::update(uint64_t deltatime)
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
 	const float enemyVisionRange = enemy::getVisionRange();
-	const float enemyVisionHalfAngleDegrees =
-		enemy::getVisionHalfAngleDegrees();
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
 	const float collectibleAttachmentRadius =
@@ -1525,14 +1478,20 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 
-	// 大型敵2体は発見前に停止し、正面の扇形視界へ触れた対象だけを追跡する。
+	// 生存中の敵専用の経路探索用データ。運搬経路の状態とは共有しない。
+	std::vector<TransportNavigation::Wall> enemyNavigationWalls;
+	enemyNavigationWalls.reserve(walldatas.size());
+	for (const auto& wallData : walldatas)
+	{
+		enemyNavigationWalls.push_back({
+			{ wallData.pos.x, wallData.pos.z },
+			wallData.rot.y, wallData.width, wallData.depth });
+	}
+
+	// 発見前は停止し、全方向の円形視界へ触れた対象だけを追跡する。
 	const size_t bossCount = std::min(
 		m_enemies.size(),
 		static_cast<size_t>(ENEMYMAX));
-	if (m_enemyAvoidSides.size() < bossCount)
-	{
-		m_enemyAvoidSides.resize(bossCount, 0);
-	}
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
 		auto& bossEnemy = m_enemies[bossIndex];
@@ -1540,6 +1499,7 @@ void WallScene::update(uint64_t deltatime)
 		{
 			// アイテム化後は敵AIも敵側の壁回避も更新しない。
 			m_bossEnemyTargetIndices[bossIndex] = BOSS_TARGET_NONE;
+			m_enemyChaseRoutes[bossIndex].reset();
 			bossEnemy->stopMove();
 			continue;
 		}
@@ -1593,9 +1553,7 @@ void WallScene::update(uint64_t deltatime)
 			{
 				if (!isSphereTouchingEnemyVision(
 					beforeBossSphere.center,
-					beforeBossSrt.rot.y,
 					enemyVisionRange,
-					enemyVisionHalfAngleDegrees,
 					candidateSphere))
 				{
 					return;
@@ -1637,7 +1595,7 @@ void WallScene::update(uint64_t deltatime)
 		if (!hasChaseTarget)
 		{
 			// 未発見中は移動と壁回避を完全に停止する。
-			m_enemyAvoidSides[bossIndex] = 0;
+			m_enemyChaseRoutes[bossIndex].reset();
 			bossEnemy->setWallAvoidSide(0);
 			bossEnemy->setWallHit(false);
 			bossEnemy->stopMove();
@@ -1645,79 +1603,23 @@ void WallScene::update(uint64_t deltatime)
 		}
 
 		SRT afterBossSrt = beforeBossSrt;
-		Vector3 bossToTarget =
-			chaseTargetPosition - beforeBossSphere.center;
-		bossToTarget.y = 0.0f;
-		const float targetDistance = lengthXZ(bossToTarget);
-
-		if (targetDistance > 0.0001f)
-		{
-			const float targetRotationY =
-				std::atan2(-bossToTarget.x, -bossToTarget.z);
-			float rotationDifference =
-				targetRotationY - afterBossSrt.rot.y;
-			if (rotationDifference > PI)
-			{
-				rotationDifference -= PI * 2.0f;
-			}
-			if (rotationDifference < -PI)
-			{
-				rotationDifference += PI * 2.0f;
-			}
-
-			afterBossSrt.rot.y +=
-				rotationDifference * BOSS_ENEMY_TURN_RATE;
-			if (afterBossSrt.rot.y > PI)
-			{
-				afterBossSrt.rot.y -= PI * 2.0f;
-			}
-			if (afterBossSrt.rot.y < -PI)
-			{
-				afterBossSrt.rot.y += PI * 2.0f;
-			}
-		}
-
 		const float bossFrameScale = std::clamp(
 			static_cast<float>(deltatime) / (1000.0f / 60.0f),
 			0.0f,
 			4.0f);
-		Vector3 bossMove =
-			getEnemyForwardDirection(afterBossSrt.rot.y) *
-			(BOSS_ENEMY_MOVE_PER_FRAME *
-				BOSS_ENEMY_SETTINGS.chaseSpeedRate *
-				bossFrameScale);
+		const float bossMoveDistance =
+			BOSS_ENEMY_MOVE_PER_FRAME *
+			BOSS_ENEMY_SETTINGS.chaseSpeedRate * bossFrameScale;
+		const TransportNavigation::Point routeMove =
+			m_enemyChaseRoutes[bossIndex].nextMove(
+				{ beforeBossSphere.center.x, beforeBossSphere.center.z },
+				{ chaseTargetPosition.x, chaseTargetPosition.z },
+				beforeBossSphere.radius, chaseTargetSphere.radius,
+				bossMoveDistance, enemyNavigationWalls);
+		const Vector3 bossMove(routeMove.x, 0.0f, routeMove.z);
 
-		const float stopDistance =
-			beforeBossSphere.radius + chaseTargetSphere.radius;
-		const float allowedMoveDistance = std::max(
-			targetDistance - stopDistance,
-			0.0f);
-		const float requestedMoveDistance = lengthXZ(bossMove);
-
-		if (requestedMoveDistance > allowedMoveDistance &&
-			requestedMoveDistance > 0.0001f)
-		{
-			bossMove = bossMove *
-				(allowedMoveDistance / requestedMoveDistance);
-		}
-
-		// 追跡開始後は、フォロワーと同じ前方判定・左右回避を使う。
-		const float bossLookAheadDistance = std::max(
-			lengthXZ(bossMove) * 8.0f,
-			beforeBossSphere.radius * 2.5f);
-		const int defaultAvoidSide =
-			(bossIndex % 2 == 0) ? 1 : -1;
-		bossMove = calculateFollowerStyleAvoidMove(
-			walldatas,
-			beforeBossSphere.radius,
-			beforeBossSphere.center,
-			bossMove,
-			bossLookAheadDistance,
-			defaultAvoidSide,
-			m_enemyAvoidSides[bossIndex]);
-		bossEnemy->setWallAvoidSide(m_enemyAvoidSides[bossIndex]);
-
-		// フォロワーと同じく、実際の壁接触で火花を出してから壁沿いへ滑らせる。
+		// 壁角の経由地点まで進む。見た目の回転を移動へ戻さず、左右の揺れを防ぐ。
+		// 接触時の火花は残すが、追加の壁押し出し・回避回転は行わない。
 		const bool wasBossWallHit = bossEnemy->isWallHit();
 		std::vector<WallCollision> bossWallCollisions =
 			checkWallCollision(
@@ -1749,12 +1651,6 @@ void WallScene::update(uint64_t deltatime)
 				wallToBoss);
 		}
 
-		bossMove = calculateWallSlidingMove(
-			walldatas,
-			beforeBossSphere.radius,
-			beforeBossSphere.center,
-			bossMove);
-
 		const Vector3 moveDirection = normalizeXZ(bossMove);
 		if (lengthXZ(moveDirection) > 0.0001f)
 		{
@@ -1771,9 +1667,12 @@ void WallScene::update(uint64_t deltatime)
 				rotationDifference += PI * 2.0f;
 			}
 
-			afterBossSrt.rot.y +=
-				rotationDifference *
-				std::min(0.2f * bossFrameScale, 1.0f);
+			// 1フレームに一度だけ、実際に進む方向へ回転する。
+			const float turnRate = 1.0f -
+				std::pow(1.0f - BOSS_ENEMY_TURN_RATE, bossFrameScale);
+			afterBossSrt.rot.y = std::remainder(
+				afterBossSrt.rot.y + rotationDifference * turnRate,
+				PI * 2.0f);
 		}
 
 		afterBossSrt.pos.x = beforeBossSrt.pos.x + bossMove.x;
@@ -2699,7 +2598,7 @@ void WallScene::update(uint64_t deltatime)
 				{
 					// 敵AI側の移動・壁回避・追跡状態を破棄し、位置と見た目だけを引き継ぐ。
 					m_bossEnemyTargetIndices[bossIndex] = BOSS_TARGET_NONE;
-					m_enemyAvoidSides[bossIndex] = 0;
+					m_enemyChaseRoutes[bossIndex].reset();
 					m_enemies[bossIndex]->setWallAvoidSide(0);
 					m_enemies[bossIndex]->setWallHit(false);
 					m_enemies[bossIndex]->stopMove();
@@ -2985,8 +2884,6 @@ void WallScene::update(uint64_t deltatime)
 void WallScene::draw(uint64_t deltatime)
 {
 	const float enemyVisionRange = enemy::getVisionRange();
-	const float enemyVisionHalfAngleDegrees =
-		enemy::getVisionHalfAngleDegrees();
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
 	const float collectibleConnectionRadius =
@@ -3046,70 +2943,39 @@ void WallScene::draw(uint64_t deltatime)
 	}
 
 
-	// 敵正面の視界を、地面に沿った扇形として表示する。
-	auto drawEnemyVisionSector =
+	// 発見判定と同じ中心・半径で、地面に沿う円形の視界を表示する。
+	auto drawEnemyVisionCircle =
 		[&](const SRT& enemySrt)
 	{
-		const float visionRange =
-			std::max(enemyVisionRange, 0.0f);
-		const float halfAngleRadians =
-			std::clamp(
-				enemyVisionHalfAngleDegrees,
-				0.0f,
-				180.0f) *
-			PI / 180.0f;
-		Vector3 sectorCenter = enemySrt.pos;
-		sectorCenter.y = m_field->GetHeight2(sectorCenter) + 1.5f;
+		const float visionRange = std::max(enemyVisionRange, 0.0f);
+		if (visionRange <= 0.0f) return;
+		const Vector3 circleCenter =
+			transformBSphere(m_localbsplayer, enemySrt).center;
 		const Matrix4x4 identityMtx = Matrix4x4::Identity;
 		const Color edgeColor(1.0f, 0.45f, 0.0f, 0.9f);
-		const Color innerColor(1.0f, 0.45f, 0.0f, 0.35f);
 
-		auto makeArcPoint =
-			[&](float angleOffset)
+		auto makeCirclePoint = [&](float angle)
 		{
-			const float directionAngle = enemySrt.rot.y + angleOffset;
-			Vector3 point =
-				enemySrt.pos +
-				getEnemyForwardDirection(directionAngle) * visionRange;
+			Vector3 point = circleCenter +
+				Vector3(std::cos(angle), 0.0f, std::sin(angle)) * visionRange;
 			point.y = m_field->GetHeight2(point) + 1.5f;
 			return point;
 		};
 
-		Vector3 previousPoint = makeArcPoint(-halfAngleRadians);
-		Segment leftEdge(sectorCenter, previousPoint);
-		leftEdge.SetWidth(3);
-		leftEdge.Draw(identityMtx, edgeColor);
-
+		Vector3 previousPoint = makeCirclePoint(0.0f);
 		for (int segmentIndex = 1;
 			segmentIndex <= BOSS_ENEMY_VISION_SEGMENTS;
 			++segmentIndex)
 		{
-			const float segmentRate =
+			const float angle = PI * 2.0f *
 				static_cast<float>(segmentIndex) /
 				static_cast<float>(BOSS_ENEMY_VISION_SEGMENTS);
-			const float angleOffset =
-				-halfAngleRadians +
-				halfAngleRadians * 2.0f * segmentRate;
-			const Vector3 currentPoint = makeArcPoint(angleOffset);
-
-			Segment arcSegment(previousPoint, currentPoint);
-			arcSegment.SetWidth(3);
-			arcSegment.Draw(identityMtx, edgeColor);
-
-			if (segmentIndex < BOSS_ENEMY_VISION_SEGMENTS &&
-				segmentIndex % 4 == 0)
-			{
-				Segment innerRay(sectorCenter, currentPoint);
-				innerRay.SetWidth(1);
-				innerRay.Draw(identityMtx, innerColor);
-			}
-
+			const Vector3 currentPoint = makeCirclePoint(angle);
+			Segment circleSegment(previousPoint, currentPoint);
+			circleSegment.SetWidth(3);
+			circleSegment.Draw(identityMtx, edgeColor);
 			previousPoint = currentPoint;
 		}
-
-		Segment rightEdge(sectorCenter, previousPoint);
-		rightEdge.SetWidth(3);
-		rightEdge.Draw(identityMtx, edgeColor);
 	};
 
 	// 生存中の大型敵だけを描画する。体力0の敵は同じ見た目の収集アイテムへ切り替わる。
@@ -3124,7 +2990,7 @@ void WallScene::draw(uint64_t deltatime)
 		}
 
 		const SRT bossSrt = m_enemies[bossIndex]->getSRT();
-		drawEnemyVisionSector(bossSrt);
+		drawEnemyVisionCircle(bossSrt);
 		Matrix4x4 bossWorldMtx = bossSrt.GetMatrix();
 		Renderer::SetWorldMatrix(&bossWorldMtx);
 
@@ -3816,8 +3682,7 @@ void WallScene::init()
 	m_enemies.reserve(ENEMYMAX);
 	g_enemySpeedRates.clear();
 	g_enemySpeedRates.reserve(ENEMYMAX);
-	m_enemyAvoidSides.clear();
-	m_enemyAvoidSides.reserve(ENEMYMAX);
+	for (auto& route : m_enemyChaseRoutes) route.reset();
 	m_playerEnemyCollisionStates.clear();
 	m_playerEnemyCollisionStates.reserve(ENEMYMAX);
 	m_bossEnemyHealth.fill(0);
@@ -3846,7 +3711,6 @@ void WallScene::init()
 		bossEnemy->setSRT(bossSrt);
 		m_enemies.push_back(std::move(bossEnemy));
 		g_enemySpeedRates.push_back(BOSS_ENEMY_SETTINGS.chaseSpeedRate);
-		m_enemyAvoidSides.push_back(0);
 		m_playerEnemyCollisionStates.push_back(0);
 		m_bossEnemyHealth[bossIndex] = BOSS_ENEMY_SETTINGS.maxHealth;
 		m_bossEnemyDamageBarHealth[bossIndex] =

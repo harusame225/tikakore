@@ -7,19 +7,14 @@
 
 namespace
 {
-	// 敵の扇形視界の大きさはここで調整する。
+	// 敵を中心とした円形視界の半径。大きいほど遠くまで発見する（0で無効）。
+	// 表示サークルとプレイヤー・フォロワーの発見判定が同じ数値を使う。
 	constexpr float ENEMY_VISION_RANGE = 100.0f;
-	constexpr float ENEMY_VISION_HALF_ANGLE_DEGREES = 45.0f;
 }
 
 float enemy::getVisionRange()
 {
 	return ENEMY_VISION_RANGE;
-}
-
-float enemy::getVisionHalfAngleDegrees()
-{
-	return ENEMY_VISION_HALF_ANGLE_DEGREES;
 }
 
 void enemy::init() {

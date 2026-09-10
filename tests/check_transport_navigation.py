@@ -1,4 +1,4 @@
-"""Run the C++ transport regression tests with map values from WallScene.cpp.
+"""Run the C++ transport/enemy regression tests with map values from WallScene.cpp.
 
 Requires Python 3 and g++; no DirectX or generated files in the project tree.
 """
@@ -65,10 +65,11 @@ fixture = "\n".join([
 with tempfile.TemporaryDirectory(prefix="transport-check-") as temporary:
     directory = Path(temporary)
     (directory / "transport_map_fixture.h").write_text(fixture)
-    executable = directory / "transport_checks"
-    subprocess.run([
-        "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O2",
-        "-I", temporary, str(root / "tests/transport_navigation_tests.cpp"),
-        "-o", str(executable),
-    ], check=True)
-    subprocess.run([str(executable)], check=True)
+    for source in ("transport_navigation_tests.cpp", "enemy_navigation_tests.cpp"):
+        executable = directory / Path(source).stem
+        subprocess.run([
+            "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O2",
+            "-I", temporary, str(root / "tests" / source),
+            "-o", str(executable),
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
