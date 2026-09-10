@@ -72,7 +72,6 @@ private:
 	std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
 
 	std::vector<int> m_enemyAvoidSides;				// 敵ごとの壁回避方向（-1:右、0:なし、1:左）
-	std::vector<int> m_enemyAvoidClearFrames;		// 壁が見えなくなってから回避を解除するまでのフレーム数
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態
 
 	// 大型追跡敵ごとの体力と、被弾直後に赤く残す表示用体力。

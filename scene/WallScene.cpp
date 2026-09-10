@@ -50,7 +50,6 @@ namespace {
 	{
 		float scale;
 		float chaseSpeedRate;
-		int wallAvoidReleaseClearFrames;
 		int maxHealth;
 		int thrownCarDamage;
 		int defeatedCollectibleRequiredFollowerCount;
@@ -66,7 +65,6 @@ namespace {
 	{
 		2.5f,		// scale: プレイヤーモデルに対する大きさ
 		0.30f,		// chaseSpeedRate: 通常の敵移動量に掛ける低速倍率
-		18,			// wallAvoidReleaseClearFrames: 壁が見えなくなっても回避方向を保つ時間
 		5,			// maxHealth: 最大体力
 		1,			// thrownCarDamage: 投擲1回の攻撃力
 		3,			// defeatedCollectibleRequiredFollowerCount: 倒した敵の運搬に必要な台数
@@ -1143,6 +1141,72 @@ namespace {
 		return false;
 	}
 
+	// フォロワーと追跡中の敵で共有する、前方の壁を左右へ避ける処理。
+	Vector3 calculateFollowerStyleAvoidMove(
+		const std::vector<WallData>& walldatas,
+		float radius,
+		const Vector3& pos,
+		const Vector3& requestedMove,
+		float lookAheadDistance,
+		int defaultSide,
+		int& avoidSide)
+	{
+		Vector3 avoidingMove = requestedMove;
+		const Vector3 requestedDirection = normalizeXZ(requestedMove);
+		const bool wallAhead =
+			lengthXZ(requestedDirection) > 0.0001f &&
+			isWallPathBlocked(
+				walldatas,
+				radius,
+				pos,
+				requestedDirection * lookAheadDistance,
+				4);
+
+		if (wallAhead)
+		{
+			if (avoidSide == 0)
+			{
+				avoidSide = (defaultSide < 0) ? -1 : 1;
+			}
+
+			Vector3 avoidMove(0, 0, 0);
+			bool foundAvoidMove = findAvoidMove(
+				walldatas,
+				radius,
+				pos,
+				requestedMove,
+				lookAheadDistance,
+				avoidSide,
+				avoidMove);
+
+			// 選んだ側が塞がっていれば、フォロワーと同じく反対側を試す。
+			if (!foundAvoidMove)
+			{
+				avoidSide *= -1;
+				foundAvoidMove = findAvoidMove(
+					walldatas,
+					radius,
+					pos,
+					requestedMove,
+					lookAheadDistance,
+					avoidSide,
+					avoidMove);
+			}
+
+			if (foundAvoidMove)
+			{
+				avoidingMove = avoidMove;
+			}
+		}
+		else
+		{
+			// 壁が前方から外れた時点で、回避方向をすぐ解除する。
+			avoidSide = 0;
+		}
+
+		return avoidingMove;
+	}
+
 	// 移動物をひとつの球として扱い、壁を先読みして左右へ回り込ませる。
 	Vector3 calculateWallAvoidingMove(
 		std::vector<WallData>& walldatas,
@@ -1540,10 +1604,6 @@ void WallScene::update(uint64_t deltatime)
 	{
 		m_enemyAvoidSides.resize(bossCount, 0);
 	}
-	if (m_enemyAvoidClearFrames.size() < bossCount)
-	{
-		m_enemyAvoidClearFrames.resize(bossCount, 0);
-	}
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
 		auto& bossEnemy = m_enemies[bossIndex];
@@ -1649,7 +1709,6 @@ void WallScene::update(uint64_t deltatime)
 		{
 			// 未発見中は移動と壁回避を完全に停止する。
 			m_enemyAvoidSides[bossIndex] = 0;
-			m_enemyAvoidClearFrames[bossIndex] = 0;
 			bossEnemy->setWallAvoidSide(0);
 			bossEnemy->setWallHit(false);
 			bossEnemy->stopMove();
@@ -1713,33 +1772,96 @@ void WallScene::update(uint64_t deltatime)
 				(allowedMoveDistance / requestedMoveDistance);
 		}
 
-		// 追跡開始後だけ、敵ごとに保持した側から壁を回り込む。
+		// 追跡開始後は、フォロワーと同じ前方判定・左右回避を使う。
 		const float bossLookAheadDistance = std::max(
 			lengthXZ(bossMove) * 8.0f,
 			beforeBossSphere.radius * 2.5f);
 		const int defaultAvoidSide =
 			(bossIndex % 2 == 0) ? 1 : -1;
-		bossMove = calculateWallAvoidingMove(
+		bossMove = calculateFollowerStyleAvoidMove(
 			walldatas,
 			beforeBossSphere.radius,
 			beforeBossSphere.center,
 			bossMove,
 			bossLookAheadDistance,
 			defaultAvoidSide,
-			m_enemyAvoidSides[bossIndex],
-			&m_enemyAvoidClearFrames[bossIndex],
-			BOSS_ENEMY_SETTINGS.wallAvoidReleaseClearFrames);
+			m_enemyAvoidSides[bossIndex]);
+		bossEnemy->setWallAvoidSide(m_enemyAvoidSides[bossIndex]);
+
+		// フォロワーと同じく、実際の壁接触で火花を出してから壁沿いへ滑らせる。
+		const bool wasBossWallHit = bossEnemy->isWallHit();
+		std::vector<WallCollision> bossWallCollisions =
+			checkWallCollision(
+				walldatas,
+				beforeBossSphere.radius,
+				beforeBossSphere.center,
+				bossMove);
+		const bool bossHitWall = !bossWallCollisions.empty();
+
+		if (bossHitWall && !wasBossWallHit)
+		{
+			const WallCollision& bossWallCollision =
+				bossWallCollisions.front();
+			Vector3 wallToBoss =
+				beforeBossSphere.center -
+				bossWallCollision.intersectionPoint;
+			wallToBoss.y = 0.0f;
+
+			if (lengthXZ(wallToBoss) <= 0.0001f)
+			{
+				wallToBoss = bossMove * -1.0f;
+			}
+
+			Vector3 sparkPosition =
+				bossWallCollision.intersectionPoint;
+			sparkPosition.y += beforeBossSphere.radius * 0.15f;
+			m_collisionParticles.Emit(
+				sparkPosition,
+				wallToBoss);
+		}
+
+		bossMove = calculateWallSlidingMove(
+			walldatas,
+			beforeBossSphere.radius,
+			beforeBossSphere.center,
+			bossMove);
+
+		const Vector3 moveDirection = normalizeXZ(bossMove);
+		if (lengthXZ(moveDirection) > 0.0001f)
+		{
+			const float targetRotation =
+				std::atan2(-moveDirection.x, -moveDirection.z);
+			float rotationDifference =
+				targetRotation - afterBossSrt.rot.y;
+			while (rotationDifference > PI)
+			{
+				rotationDifference -= PI * 2.0f;
+			}
+			while (rotationDifference < -PI)
+			{
+				rotationDifference += PI * 2.0f;
+			}
+
+			afterBossSrt.rot.y +=
+				rotationDifference *
+				std::min(0.2f * bossFrameScale, 1.0f);
+		}
 
 		afterBossSrt.pos.x = beforeBossSrt.pos.x + bossMove.x;
 		afterBossSrt.pos.z = beforeBossSrt.pos.z + bossMove.z;
-		if (lengthXZ(bossMove) > 0.0001f)
-		{
-			afterBossSrt.rot.y =
-				std::atan2(-bossMove.x, -bossMove.z);
-		}
 		afterBossSrt.pos.y = m_field->GetHeight2(afterBossSrt.pos);
 		bossEnemy->setMove(bossMove);
 		bossEnemy->setSRT(afterBossSrt);
+
+		const GM31::GE::Collision::BoundingSphere updatedBossSphere =
+			transformBSphere(m_localbsplayer, afterBossSrt);
+		bossEnemy->setWallHit(
+			bossHitWall ||
+			hasWallCollision(
+				walldatas,
+				updatedBossSphere.radius,
+				updatedBossSphere.center,
+				Vector3(0, 0, 0)));
 	}
 
 	// プレイヤー後方に、10台が固まって集まる中心位置を作る。
@@ -2629,7 +2751,6 @@ void WallScene::update(uint64_t deltatime)
 					// 敵AI側の移動・壁回避・追跡状態を破棄し、位置と見た目だけを引き継ぐ。
 					m_bossEnemyTargetIndices[bossIndex] = BOSS_TARGET_NONE;
 					m_enemyAvoidSides[bossIndex] = 0;
-					m_enemyAvoidClearFrames[bossIndex] = 0;
 					m_enemies[bossIndex]->setWallAvoidSide(0);
 					m_enemies[bossIndex]->setWallHit(false);
 					m_enemies[bossIndex]->stopMove();
@@ -2732,63 +2853,20 @@ void WallScene::update(uint64_t deltatime)
 			followerMove =
 				followDirection * moveDistance;
 
-			// フォロワーだけは進行方向を先読みし、壁があれば左右へ回り込む。
-			// 同じ壁の前で左右が切り替わり続けないよう、車ごとに回避側を保持する。
+			// 敵も同じ共有処理を使い、壁が前方にある間だけ左右へ回り込む。
 			const float lookAheadDistance = std::max(
 				moveDistance * 8.0f,
 				followerSphere.radius * 2.5f);
-			const bool wallAhead = isWallPathBlocked(
+			const int defaultAvoidSide =
+				(followerIndex % 2 == 0) ? 1 : -1;
+			followerMove = calculateFollowerStyleAvoidMove(
 				walldatas,
 				followerSphere.radius,
 				followerSphere.center,
-				followDirection * lookAheadDistance,
-				4);
-
-			int avoidSide = m_followerAvoidSides[followerIndex];
-
-			if (wallAhead)
-			{
-				if (avoidSide == 0)
-				{
-					// 集団全体が同じ方向へ偏らないよう、初期回避側を交互にする。
-					avoidSide = (followerIndex % 2 == 0) ? 1 : -1;
-				}
-
-				Vector3 avoidMove(0, 0, 0);
-				bool foundAvoidMove = findAvoidMove(
-					walldatas,
-					followerSphere.radius,
-					followerSphere.center,
-					followerMove,
-					lookAheadDistance,
-					avoidSide,
-					avoidMove);
-
-				// 選んだ側が塞がっていれば反対側を試す。
-				if (!foundAvoidMove)
-				{
-					avoidSide *= -1;
-					foundAvoidMove = findAvoidMove(
-						walldatas,
-						followerSphere.radius,
-						followerSphere.center,
-						followerMove,
-						lookAheadDistance,
-						avoidSide,
-						avoidMove);
-				}
-
-				if (foundAvoidMove)
-				{
-					followerMove = avoidMove;
-				}
-			}
-			else
-			{
-				avoidSide = 0;
-			}
-
-			m_followerAvoidSides[followerIndex] = avoidSide;
+				followerMove,
+				lookAheadDistance,
+				defaultAvoidSide,
+				m_followerAvoidSides[followerIndex]);
 
 			// 回避しきれず実際に壁へ触れる場合も、接触した瞬間に火花を出す。
 			std::vector<WallCollision> followerWallCollisions =
@@ -3743,8 +3821,6 @@ void WallScene::init()
 	g_enemySpeedRates.reserve(ENEMYMAX);
 	m_enemyAvoidSides.clear();
 	m_enemyAvoidSides.reserve(ENEMYMAX);
-	m_enemyAvoidClearFrames.clear();
-	m_enemyAvoidClearFrames.reserve(ENEMYMAX);
 	m_playerEnemyCollisionStates.clear();
 	m_playerEnemyCollisionStates.reserve(ENEMYMAX);
 	m_bossEnemyHealth.fill(0);
@@ -3774,7 +3850,6 @@ void WallScene::init()
 		m_enemies.push_back(std::move(bossEnemy));
 		g_enemySpeedRates.push_back(BOSS_ENEMY_SETTINGS.chaseSpeedRate);
 		m_enemyAvoidSides.push_back(0);
-		m_enemyAvoidClearFrames.push_back(0);
 		m_playerEnemyCollisionStates.push_back(0);
 		m_bossEnemyHealth[bossIndex] = BOSS_ENEMY_SETTINGS.maxHealth;
 		m_bossEnemyDamageBarHealth[bossIndex] =
