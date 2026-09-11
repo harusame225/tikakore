@@ -1150,6 +1150,9 @@ WallScene::WallScene()
 
 void WallScene::update(uint64_t deltatime)
 {
+	// リザルト中はプレイヤー・敵・運搬・入力の更新を停止する。
+	if (m_isResult) return;
+
 	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
 	const EnemySettings& enemySettings = enemy::getSettings();
 	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
@@ -1196,9 +1199,21 @@ void WallScene::update(uint64_t deltatime)
 		if (input.IsKeyPressed(DIK_RETURN))
 		{
 			m_isTitle = false;
+			m_gameTimer.start();
 		}
 
 		// タイトル中はゲームを更新しない
+		return;
+	}
+
+	// 制限時間はゲーム中だけ進める。0になったフレームからリザルトへ切り替える。
+	m_gameTimer.update(deltatime);
+	if (m_gameTimer.hasExpired())
+	{
+		m_isResult = true;
+		m_resultCollectedItemCount = static_cast<size_t>(std::count_if(
+			m_collectibleItems.begin(), m_collectibleItems.end(),
+			[](const auto& item) { return item && item->isDelivered(); }));
 		return;
 	}
 
@@ -2729,6 +2744,23 @@ void WallScene::update(uint64_t deltatime)
 
 void WallScene::draw(uint64_t deltatime)
 {
+	// 通常の3D描画を行わず、時間切れのリザルト画面へ遷移する。
+	if (m_isResult)
+	{
+		drawTimer();
+		if (m_resultTextRenderer)
+		{
+			const float width = static_cast<float>(Application::GetWidth());
+			const float height = static_cast<float>(Application::GetHeight());
+			const std::string resultText = "RESULT\n\nTIME UP\n\nCollected items: " +
+				std::to_string(m_resultCollectedItemCount);
+			m_resultTextRenderer->DrawString(resultText,
+				D2D1::RectF(0.0f, height * 0.25f, width, height),
+				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+		}
+		return;
+	}
+
 	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
 	const EnemySettings& enemySettings = enemy::getSettings();
 	const float enemyVisionRange = enemy::getVisionRange();
@@ -3262,10 +3294,28 @@ void WallScene::draw(uint64_t deltatime)
 				true);
 		}
 	}
+	// ワールドとアイテムの文字より後に描き、左上へ常に白く表示する。
+	drawTimer();
+}
+
+void WallScene::drawTimer()
+{
+	if (!m_timerTextRenderer) return;
+	const TimerSettings& settings = Timer::getSettings();
+	m_timerTextRenderer->DrawString(m_gameTimer.getDisplayText(),
+		D2D1::RectF(settings.left, settings.top,
+			static_cast<float>(Application::GetWidth()),
+			settings.top + std::max(settings.fontSize, 1.0f) * 2.0f),
+		D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 }
 
 void WallScene::init()
 {
+	m_isTitle = true;
+	m_isResult = false;
+	m_resultCollectedItemCount = 0;
+	m_gameTimer.reset();
+
 	const EnemySettings& enemySettings = enemy::getSettings();
 	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
 	const FollowerCarSettings& followerSettings =
@@ -3309,6 +3359,25 @@ void WallScene::init()
 		m_collectibleTextRenderer->Init(Renderer::GetSwapChain())))
 	{
 		m_collectibleTextRenderer.reset();
+	}
+
+	// タイマーは左寄せの白文字。大きさ・位置・時間はsystem/Timer.cppで調整する。
+	FontData timerFont = collectibleFont;
+	timerFont.fontSize = std::max(Timer::getSettings().fontSize, 1.0f);
+	timerFont.textAlignment = DWRITE_TEXT_ALIGNMENT_LEADING;
+	timerFont.Color = D2D1::ColorF(D2D1::ColorF::White);
+	m_timerTextRenderer = std::make_unique<DirectWrite>(timerFont);
+	if (FAILED(m_timerTextRenderer->Init(Renderer::GetSwapChain())))
+	{
+		m_timerTextRenderer.reset();
+	}
+
+	FontData resultFont = collectibleFont;
+	resultFont.fontSize = 48.0f;
+	m_resultTextRenderer = std::make_unique<DirectWrite>(resultFont);
+	if (FAILED(m_resultTextRenderer->Init(Renderer::GetSwapChain())))
+	{
+		m_resultTextRenderer.reset();
 	}
 
 	// ローカル軸表示用線分の初期化
@@ -3666,6 +3735,17 @@ void WallScene::init()
 
 void WallScene::dispose()
 {
+	if (m_timerTextRenderer)
+	{
+		m_timerTextRenderer->Shutdown();
+		m_timerTextRenderer.reset();
+	}
+	if (m_resultTextRenderer)
+	{
+		m_resultTextRenderer->Shutdown();
+		m_resultTextRenderer.reset();
+	}
+
 	for (auto& collectible : m_collectibleItems)
 	{
 		if (collectible)

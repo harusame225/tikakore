@@ -1,0 +1,32 @@
+﻿#pragma once
+
+#include <cstdint>
+#include <string>
+
+// 時間・文字サイズ・左上からの位置は Timer.cpp で調整する。
+struct TimerSettings
+{
+	uint64_t durationMilliseconds;
+	float fontSize;
+	float left;
+	float top;
+};
+
+// 描画には依存しないカウントダウン。deltaはゲーム更新と同じミリ秒単位。
+class Timer
+{
+public:
+	static const TimerSettings& getSettings();
+	explicit Timer(uint64_t durationMilliseconds = getSettings().durationMilliseconds);
+	void reset();
+	void start();
+	void update(uint64_t deltaMilliseconds);
+	bool hasExpired() const;
+	uint64_t getRemainingMilliseconds() const;
+	std::string getDisplayText() const;
+
+private:
+	uint64_t m_durationMilliseconds;
+	uint64_t m_remainingMilliseconds;
+	bool m_started{ false };
+};
