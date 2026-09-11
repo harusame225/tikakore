@@ -12,7 +12,7 @@ struct TimerSettings
 	float top;
 };
 
-// 描画には依存しないカウントダウン。deltaはゲーム更新と同じミリ秒単位。
+// 描画には依存しないカウントダウン。ゲーム更新と同じマイクロ秒を受け取る。
 class Timer
 {
 public:
@@ -20,7 +20,7 @@ public:
 	explicit Timer(uint64_t durationMilliseconds = getSettings().durationMilliseconds);
 	void reset();
 	void start();
-	void update(uint64_t deltaMilliseconds);
+	void updateMicroseconds(uint64_t deltaMicroseconds);
 	bool hasExpired() const;
 	uint64_t getRemainingMilliseconds() const;
 	std::string getDisplayText() const;
@@ -28,5 +28,6 @@ public:
 private:
 	uint64_t m_durationMilliseconds;
 	uint64_t m_remainingMilliseconds;
+	uint64_t m_subMillisecondMicroseconds{ 0 };
 	bool m_started{ false };
 };
