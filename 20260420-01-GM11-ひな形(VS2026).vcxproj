@@ -164,6 +164,7 @@
     <ClInclude Include="system\BoxDrawer.h" />
     <ClInclude Include="system\C3DShape.h" />
     <ClInclude Include="system\camera.h" />
+    <ClInclude Include="system\Timer.h" />
     <ClInclude Include="system\CAnimationData.h" />
     <ClInclude Include="system\CAnimationMesh.h" />
     <ClInclude Include="system\CAnimationMeshBlender.h" />
@@ -240,6 +241,7 @@
     <ClCompile Include="system\BoxDrawer.cpp" />
     <ClCompile Include="system\C3DShape.cpp" />
     <ClCompile Include="system\camera.cpp" />
+    <ClCompile Include="system\Timer.cpp" />
     <ClCompile Include="system\CAnimationData.cpp" />
     <ClCompile Include="system\CAnimationMesh.cpp" />
     <ClCompile Include="system\CAnimationMeshBlender.cpp" />

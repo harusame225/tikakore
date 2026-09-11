@@ -12,6 +12,7 @@
 #include "../system/CollisionParticleSystem.h"
 #include "../system/CSprite.h"
 #include "../system/DirectWrite.h"
+#include "../system/Timer.h"
 #include "../gameobject/player.h"
 #include "../gameobject/field.h"
 #include "../gameobject/wall.h"
@@ -58,7 +59,14 @@ public:
 	void DebugFieldUnduration();
 
 private:
+	void drawTimer();
+
 	bool m_isTitle = true;
+	bool m_isResult{ false };
+	Timer m_gameTimer;
+	size_t m_resultCollectedItemCount{};
+	std::unique_ptr<DirectWrite> m_timerTextRenderer;
+	std::unique_ptr<DirectWrite> m_resultTextRenderer;
 	std::unique_ptr<CSprite> m_titleSprite;
 	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;
 
