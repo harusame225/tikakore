@@ -38,6 +38,9 @@ namespace {
 
 	constexpr int BOSS_TARGET_NONE = -2;
 	constexpr int BOSS_TARGET_PLAYER = -1;
+	// マップ台紙とゲーム内の床で共有するフィールドサイズ。
+	constexpr float MAP_FIELD_SIZE_X = 1000.0f;
+	constexpr float MAP_FIELD_SIZE_Z = 1000.0f;
 
 	// 添付マップの黄色い星に合わせた収集アイテム4個の初期位置。
 	const std::array<Vector3, WallScene::COLLECTIBLE_ITEM_COUNT>
@@ -179,6 +182,104 @@ namespace {
 		Color(0.10f, 0.11f, 0.14f, 1.0f),		// 環境光の色と強さ
 		Color(0.015f, 0.020f, 0.035f, 1.0f)	// 背景色
 	};
+
+	struct FloorGridSettings
+	{
+		bool visible;
+		float smallCellSize;
+		int majorLineEverySmallCells;
+		float heightOffset;
+		float minorLineWidth;
+		float majorLineWidth;
+		float centerLineWidth;
+		Color minorLineColor;
+		Color majorLineColor;
+		Color centerLineColor;
+	};
+
+	// ゲーム内の床マス目。台紙と同じく小マス50、太線100にしている。
+	// 1マスの大きさ・線の太さ・色・床からの高さはここで調整する。
+	const FloorGridSettings FLOOR_GRID_SETTINGS
+	{
+		true,	// visible: falseで床のマス目を非表示
+		50.0f,	// smallCellSize: 細い線1マスのワールド座標上の大きさ
+		2,		// majorLineEverySmallCells: 2マスごとに太線（50 * 2 = 100）
+		0.6f,	// heightOffset: 床との重なりによるちらつきを防ぐ高さ
+		1.0f,	// minorLineWidth: 50間隔の線の太さ
+		2.5f,	// majorLineWidth: 100間隔の線の太さ
+		3.5f,	// centerLineWidth: X=0、Z=0の線の太さ
+		Color(0.22f, 0.28f, 0.32f, 0.55f),	// 50間隔の線の色
+		Color(0.78f, 0.82f, 0.86f, 0.85f),	// 100間隔の線の色
+		Color(0.15f, 0.45f, 1.0f, 0.95f)	// X=0、Z=0の中心線の色
+	};
+
+	void drawFloorGrid(field& mapField)
+	{
+		if (!FLOOR_GRID_SETTINGS.visible)
+		{
+			return;
+		}
+
+		const float cellSize =
+			std::max(FLOOR_GRID_SETTINGS.smallCellSize, 1.0f);
+		const int majorInterval =
+			std::max(FLOOR_GRID_SETTINGS.majorLineEverySmallCells, 1);
+		const int xCellCount =
+			std::max(static_cast<int>(std::floor(MAP_FIELD_SIZE_X / cellSize)), 1);
+		const int zCellCount =
+			std::max(static_cast<int>(std::floor(MAP_FIELD_SIZE_Z / cellSize)), 1);
+		const float halfSizeX = MAP_FIELD_SIZE_X * 0.5f;
+		const float halfSizeZ = MAP_FIELD_SIZE_Z * 0.5f;
+		const Matrix4x4 identityMtx = Matrix4x4::Identity;
+
+		auto drawGridLine =
+			[&](Vector3 start, Vector3 end, int lineIndex, float coordinate)
+		{
+			start.y = mapField.GetHeight2(start) +
+				FLOOR_GRID_SETTINGS.heightOffset;
+			end.y = mapField.GetHeight2(end) +
+				FLOOR_GRID_SETTINGS.heightOffset;
+
+			const bool isCenterLine = std::abs(coordinate) < 0.001f;
+			const bool isMajorLine = lineIndex % majorInterval == 0;
+			const float lineWidth = isCenterLine
+				? FLOOR_GRID_SETTINGS.centerLineWidth
+				: (isMajorLine
+					? FLOOR_GRID_SETTINGS.majorLineWidth
+					: FLOOR_GRID_SETTINGS.minorLineWidth);
+			const Color lineColor = isCenterLine
+				? FLOOR_GRID_SETTINGS.centerLineColor
+				: (isMajorLine
+					? FLOOR_GRID_SETTINGS.majorLineColor
+					: FLOOR_GRID_SETTINGS.minorLineColor);
+
+			Segment gridLine(start, end);
+			gridLine.SetWidth(std::max(lineWidth, 1.0f));
+			gridLine.Draw(identityMtx, lineColor);
+		};
+
+		for (int xIndex = 0; xIndex <= xCellCount; ++xIndex)
+		{
+			const float x = -halfSizeX +
+				cellSize * static_cast<float>(xIndex);
+			drawGridLine(
+				Vector3(x, 0.0f, -halfSizeZ),
+				Vector3(x, 0.0f, halfSizeZ),
+				xIndex,
+				x);
+		}
+
+		for (int zIndex = 0; zIndex <= zCellCount; ++zIndex)
+		{
+			const float z = -halfSizeZ +
+				cellSize * static_cast<float>(zIndex);
+			drawGridLine(
+				Vector3(-halfSizeX, 0.0f, z),
+				Vector3(halfSizeX, 0.0f, z),
+				zIndex,
+				z);
+		}
+	}
 
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
@@ -2819,6 +2920,8 @@ void WallScene::draw(uint64_t deltatime)
 	}*/
 
 	m_field->draw(deltatime);
+	// マップ台紙と同じ50単位のマス目を床へ重ねる。
+	drawFloorGrid(*m_field);
 
 	// プレイヤーモデル
 	{
@@ -3502,16 +3605,15 @@ void WallScene::resetGame()
 	m_player->init();
 
 	m_field = std::make_unique<field>(this);
+	m_field->setsize(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z);
 	m_field->init();
 
 
 	// 添付マップに合わせて、外周・固定壁・破壊壁を生成する。
-	constexpr float FIELD_SIZE_X = 1000.0f;
-	constexpr float FIELD_SIZE_Z = 1000.0f;
 	constexpr float BOUNDARY_WALL_HEIGHT = 100.0f;
 	constexpr float BOUNDARY_WALL_CENTER_Y = BOUNDARY_WALL_HEIGHT * 0.5f;
-	constexpr float FIELD_HALF_SIZE_X = FIELD_SIZE_X * 0.5f;
-	constexpr float FIELD_HALF_SIZE_Z = FIELD_SIZE_Z * 0.5f;
+	constexpr float FIELD_HALF_SIZE_X = MAP_FIELD_SIZE_X * 0.5f;
+	constexpr float FIELD_HALF_SIZE_Z = MAP_FIELD_SIZE_Z * 0.5f;
 	const Vector3 PLAYER_START_POSITION(-380.0f, 0.0f, 375.0f);
 	for (int wallSlot = 0;
 		wallSlot < BREAKABLE_WALL_COUNT;
@@ -3550,7 +3652,7 @@ void WallScene::resetGame()
 				wallSrt.pos = Vector3(
 					0.0f, BOUNDARY_WALL_CENTER_Y, -FIELD_HALF_SIZE_Z);
 				m_walls[wcnt]->setwidth(
-					FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
+					MAP_FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
 				break;
 
 			case 1:
@@ -3558,7 +3660,7 @@ void WallScene::resetGame()
 				wallSrt.pos = Vector3(
 					0.0f, BOUNDARY_WALL_CENTER_Y, FIELD_HALF_SIZE_Z);
 				m_walls[wcnt]->setwidth(
-					FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
+					MAP_FIELD_SIZE_X + WALL_COLLISION_DEPTH * 2.0f);
 				break;
 
 			case 2:
@@ -3567,7 +3669,7 @@ void WallScene::resetGame()
 					-FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
 				wallSrt.rot.y = PI * 0.5f;
 				m_walls[wcnt]->setwidth(
-					FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
+					MAP_FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
 				break;
 
 			case 3:
@@ -3576,7 +3678,7 @@ void WallScene::resetGame()
 					FIELD_HALF_SIZE_X, BOUNDARY_WALL_CENTER_Y, 0.0f);
 				wallSrt.rot.y = PI * 0.5f;
 				m_walls[wcnt]->setwidth(
-					FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
+					MAP_FIELD_SIZE_Z + WALL_COLLISION_DEPTH * 2.0f);
 				break;
 			}
 		}
