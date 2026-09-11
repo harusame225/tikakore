@@ -1150,8 +1150,15 @@ WallScene::WallScene()
 
 void WallScene::update(uint64_t deltatime)
 {
-	// リザルト中はプレイヤー・敵・運搬・入力の更新を停止する。
-	if (m_isResult) return;
+	// リザルト中はEnterだけ受け付け、初期配置を復元してタイトルへ戻す。
+	if (m_isResult)
+	{
+		if (CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN))
+		{
+			resetGame();
+		}
+		return;
+	}
 
 	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
 	const EnemySettings& enemySettings = enemy::getSettings();
@@ -1195,8 +1202,8 @@ void WallScene::update(uint64_t deltatime)
 	{
 		auto& input = CInputManager::GetInstance();
 
-		// Enterでゲーム開始
-		if (input.IsKeyPressed(DIK_RETURN))
+		// 押した瞬間だけ開始。リザルトからのEnter長押しで再開させない。
+		if (input.IsKeyTriggered(DIK_RETURN))
 		{
 			m_isTitle = false;
 			m_gameTimer.start();
@@ -1207,7 +1214,7 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	// 制限時間はゲーム中だけ進める。0になったフレームからリザルトへ切り替える。
-	m_gameTimer.update(deltatime);
+	m_gameTimer.updateMicroseconds(deltatime);
 	if (m_gameTimer.hasExpired())
 	{
 		m_isResult = true;
@@ -2753,7 +2760,8 @@ void WallScene::draw(uint64_t deltatime)
 			const float width = static_cast<float>(Application::GetWidth());
 			const float height = static_cast<float>(Application::GetHeight());
 			const std::string resultText = "RESULT\n\nTIME UP\n\nCollected items: " +
-				std::to_string(m_resultCollectedItemCount);
+				std::to_string(m_resultCollectedItemCount) +
+				"\n\nPress ENTER to return to title";
 			m_resultTextRenderer->DrawString(resultText,
 				D2D1::RectF(0.0f, height * 0.25f, width, height),
 				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
@@ -3311,16 +3319,6 @@ void WallScene::drawTimer()
 
 void WallScene::init()
 {
-	m_isTitle = true;
-	m_isResult = false;
-	m_resultCollectedItemCount = 0;
-	m_gameTimer.reset();
-
-	const EnemySettings& enemySettings = enemy::getSettings();
-	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
-	const FollowerCarSettings& followerSettings =
-		FollowerCar::getSettings();
-
 	// 固定ライトと暗い背景を設定する。毎フレーム値を変えないため点滅しない。
 	LIGHT sceneLight{};
 	sceneLight.Enable = true;
@@ -3336,13 +3334,6 @@ void WallScene::init()
 		static_cast<int>(Application::GetWidth()),
 		static_cast<int>(Application::GetHeight()),
 		"assets/texture/Title.png");
-
-	// 初期視点はcamera.cppで設定する。デフォルトは見下ろし視点。
-	m_isTopDownCamera = cameraSettings.startTopDown;
-	m_pendingTopDownCameraWheelSteps = 0.0f;
-	m_topDownCameraAngleDegrees = Camera::clampTopDownAngle(
-		cameraSettings.topDownInitialAngleDegrees);
-	m_camera.Init();
 
 	// 収集アイテムの必要台数を頭上へ表示するためのフォントを初期化する。
 	FontData collectibleFont;
@@ -3413,6 +3404,98 @@ void WallScene::init()
 			g_loadmodel[cnt].meshid, std::move(mesh));
 		MeshManager::RegisterMeshRenderer<CStaticMeshRenderer>(
 			g_loadmodel[cnt].meshid, std::move(meshrenderer));
+	}
+
+	// PLAYER BS作成
+	{
+		CStaticMesh* mesh = MeshManager::getMesh<CStaticMesh>("car000.x");
+		const std::vector<VERTEX_3D>& vertices = mesh->GetVertices();
+
+		std::vector<Vector3> vs;
+		for (const auto& v : vertices)
+		{
+			vs.push_back(v.Position);
+		}
+
+		SRT srt{};
+		m_localbsplayer = GM31::GE::Collision::calcBSphere(vs, srt);
+	}
+
+	// 人型収集アイテムのローカル境界球を作成する。
+	{
+		CStaticMesh* mesh =
+			MeshManager::getMesh<CStaticMesh>("man.fbx");
+		const std::vector<VERTEX_3D>& vertices =
+			mesh->GetVertices();
+
+		std::vector<Vector3> positions;
+		positions.reserve(vertices.size());
+		for (const auto& vertex : vertices)
+		{
+			positions.push_back(vertex.Position);
+		}
+
+		SRT srt{};
+		m_localbscollectible =
+			GM31::GE::Collision::calcBSphere(positions, srt);
+	}
+
+	// 8側の壁選択式デバッグ
+	DebugUI::RedistDebugFunction([this]() {
+		DebugWalls();
+		});
+
+	// プレイヤーの吹き飛び強度を実行中に調整する。
+	DebugUI::RedistDebugFunction([this]() {
+		DebugKnockback();
+		});
+
+	// 9側のフリーカメラ
+	DebugUI::RedistDebugFunction([this]() {
+		DebugFreeCamera();
+		});
+
+	// 9側の地形凹凸
+	DebugUI::RedistDebugFunction([this]() {
+		DebugFieldUnduration();
+		});
+
+	// ImGuiがホイール入力を更新した直後に保存し、次のゲーム更新で1度だけ使う。
+	DebugUI::RedistDebugFunction([this]() {
+		m_pendingTopDownCameraWheelSteps = m_isTopDownCamera
+			? ImGui::GetIO().MouseWheel
+			: 0.0f;
+		});
+
+	SphereDrawerInit();
+	resetGame();
+}
+
+// 初回開始とリザルトからの再挑戦で共通の初期状態を作る。
+// 画像・メッシュ・フォントの読み込みとデバッグ登録はinitで1回だけ行う。
+void WallScene::resetGame()
+{
+	m_isTitle = true;
+	m_isResult = false;
+	m_resultCollectedItemCount = 0;
+	m_gameTimer.reset();
+
+	const EnemySettings& enemySettings = enemy::getSettings();
+	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
+	const FollowerCarSettings& followerSettings =
+		FollowerCar::getSettings();
+
+	// 初期視点はcamera.cppで設定する。デフォルトは見下ろし視点。
+	m_isTopDownCamera = cameraSettings.startTopDown;
+	m_pendingTopDownCameraWheelSteps = 0.0f;
+	m_topDownCameraAngleDegrees = Camera::clampTopDownAngle(
+		cameraSettings.topDownInitialAngleDegrees);
+	m_camera.Init();
+
+	// 回収・運搬途中のアイテムも破棄し、初回と同じ配置処理で作り直す。
+	for (auto& collectible : m_collectibleItems)
+	{
+		if (collectible) collectible->dispose();
 	}
 
 	m_player = std::make_unique<player>(this);
@@ -3532,67 +3615,6 @@ void WallScene::init()
 		m_walls[wcnt]->setSRT(wallSrt);
 		m_walls[wcnt]->calcEqation();
 	}
-
-	// PLAYER BS作成
-	{
-		CStaticMesh* mesh = MeshManager::getMesh<CStaticMesh>("car000.x");
-		const std::vector<VERTEX_3D>& vertices = mesh->GetVertices();
-
-		std::vector<Vector3> vs;
-		for (const auto& v : vertices)
-		{
-			vs.push_back(v.Position);
-		}
-
-		SRT srt{};
-		m_localbsplayer = GM31::GE::Collision::calcBSphere(vs, srt);
-	}
-
-	// 人型収集アイテムのローカル境界球を作成する。
-	{
-		CStaticMesh* mesh =
-			MeshManager::getMesh<CStaticMesh>("man.fbx");
-		const std::vector<VERTEX_3D>& vertices =
-			mesh->GetVertices();
-
-		std::vector<Vector3> positions;
-		positions.reserve(vertices.size());
-		for (const auto& vertex : vertices)
-		{
-			positions.push_back(vertex.Position);
-		}
-
-		SRT srt{};
-		m_localbscollectible =
-			GM31::GE::Collision::calcBSphere(positions, srt);
-	}
-
-	// 8側の壁選択式デバッグ
-	DebugUI::RedistDebugFunction([this]() {
-		DebugWalls();
-		});
-
-	// プレイヤーの吹き飛び強度を実行中に調整する。
-	DebugUI::RedistDebugFunction([this]() {
-		DebugKnockback();
-		});
-
-	// 9側のフリーカメラ
-	DebugUI::RedistDebugFunction([this]() {
-		DebugFreeCamera();
-		});
-
-	// 9側の地形凹凸
-	DebugUI::RedistDebugFunction([this]() {
-		DebugFieldUnduration();
-		});
-
-	// ImGuiがホイール入力を更新した直後に保存し、次のゲーム更新で1度だけ使う。
-	DebugUI::RedistDebugFunction([this]() {
-		m_pendingTopDownCameraWheelSteps = m_isTopDownCamera
-			? ImGui::GetIO().MouseWheel
-			: 0.0f;
-		});
 
 	// 敵の初期位置と台数はenemy.cppのENEMY_START_POSITIONSで設定する。
 	const auto& enemyStartPositions = enemy::getSpawnPositions();
@@ -3730,7 +3752,6 @@ void WallScene::init()
 		m_followerCars.push_back(std::move(follower));
 	}
 
-	SphereDrawerInit();
 }
 
 void WallScene::dispose()

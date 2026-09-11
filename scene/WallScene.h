@@ -60,6 +60,7 @@ public:
 
 private:
 	void drawTimer();
+	void resetGame();
 
 	bool m_isTitle = true;
 	bool m_isResult{ false };

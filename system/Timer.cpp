@@ -26,6 +26,7 @@ Timer::Timer(uint64_t durationMilliseconds)
 void Timer::reset()
 {
 	m_remainingMilliseconds = m_durationMilliseconds;
+	m_subMillisecondMicroseconds = 0;
 	m_started = false;
 }
 
@@ -35,9 +36,16 @@ void Timer::start()
 	m_started = true;
 }
 
-void Timer::update(uint64_t deltaMilliseconds)
+void Timer::updateMicroseconds(uint64_t deltaMicroseconds)
 {
-	if (!m_started) return;
+	if (!m_started || hasExpired()) return;
+	// FPS::BeginFrameの単位はマイクロ秒。設定値のミリ秒へ変換する。
+	// 1ミリ秒未満の端数を次フレームへ持ち越し、毎フレームの切り捨てを防ぐ。
+	const uint64_t remainder =
+		m_subMillisecondMicroseconds + deltaMicroseconds % 1000;
+	const uint64_t deltaMilliseconds =
+		deltaMicroseconds / 1000 + remainder / 1000;
+	m_subMillisecondMicroseconds = remainder % 1000;
 	// 大きなdeltaでも0で止め、符号なし整数の巻き戻りを防ぐ。
 	m_remainingMilliseconds = deltaMilliseconds >= m_remainingMilliseconds
 		? 0 : m_remainingMilliseconds - deltaMilliseconds;
