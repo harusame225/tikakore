@@ -115,10 +115,12 @@ int main()
 		walk(route, current, { 0, 150 }, 25, 0.25f, walls);
 	}
 	{
-		// Use the actual scene settings, including the newly added cross-wall.
-		assert(mapFixedWalls.size() == 11); // Four perimeter walls + seven internal walls.
-		assert(mapBreakableWalls.size() == 3);
-		assert(!isClear({ 94, -110 }, { 94, -30 }, 0, mapFixedWalls));
+		// The 20x20 reference map: 31 solid blocks and nine two-cell gates.
+		assert(mapFixedWalls.size() == 35); // Four perimeter walls + 31 blocks.
+		assert(mapBreakableWalls.size() == 9);
+		assert(mapItems.size() == 7 && mapEnemies.size() == 5);
+		// Round up the current normal (24.59) and defeated-enemy (37.99)
+		// carrier radii, retaining clearance for the complete attached group.
 		for (float radius : { 25.0f, 40.0f })
 		{
 			for (Point start : mapItems)
@@ -134,17 +136,46 @@ int main()
 		}
 		std::vector<Wall> closed = mapFixedWalls;
 		closed.insert(closed.end(), mapBreakableWalls.begin(), mapBreakableWalls.end());
-		Route blockedRoute;
-		for (int i = 0; i < 60; ++i)
-			assert(distance({}, blockedRoute.nextMove(mapItems[1], mapBase, 25, 0.25f, closed)) == 0);
-		// Destroy only the gate to home: resume the saved item automatically.
-		closed.pop_back();
-		walk(blockedRoute, mapItems[1], mapBase, 25, 0.25f, closed);
-		// The top-left item is still sealed by its own destructible wall.
-		Route pocket;
-		assert(distance({}, pocket.nextMove(mapItems[0], mapBase, 25, 0.5f, closed)) == 0);
-		closed.erase(closed.begin() + static_cast<std::ptrdiff_t>(mapFixedWalls.size()));
-		walk(pocket, mapItems[0], mapBase, 25, 0.5f, closed);
+		for (float radius : { 25.0f, 40.0f })
+		{
+			// Upper pockets and the right middle area must wait for a gate.
+			const std::size_t gateForItem[]{ 0, 3, 2, 7 };
+			for (std::size_t item = 0; item < 4; ++item)
+			{
+				Route blockedRoute;
+				for (int frame = 0; frame < 60; ++frame)
+					assert(distance({}, blockedRoute.nextMove(
+						mapItems[item], mapBase, radius, 0.5f, closed)) == 0);
+				// Open just the relevant gate; the saved route resumes and all
+				// other gates remain collidable throughout the full journey.
+				auto opened = closed;
+				opened.erase(opened.begin() + static_cast<std::ptrdiff_t>(
+					mapFixedWalls.size() + gateForItem[item]));
+				walk(blockedRoute, mapItems[item], mapBase, radius, 0.5f, opened);
+			}
+			// The three lower items have a longer route even with all gates intact.
+			for (std::size_t item = 4; item < mapItems.size(); ++item)
+			{
+				Route route;
+				walk(route, mapItems[item], mapBase, radius, 0.5f, closed);
+			}
+			// Each two-cell gate blocks its opening until destroyed, then the
+			// full carrier footprint passes without entering adjacent blocks.
+			for (std::size_t gate = 0; gate < mapBreakableWalls.size(); ++gate)
+			{
+				const auto& wall = mapBreakableWalls[gate];
+				const float offset = wall.depth * 0.5f + radius + 5.0f;
+				const Point from = toWorld({ 0.0f, -offset }, wall);
+				const Point to = toWorld({ 0.0f, offset }, wall);
+				assert(!isClear(from, to, radius, closed));
+				auto opened = closed;
+				opened.erase(opened.begin() + static_cast<std::ptrdiff_t>(
+					mapFixedWalls.size() + gate));
+				assert(isClear(from, to, radius, opened));
+				Route route;
+				walk(route, from, to, radius, 0.5f, opened);
+			}
+		}
 	}
 	std::cout << "Transport navigation checks passed: detours, corridors, wall changes, recall reset, speed bounds, overlap recovery, and actual map.\n";
 }

@@ -39,8 +39,11 @@ namespace
 	// 初期位置（X, Y, Z）。行を増減すると敵の数も変わる。Yは地面に合わせる。
 	const std::vector<Vector3> ENEMY_START_POSITIONS
 	{
-		Vector3(-182.0f, 0.0f, -370.0f),
-		Vector3(374.0f, 0.0f, 51.0f)
+		Vector3(-50.0f, 0.0f, -250.0f),
+		Vector3(50.0f, 0.0f, -250.0f),
+		Vector3(250.0f, 0.0f, 200.0f),
+		Vector3(-250.0f, 0.0f, 350.0f),
+		Vector3(-150.0f, 0.0f, 450.0f)
 	};
 
 	// 旧ジャンプ敵用。現在の大型追跡敵には使用しない。
