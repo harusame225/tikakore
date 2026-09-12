@@ -27,8 +27,8 @@ class WallScene : public IScene
 {
 public:
 	static constexpr int BOUNDARY_WALL_COUNT = 4;
-	static constexpr int FIXED_INTERIOR_WALL_COUNT = 7;
-	static constexpr int BREAKABLE_WALL_COUNT = 3;
+	static constexpr int FIXED_INTERIOR_WALL_COUNT = 31;
+	static constexpr int BREAKABLE_WALL_COUNT = 9;
 	static constexpr int BREAKABLE_WALL_FIRST_INDEX =
 		BOUNDARY_WALL_COUNT + FIXED_INTERIOR_WALL_COUNT;
 	static constexpr uint8_t WALLNUM = static_cast<uint8_t>(
@@ -36,7 +36,7 @@ public:
 		FIXED_INTERIOR_WALL_COUNT +
 		BREAKABLE_WALL_COUNT);
 	static constexpr int FOLLOWER_CAR_MAX = 20;
-	static constexpr int COLLECTIBLE_ITEM_COUNT = 4;
+	static constexpr int COLLECTIBLE_ITEM_COUNT = 7;
 
 	explicit WallScene();
 	void update(uint64_t deltatime) override;
@@ -78,7 +78,7 @@ private:
 	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
 
 	std::unique_ptr<player>	m_player;			//	プレイヤ
-	Vector3 m_playerRespawnPosition{ -380.0f, 0.0f, 375.0f };
+	Vector3 m_playerRespawnPosition{};
 	std::unique_ptr<field>	m_field;			//	フィールド
 	std::array<std::unique_ptr<wall>, WALLNUM>	m_walls;	//	ｗａｌｌ
 	std::array<int, BREAKABLE_WALL_COUNT> m_breakableWallHealth{};

@@ -42,14 +42,18 @@ namespace {
 	constexpr float MAP_FIELD_SIZE_X = 1000.0f;
 	constexpr float MAP_FIELD_SIZE_Z = 1000.0f;
 
-	// 添付マップの黄色い星に合わせた収集アイテム4個の初期位置。
+	// map_2(1).png: Xは右、Zは下。小マス50、全体1000×1000。
+	// 黄色い星7個の中心。番号は上から下へ（同じ高さは左から右）。
 	const std::array<Vector3, WallScene::COLLECTIBLE_ITEM_COUNT>
 		COLLECTIBLE_START_POSITIONS
 	{
-		Vector3(-420.0f, 0.0f, -414.0f),
-		Vector3(104.0f, 0.0f, -244.0f),
-		Vector3(-415.0f, 0.0f, 59.0f),
-		Vector3(411.0f, 0.0f, 384.0f)
+		Vector3(-100.0f, 0.0f, -450.0f),
+		Vector3(450.0f, 0.0f, -300.0f),
+		Vector3(-450.0f, 0.0f, -250.0f),
+		Vector3(450.0f, 0.0f, 0.0f),
+		Vector3(-450.0f, 0.0f, 100.0f),
+		Vector3(-450.0f, 0.0f, 450.0f),
+		Vector3(450.0f, 0.0f, 450.0f)
 	};
 
 	// 壁OBBの奥行き。SetOBBに渡す値と事前判定で同じ値を使う
@@ -64,25 +68,104 @@ namespace {
 		float depth;
 	};
 
-	// 添付マップの黒い長方形に合わせた固定壁。位置・長さはここで調整する。
+	// 黒マスの連続領域を、重ならない31個の直方体へまとめる。
+	// 各コメントは外縁の座標。幅・奥行きとも50の倍数で台紙と一致する。
 	const std::array<FixedWallSettings,
 		WallScene::FIXED_INTERIOR_WALL_COUNT> FIXED_INTERIOR_WALL_SETTINGS
 	{{
-		{ Vector3(-408.0f, 0.0f, -310.0f), 0.0f,
-			184.0f, 100.0f, 20.0f },
-		{ Vector3(-408.0f, 0.0f, -95.0f), 0.0f,
-			184.0f, 100.0f, 20.0f },
-		{ Vector3(-27.0f, 0.0f, -280.0f), PI * 0.5f,
-			440.0f, 100.0f, 20.0f },
-		{ Vector3(215.0f, 0.0f, -192.0f), PI * 0.5f,
-			265.0f, 100.0f, 20.0f },
-		{ Vector3(-253.5f, 0.0f, 195.0f), 0.0f,
-			493.0f, 100.0f, 20.0f },
-		{ Vector3(350.0f, 0.0f, 195.0f), 0.0f,
-			300.0f, 100.0f, 20.0f },
-		// 赤丸の横壁。中央と右の縦壁の下端をつなぐ。
-		{ Vector3(94.0f, 0.0f, -70.0f), 0.0f,
-			242.0f, 100.0f, 20.0f }
+		// X: -200 .. -150, Z: -500 .. -400
+		{ Vector3(-175.0f, 0.0f, -450.0f), PI * 0.5f,
+			100.0f, 100.0f, 50.0f },
+		// X: -400 .. -350, Z: -400 .. -100
+		{ Vector3(-375.0f, 0.0f, -250.0f), PI * 0.5f,
+			300.0f, 100.0f, 50.0f },
+		// X: -350 .. -300, Z: -400 .. -350
+		{ Vector3(-325.0f, 0.0f, -375.0f), 0.0f,
+			50.0f, 100.0f, 50.0f },
+		// X: -200 .. 0, Z: -400 .. -350
+		{ Vector3(-100.0f, 0.0f, -375.0f), 0.0f,
+			200.0f, 100.0f, 50.0f },
+		// X: 100 .. 200, Z: -400 .. -300
+		{ Vector3(150.0f, 0.0f, -350.0f), 0.0f,
+			100.0f, 100.0f, 100.0f },
+		// X: 200 .. 250, Z: -400 .. 50
+		{ Vector3(225.0f, 0.0f, -175.0f), PI * 0.5f,
+			450.0f, 100.0f, 50.0f },
+		// X: 350 .. 500, Z: -400 .. -350
+		{ Vector3(425.0f, 0.0f, -375.0f), 0.0f,
+			150.0f, 100.0f, 50.0f },
+		// X: -150 .. -100, Z: -350 .. -300
+		{ Vector3(-125.0f, 0.0f, -325.0f), 0.0f,
+			50.0f, 100.0f, 50.0f },
+		// X: 350 .. 500, Z: -250 .. -200
+		{ Vector3(425.0f, 0.0f, -225.0f), 0.0f,
+			150.0f, 100.0f, 50.0f },
+		// X: -150 .. -100, Z: -200 .. -100
+		{ Vector3(-125.0f, 0.0f, -150.0f), PI * 0.5f,
+			100.0f, 100.0f, 50.0f },
+		// X: 50 .. 100, Z: -200 .. -100
+		{ Vector3(75.0f, 0.0f, -150.0f), PI * 0.5f,
+			100.0f, 100.0f, 50.0f },
+		// X: -350 .. -300, Z: -150 .. -100
+		{ Vector3(-325.0f, 0.0f, -125.0f), 0.0f,
+			50.0f, 100.0f, 50.0f },
+		// X: -200 .. -150, Z: -150 .. -100
+		{ Vector3(-175.0f, 0.0f, -125.0f), 0.0f,
+			50.0f, 100.0f, 50.0f },
+		// X: 0 .. 50, Z: -150 .. 0
+		{ Vector3(25.0f, 0.0f, -75.0f), PI * 0.5f,
+			150.0f, 100.0f, 50.0f },
+		// X: 350 .. 400, Z: -100 .. 100
+		{ Vector3(375.0f, 0.0f, 0.0f), PI * 0.5f,
+			200.0f, 100.0f, 50.0f },
+		// X: 400 .. 500, Z: -100 .. -50
+		{ Vector3(450.0f, 0.0f, -75.0f), 0.0f,
+			100.0f, 100.0f, 50.0f },
+		// X: -500 .. -400, Z: 0 .. 50
+		{ Vector3(-450.0f, 0.0f, 25.0f), 0.0f,
+			100.0f, 100.0f, 50.0f },
+		// X: -300 .. 50, Z: 0 .. 50
+		{ Vector3(-125.0f, 0.0f, 25.0f), 0.0f,
+			350.0f, 100.0f, 50.0f },
+		// X: 150 .. 200, Z: 0 .. 150
+		{ Vector3(175.0f, 0.0f, 75.0f), PI * 0.5f,
+			150.0f, 100.0f, 50.0f },
+		// X: -500 .. -300, Z: 150 .. 200
+		{ Vector3(-400.0f, 0.0f, 175.0f), 0.0f,
+			200.0f, 100.0f, 50.0f },
+		// X: -200 .. 200, Z: 150 .. 200
+		{ Vector3(0.0f, 0.0f, 175.0f), 0.0f,
+			400.0f, 100.0f, 50.0f },
+		// X: -350 .. -300, Z: 200 .. 250
+		{ Vector3(-325.0f, 0.0f, 225.0f), 0.0f,
+			50.0f, 100.0f, 50.0f },
+		// X: -200 .. -150, Z: 200 .. 350
+		{ Vector3(-175.0f, 0.0f, 275.0f), PI * 0.5f,
+			150.0f, 100.0f, 50.0f },
+		// X: 350 .. 500, Z: 200 .. 250
+		{ Vector3(425.0f, 0.0f, 225.0f), 0.0f,
+			150.0f, 100.0f, 50.0f },
+		// X: -500 .. -300, Z: 250 .. 300
+		{ Vector3(-400.0f, 0.0f, 275.0f), 0.0f,
+			200.0f, 100.0f, 50.0f },
+		// X: 350 .. 400, Z: 250 .. 300
+		{ Vector3(375.0f, 0.0f, 275.0f), 0.0f,
+			50.0f, 100.0f, 50.0f },
+		// X: -50 .. 500, Z: 300 .. 350
+		{ Vector3(225.0f, 0.0f, 325.0f), 0.0f,
+			550.0f, 100.0f, 50.0f },
+		// X: 200 .. 250, Z: 350 .. 400
+		{ Vector3(225.0f, 0.0f, 375.0f), 0.0f,
+			50.0f, 100.0f, 50.0f },
+		// X: -400 .. -350, Z: 400 .. 500
+		{ Vector3(-375.0f, 0.0f, 450.0f), PI * 0.5f,
+			100.0f, 100.0f, 50.0f },
+		// X: -50 .. 100, Z: 450 .. 500
+		{ Vector3(25.0f, 0.0f, 475.0f), 0.0f,
+			150.0f, 100.0f, 50.0f },
+		// X: 350 .. 400, Z: 450 .. 500
+		{ Vector3(375.0f, 0.0f, 475.0f), 0.0f,
+			50.0f, 100.0f, 50.0f }
 	}};
 
 	struct BreakableWallSettings
@@ -97,19 +180,46 @@ namespace {
 		Color color;
 	};
 
-	// 添付マップの灰色の長方形に合わせた破壊壁3枚。
-	// 各壁は耐久値15で、5回命中するごとに1段低くなる。
+	// 灰色の連続した2マスを1枚の破壊壁として扱う（9枚）。
+	// 耐久15、5回命中ごとに1段低くなり、0で通路が開く。
 	const std::array<BreakableWallSettings,
 		WallScene::BREAKABLE_WALL_COUNT> BREAKABLE_WALL_SETTINGS
 	{{
-		{ Vector3(-335.0f, 0.0f, -405.0f), PI * 0.5f,
-			190.0f, 100.0f, 30.0f, 15, 5,
+		// X: -50 .. 0, Z: -500 .. -400
+		{ Vector3(-25.0f, 0.0f, -450.0f), PI * 0.5f,
+			100.0f, 100.0f, 50.0f, 15, 5,
 			Color(0.55f, 0.55f, 0.55f, 1.0f) },
-		{ Vector3(-335.0f, 0.0f, -202.5f), PI * 0.5f,
-			215.0f, 100.0f, 30.0f, 15, 5,
+		// X: 350 .. 400, Z: -500 .. -400
+		{ Vector3(375.0f, 0.0f, -450.0f), PI * 0.5f,
+			100.0f, 100.0f, 50.0f, 15, 5,
 			Color(0.55f, 0.55f, 0.55f, 1.0f) },
-		{ Vector3(97.0f, 0.0f, 195.0f), 0.0f,
-			208.0f, 100.0f, 30.0f, 15, 5,
+		// X: -500 .. -400, Z: -350 .. -300
+		{ Vector3(-450.0f, 0.0f, -325.0f), 0.0f,
+			100.0f, 100.0f, 50.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) },
+		// X: 350 .. 400, Z: -350 .. -250
+		{ Vector3(375.0f, 0.0f, -300.0f), PI * 0.5f,
+			100.0f, 100.0f, 50.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) },
+		// X: -500 .. -400, Z: -200 .. -150
+		{ Vector3(-450.0f, 0.0f, -175.0f), 0.0f,
+			100.0f, 100.0f, 50.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) },
+		// X: 350 .. 400, Z: -200 .. -100
+		{ Vector3(375.0f, 0.0f, -150.0f), PI * 0.5f,
+			100.0f, 100.0f, 50.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) },
+		// X: -400 .. -300, Z: 0 .. 50
+		{ Vector3(-350.0f, 0.0f, 25.0f), 0.0f,
+			100.0f, 100.0f, 50.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) },
+		// X: 250 .. 350, Z: 0 .. 50
+		{ Vector3(300.0f, 0.0f, 25.0f), 0.0f,
+			100.0f, 100.0f, 50.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) },
+		// X: -150 .. -50, Z: 300 .. 350
+		{ Vector3(-100.0f, 0.0f, 325.0f), 0.0f,
+			100.0f, 100.0f, 50.0f, 15, 5,
 			Color(0.55f, 0.55f, 0.55f, 1.0f) }
 	}};
 
@@ -363,7 +473,7 @@ namespace {
 		bool hitflag{ false };             // 衝突中か
 	};
 
-	// 破壊可能な壁は6面を描き、当たり判定と同じ厚みを持たせる。
+	// 固定壁・破壊壁は6面を描き、当たり判定と同じ厚みを持たせる。
 	void drawSolidWall(const WallData& wallData, const Color& color)
 	{
 		const float yaw = wallData.rot.y;
@@ -3318,11 +3428,11 @@ void WallScene::draw(uint64_t deltatime)
 		}
 		else if (wallData.hitflag)
 		{
-			wallData.pwallobj->drawred(deltatime);
+			drawSolidWall(wallData, Color(0.75f, 0.05f, 0.05f, 1.0f));
 		}
 		else
 		{
-			wallData.pwallobj->draw(deltatime);
+			drawSolidWall(wallData, Color(0.06f, 0.06f, 0.06f, 1.0f));
 		}
 	}
 	Renderer::DisableCulling(true);
@@ -3614,7 +3724,7 @@ void WallScene::resetGame()
 	constexpr float BOUNDARY_WALL_CENTER_Y = BOUNDARY_WALL_HEIGHT * 0.5f;
 	constexpr float FIELD_HALF_SIZE_X = MAP_FIELD_SIZE_X * 0.5f;
 	constexpr float FIELD_HALF_SIZE_Z = MAP_FIELD_SIZE_Z * 0.5f;
-	const Vector3 PLAYER_START_POSITION(-380.0f, 0.0f, 375.0f);
+	const Vector3 PLAYER_START_POSITION(-250.0f, 0.0f, -250.0f);
 	for (int wallSlot = 0;
 		wallSlot < BREAKABLE_WALL_COUNT;
 		++wallSlot)
@@ -3624,7 +3734,7 @@ void WallScene::resetGame()
 			1);
 	}
 
-	// 添付マップ左下の白いサークルを自陣兼リスポーン地点にする。
+	// 添付マップ左上の白いサークルを自陣兼リスポーン地点にする。
 	m_playerRespawnPosition = PLAYER_START_POSITION;
 	m_playerRespawnPosition.y =
 		m_field->GetHeight2(m_playerRespawnPosition);
@@ -3756,7 +3866,7 @@ void WallScene::resetGame()
 			static_cast<float>(enemySettings.maxHealth);
 	}
 
-	// 添付マップの黄色い星位置へ、人型収集アイテムを4個配置する。
+	// 添付マップの黄色い星位置へ、人型収集アイテムを7個配置する。
 	m_collectibleItems.clear();
 	m_collectibleTransportRoutes.clear();
 	m_collectibleItems.reserve(COLLECTIBLE_ITEM_COUNT + enemyCount);
