@@ -10,7 +10,7 @@ namespace
 {
 	// 敵を中心とした円形視界の半径。大きいほど遠くまで発見する（0で無効）。
 	// 表示サークルとプレイヤー・フォロワーの発見判定が同じ数値を使う。
-	constexpr float ENEMY_VISION_RANGE = 100.0f;
+	constexpr float ENEMY_VISION_RANGE = 80.0f;
 
 	// 敵の速度・大きさ・体力・運搬・表示の設定。
 	const EnemySettings ENEMY_SETTINGS
