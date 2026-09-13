@@ -42,6 +42,8 @@ reset_progress = reset[reset.index("{") + 1:reset.index("\n\tconst EnemySettings
 reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size\(\)[^;]+;", reset)[0]
 progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
 progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame()")
+progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCount()")
+result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
 update = block(scene, "void WallScene::update(")
 # Run the same completion check that follows this frame's delivery/reward updates.
 finish_update = re.search(r"\n\t(tryFinishGame\(\);)\n}$", update)[1]
@@ -99,7 +101,15 @@ DECLARATIONS
     void spawnFollowerCars(int count, const Vector3& center,
                            const Vector3& rotation, bool waitingForRecall);
     size_t getDeliveredItemCount() const;
+    size_t getLivingFollowerCount() const;
     bool tryFinishGame();
+    const char* getResultTitle() const {
+RESULT_TITLE
+        return resultTitle;
+    }
+    void checkAfterGameplay() {
+FINISH_UPDATE
+    }
     void resetProgress(size_t normalCount, size_t enemyCount) {
 RESET_PROGRESS
         m_collectibleItems.clear();
@@ -293,6 +303,7 @@ int main() {
         assert(scene.m_isResult == (i == 4));
     }
     assert(scene.m_isClear && scene.m_resultCollectedItemCount == 12);
+    assert(std::string(scene.getResultTitle()) == "CLEAR");
     assert(!scene.m_gameTimer.hasExpired()); // Full collection ends the game early.
     assert(scene.m_followerCars.size() == 49); // Last delivery's reward was applied.
     const auto resultCount = scene.m_resultCollectedItemCount;
@@ -312,6 +323,43 @@ int main() {
     scene.m_gameTimer.updateMicroseconds(180000000);
     assert(scene.tryFinishGame() && scene.m_isResult && !scene.m_isClear);
     assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 12);
+    assert(std::string(scene.getResultTitle()) == "TIME UP");
+
+    // Title remains idle even when no followers are present yet.
+    scene.resetProgress(7, 5);
+    for (auto& car : scene.m_followerCars) car.reset();
+    scene.checkAfterGameplay();
+    assert(!scene.m_isResult);
+
+    // Finish a delivery, then lose every car including those earned as rewards.
+    scene.resetProgress(7, 5);
+    scene.m_isTitle = false;
+    scene.m_gameTimer.start();
+    auto& wipeoutCargo = *scene.m_collectibleItems.front();
+    assert(wipeoutCargo.tryAttachFollower(0) && wipeoutCargo.tryAttachFollower(1));
+    scene.deliver(wipeoutCargo, {-100,0,0});
+    assert(scene.getLivingFollowerCount() == 22 && scene.getDeliveredItemCount() == 1);
+    for (size_t i = 0; i + 1 < scene.m_followerCars.size(); ++i) scene.m_followerCars[i].reset();
+    // A waiting, thrown or attached survivor still counts as alive.
+    for (int mode = 0; mode < 3; ++mode) {
+        auto& survivor = scene.m_followerCarStates.back();
+        survivor.isWaitingForRecall = mode == 0;
+        survivor.isThrown = mode == 1;
+        survivor.attachedCollectibleIndex = mode == 2 ? 1 : -1;
+        scene.checkAfterGameplay();
+        assert(scene.getLivingFollowerCount() == 1 && !scene.m_isResult);
+    }
+    scene.m_followerCars.back().reset();
+    scene.checkAfterGameplay(); // Same completion call as the end of WallScene::update.
+    assert(scene.getLivingFollowerCount() == 0 && !scene.m_followerCars.empty());
+    assert(scene.m_isResult && !scene.m_isClear && !scene.m_gameTimer.hasExpired());
+    assert(std::string(scene.getResultTitle()) == "GAME OVER");
+    assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 12);
+    assert(scene.tryFinishGame() && scene.m_resultCollectedItemCount == 1);
+
+    scene.resetProgress(7, 5);
+    assert(scene.getLivingFollowerCount() == 20 && !scene.m_isResult && !scene.m_isClear);
+    assert(scene.m_gameTimer.getDisplayText() == "03:00" && scene.getDeliveredItemCount() == 0);
 
     // An empty/uninitialized map must not immediately clear with 0/0.
     scene.resetProgress(0, 0);
@@ -323,7 +371,7 @@ int main() {
     std::cout << "Delivery/progress checks passed: minimum counts, overstaffing, one-time rewards, "
                  "cancel/reconnect, growth to 49, preserved states, base spawns and restart.\n";
     std::cout << "Collection results passed: fixed 12-item total, 0/12 through 12/12, "
-                 "early clear, timeout, restart and empty-map guard.\n";
+                 "early clear, timeout, last-follower game over, result labels, restart and empty-map guard.\n";
 }
 '''
 
@@ -336,7 +384,8 @@ state_declarations += "\n".join(declaration(name) for name in ("m_followerCarSta
 for marker, code in {"DECLARATIONS": state_declarations, "RESET": reset_growth,
                      "MINIMUM": minimum, "DELIVERY": delivery, "SPAWN": spawn,
                      "RESET_PROGRESS": reset_progress, "RESET_TOTAL": reset_total,
-                     "FINISH_UPDATE": finish_update, "PROGRESS_METHODS": progress_methods}.items():
+                     "FINISH_UPDATE": finish_update, "PROGRESS_METHODS": progress_methods,
+                     "RESULT_TITLE": result_title}.items():
     harness = harness.replace("\n" + marker + "\n", "\n" + code + "\n")
 
 with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:

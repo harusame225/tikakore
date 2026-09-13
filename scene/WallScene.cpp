@@ -2999,7 +2999,7 @@ void WallScene::update(uint64_t deltatime)
 	m_camera.FollowPlayer(cameraPlayerSrt.pos, cameraPlayerSrt.rot.y,
 		m_isTopDownCamera, m_topDownCameraAngleDegrees);
 
-	// このフレームの納品・報酬処理を終えてから、全回収なら直ちにリザルトへ進む。
+	// 納品報酬とフォロワー消滅を反映し、全回収・全滅なら直ちにリザルトへ進む。
 	tryFinishGame();
 }
 
@@ -3018,7 +3018,8 @@ bool WallScene::tryFinishGame()
 	const size_t deliveredCount = getDeliveredItemCount();
 	const bool allDelivered = m_totalCollectibleItemCount > 0 &&
 		deliveredCount >= m_totalCollectibleItemCount;
-	if (!allDelivered && !m_gameTimer.hasExpired()) return false;
+	const bool allFollowersLost = getLivingFollowerCount() == 0;
+	if (!allDelivered && !allFollowersLost && !m_gameTimer.hasExpired()) return false;
 
 	m_isResult = true;
 	m_isClear = allDelivered;
@@ -3028,7 +3029,7 @@ bool WallScene::tryFinishGame()
 
 void WallScene::draw(uint64_t deltatime)
 {
-	// 全回収または時間切れのリザルトを表示する。
+	// 全回収・フォロワー全滅・時間切れのリザルトを表示する。
 	if (m_isResult)
 	{
 		drawTimer();
@@ -3036,8 +3037,10 @@ void WallScene::draw(uint64_t deltatime)
 		{
 			const float width = static_cast<float>(Application::GetWidth());
 			const float height = static_cast<float>(Application::GetHeight());
+			const char* resultTitle = m_isClear ? "CLEAR" :
+				(getLivingFollowerCount() == 0 ? "GAME OVER" : "TIME UP");
 			const std::string resultText = std::string("RESULT\n\n") +
-				(m_isClear ? "CLEAR" : "TIME UP") + "\n\nCollected items: " +
+				resultTitle + "\n\nCollected items: " +
 				std::to_string(m_resultCollectedItemCount) + "/" +
 				std::to_string(m_totalCollectibleItemCount) +
 				"\n\nPress ENTER to return to title";
@@ -3242,13 +3245,13 @@ void WallScene::draw(uint64_t deltatime)
 		}
 	}
 
-	// ChaseEnemyは同じ車モデルを大きく描く。体力バー・視界サークルは持たない。
+	// ChaseEnemyは青い車モデルで描く。体力バー・視界サークルは持たない。
 	for (const auto& chaseEnemy : m_chaseEnemies)
 	{
 		Matrix4x4 world = chaseEnemy->getSRT().GetMatrix();
 		Renderer::SetWorldMatrix(&world);
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		MeshManager::getRenderer<CStaticMeshRenderer>("car000.x")->Draw();
+		MeshManager::getRenderer<CStaticMeshRenderer>("car002.x")->Draw();
 	}
 
 	// 通常アイテムは人型、倒した敵アイテムは敵と同じ車モデルで描画する。
@@ -3272,8 +3275,7 @@ void WallScene::draw(uint64_t deltatime)
 			collectibleMeshId)->Draw();
 	}
 
-	// 追従車モデル。car001.xが黄色、car002.xが青。
-	// 偶数・奇数で交互に使うことで、10台を5台ずつにする。
+	// フォロワーは納品報酬で増えた車も含め、黄色のcar001.xで統一する。
 	for (size_t followerIndex = 0;
 		followerIndex < m_followerCars.size();
 		++followerIndex)
@@ -3285,10 +3287,7 @@ void WallScene::draw(uint64_t deltatime)
 
 		// 直前の体力バー描画から3Dモデル用シェーダへ戻す。
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		const char* followerMeshId =
-			(followerIndex % 2 == 0) ? "car001.x" : "car002.x";
-		MeshManager::getRenderer<CStaticMeshRenderer>(
-			followerMeshId)->Draw();
+		MeshManager::getRenderer<CStaticMeshRenderer>("car001.x")->Draw();
 	}
 
 	Vector3 playerpos = m_player->getPos();
