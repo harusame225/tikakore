@@ -15,7 +15,7 @@ namespace
 	// 敵の速度・大きさ・体力・運搬・表示の設定。
 	const EnemySettings ENEMY_SETTINGS
 	{
-		0.55f,	// movePerFrame: 60fps時の基準移動量（従来より10％速い）
+		0.7f,	// movePerFrame: 60fps時の基準移動量（従来より10％速い）
 		0.4f,	// turnRate: 進行方向へ向きを合わせる速さ（0～1）
 		2.0f,	// scale: プレイヤーモデルに対する大きさ
 		0.30f,	// chaseSpeedRate: 基準移動量に掛ける追跡速度倍率
