@@ -38,6 +38,8 @@ public:
 	// 全方向の円形視界の半径は enemy.cpp の ENEMY_VISION_RANGE で調整する。
 	static float getVisionRange();
 	static const EnemySettings& getSettings();
+	// 通常敵とChaseEnemyで共有する、フレーム時間を反映した追跡移動量。
+	static float getChaseMoveDistance(uint64_t delta);
 	// 初期位置の行を増減すると、敵の数も変わる。
 	static const std::vector<Vector3>& getSpawnPositions();
 

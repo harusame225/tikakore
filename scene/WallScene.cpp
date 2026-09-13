@@ -1619,6 +1619,27 @@ void WallScene::update(uint64_t deltatime)
 			wallData.rot.y, wallData.width, wallData.depth });
 	}
 
+	// ChaseEnemyは発見状態に関係なく、常にプレイヤーの境界球へ追跡する。
+	// 通常敵が標的を読む前に接触車を消し、消えた標的への参照を残さない。
+	const auto chasePlayerSphere = transformBSphere(m_localbsplayer, m_player->getSRT());
+	for (auto& chaseEnemy : m_chaseEnemies)
+	{
+		const auto beforeSphere = transformBSphere(m_localbsplayer, chaseEnemy->getSRT());
+		chaseEnemy->chasePlayer(deltatime, beforeSphere, chasePlayerSphere, enemyNavigationWalls);
+		SRT chaseSrt = chaseEnemy->getSRT();
+		chaseSrt.pos.y = m_field->GetHeight2(chaseSrt.pos);
+		chaseEnemy->setSRT(chaseSrt);
+		const auto afterSphere = transformBSphere(m_localbsplayer, chaseSrt);
+		for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+		{
+			if (!m_followerCars[followerIndex]) continue;
+			const auto followerSphere = transformBSphere(m_localbsplayer,
+				m_followerCars[followerIndex]->getSRT());
+			if (ChaseEnemy::touchesFollower(beforeSphere, afterSphere, followerSphere,
+				enemyNavigationWalls)) removeFollower(followerIndex);
+		}
+	}
+
 	// 発見前は停止し、全方向の円形視界へ触れた対象だけを追跡する。
 	const size_t bossCount = m_enemies.size();
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
@@ -1655,7 +1676,8 @@ void WallScene::update(uint64_t deltatime)
 
 			if (encodedTargetIndex >= 0 &&
 				encodedTargetIndex <
-				static_cast<int>(m_followerCars.size()))
+				static_cast<int>(m_followerCars.size()) &&
+				m_followerCars[encodedTargetIndex])
 			{
 				chaseTargetSphere = transformBSphere(
 					m_localbsplayer,
@@ -1709,6 +1731,7 @@ void WallScene::update(uint64_t deltatime)
 				followerIndex < m_followerCars.size();
 				++followerIndex)
 			{
+				if (!m_followerCars[followerIndex]) continue;
 				const GM31::GE::Collision::BoundingSphere followerSphere =
 					transformBSphere(
 						m_localbsplayer,
@@ -1737,8 +1760,7 @@ void WallScene::update(uint64_t deltatime)
 			0.0f,
 			4.0f);
 		const float bossMoveDistance =
-			enemySettings.movePerFrame *
-			enemySettings.chaseSpeedRate * bossFrameScale;
+			enemy::getChaseMoveDistance(deltatime);
 		const TransportNavigation::Point routeMove =
 			m_enemyChaseRoutes[bossIndex].nextMove(
 				{ beforeBossSphere.center.x, beforeBossSphere.center.z },
@@ -1908,6 +1930,7 @@ void WallScene::update(uint64_t deltatime)
 			followerIndex < m_followerCars.size();
 			++followerIndex)
 		{
+			if (!m_followerCars[followerIndex]) continue;
 			if (m_followerCarStates[followerIndex].isThrown ||
 				m_followerCarStates[followerIndex].isWaitingForRecall ||
 				m_followerCarStates[followerIndex].attachedCollectibleIndex >= 0)
@@ -2036,6 +2059,7 @@ void WallScene::update(uint64_t deltatime)
 		const bool canThrow =
 			aimedFollowerIndex >= 0 &&
 			aimedFollowerIndex < static_cast<int>(m_followerCars.size()) &&
+			m_followerCars[aimedFollowerIndex] &&
 			!m_followerCarStates[aimedFollowerIndex].isThrown &&
 			!m_followerCarStates[aimedFollowerIndex].isWaitingForRecall &&
 			m_followerCarStates[aimedFollowerIndex].attachedCollectibleIndex < 0 &&
@@ -2147,6 +2171,7 @@ void WallScene::update(uint64_t deltatime)
 			followerIndex < m_followerCars.size();
 			++followerIndex)
 		{
+			if (!m_followerCars[followerIndex]) continue;
 			FollowerCarState& followerState =
 				m_followerCarStates[followerIndex];
 			if (!followerState.isWaitingForRecall ||
@@ -2200,6 +2225,7 @@ void WallScene::update(uint64_t deltatime)
 			followerIndex < m_followerCars.size();
 			++followerIndex)
 		{
+			if (!m_followerCars[followerIndex]) continue;
 			FollowerCarState& followerState =
 				m_followerCarStates[followerIndex];
 			if (!followerState.isWaitingForRecall)
@@ -2288,7 +2314,7 @@ void WallScene::update(uint64_t deltatime)
 				collectible->cancelTransportAndReleaseFollowers();
 			for (const size_t followerIndex : releasedFollowerIndices)
 			{
-				if (followerIndex >= m_followerCars.size())
+				if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex])
 				{
 					continue;
 				}
@@ -2395,7 +2421,7 @@ void WallScene::update(uint64_t deltatime)
 		for (const size_t followerIndex :
 			collectible->getAttachedFollowerIndices())
 		{
-			if (followerIndex >= m_followerCars.size())
+			if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex])
 			{
 				continue;
 			}
@@ -2434,6 +2460,7 @@ void WallScene::update(uint64_t deltatime)
 		followerIndex < m_followerCars.size();
 		++followerIndex)
 	{
+		if (!m_followerCars[followerIndex]) continue;
 		auto& follower = m_followerCars[followerIndex];
 		FollowerCarState& followerState =
 			m_followerCarStates[followerIndex];
@@ -2444,6 +2471,8 @@ void WallScene::update(uint64_t deltatime)
 			followerSettings.followerScale);
 		GM31::GE::Collision::BoundingSphere followerSphere =
 			transformBSphere(m_localbsplayer, followerSrt);
+		if (removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+			followerSphere, enemyNavigationWalls)) continue;
 		const bool wasFollowerWallHit = follower->isWallHit();
 		bool followerHitWall = false;
 
@@ -2469,6 +2498,8 @@ void WallScene::update(uint64_t deltatime)
 				follower->setSRT(followerSrt);
 				follower->stopMove();
 				follower->setWallHit(false);
+				removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+					transformBSphere(m_localbsplayer, followerSrt), enemyNavigationWalls);
 				continue;
 			}
 
@@ -2625,6 +2656,10 @@ void WallScene::update(uint64_t deltatime)
 			GM31::GE::Collision::BoundingSphere updatedThrownSphere =
 				transformBSphere(m_localbsplayer, followerSrt);
 
+			// 接触した投擲車は消滅し、敵への攻撃・アイテム接続へ進まない。
+			if (removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+				updatedThrownSphere, enemyNavigationWalls)) continue;
+
 			// 投擲車が未完成の収集アイテムへ当たると、円形の空き枠へ接続する。
 			bool attachedToCollectible = false;
 			for (size_t collectibleIndex = 0;
@@ -2685,6 +2720,8 @@ void WallScene::update(uint64_t deltatime)
 					updatedThrownSphere.center,
 					itemToFollower);
 
+				removeFollowerTouchingChaseEnemy(followerIndex, updatedThrownSphere,
+					transformBSphere(m_localbsplayer, followerSrt), enemyNavigationWalls);
 				attachedToCollectible = true;
 				break;
 			}
@@ -2792,6 +2829,8 @@ void WallScene::update(uint64_t deltatime)
 				waitingSphere.radius,
 				waitingSphere.center,
 				Vector3(0, 0, 0)));
+			removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+				waitingSphere, enemyNavigationWalls);
 			continue;
 		}
 
@@ -2801,7 +2840,7 @@ void WallScene::update(uint64_t deltatime)
 		const size_t formationIndex = nextFollowerFormationIndex++;
 		const float followerRatio =
 			(static_cast<float>(formationIndex) + 0.5f) /
-			static_cast<float>(m_followerCars.size());
+			static_cast<float>(std::max(getLivingFollowerCount(), size_t{ 1 }));
 		const float followerRadius =
 			followerSettings.followGroupRadius * std::sqrt(followerRatio);
 		const float followerAngle =
@@ -2928,9 +2967,9 @@ void WallScene::update(uint64_t deltatime)
 				updatedFollowerSphere.radius,
 				updatedFollowerSphere.center,
 				Vector3(0, 0, 0)));
+		removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+			updatedFollowerSphere, enemyNavigationWalls);
 	}
-
-
 
 	// 被弾直後は敵ごとに減少分を赤く保ち、少し待ってから現在体力まで縮める。
 	const float bossDeltaSeconds =
@@ -3203,6 +3242,15 @@ void WallScene::draw(uint64_t deltatime)
 		}
 	}
 
+	// ChaseEnemyは同じ車モデルを大きく描く。体力バー・視界サークルは持たない。
+	for (const auto& chaseEnemy : m_chaseEnemies)
+	{
+		Matrix4x4 world = chaseEnemy->getSRT().GetMatrix();
+		Renderer::SetWorldMatrix(&world);
+		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
+		MeshManager::getRenderer<CStaticMeshRenderer>("car000.x")->Draw();
+	}
+
 	// 通常アイテムは人型、倒した敵アイテムは敵と同じ車モデルで描画する。
 	for (const auto& collectible : m_collectibleItems)
 	{
@@ -3230,6 +3278,7 @@ void WallScene::draw(uint64_t deltatime)
 		followerIndex < m_followerCars.size();
 		++followerIndex)
 	{
+		if (!m_followerCars[followerIndex]) continue;
 		SRT srt = m_followerCars[followerIndex]->getSRT();
 		Matrix4x4 worldmtx = srt.GetMatrix();
 		Renderer::SetWorldMatrix(&worldmtx);
@@ -3416,6 +3465,7 @@ void WallScene::draw(uint64_t deltatime)
 	// 追従車のBS
 	for (auto& follower : m_followerCars)
 	{
+		if (!follower) continue;
 		GM31::GE::Collision::BoundingSphere worldbsfollower =
 			transformBSphere(m_localbsplayer, follower->getSRT());
 
@@ -3561,13 +3611,71 @@ void WallScene::drawTimer()
 		D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 }
 
+size_t WallScene::getLivingFollowerCount() const
+{
+	return static_cast<size_t>(std::count_if(m_followerCars.begin(), m_followerCars.end(),
+		[](const auto& follower) { return follower != nullptr; }));
+}
+
+void WallScene::removeFollower(size_t followerIndex)
+{
+	if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
+
+	// 接続中ならその1台だけ外す。残りが必要台数未満ならアイテム側で停止する。
+	for (size_t itemIndex = 0; itemIndex < m_collectibleItems.size(); ++itemIndex)
+	{
+		if (m_collectibleItems[itemIndex] &&
+			m_collectibleItems[itemIndex]->detachFollower(followerIndex) &&
+			itemIndex < m_collectibleTransportRoutes.size())
+		{
+			m_collectibleTransportRoutes[itemIndex].reset();
+		}
+	}
+	for (size_t enemyIndex = 0; enemyIndex < m_bossEnemyTargetIndices.size(); ++enemyIndex)
+	{
+		if (m_bossEnemyTargetIndices[enemyIndex] == static_cast<int>(followerIndex))
+		{
+			m_bossEnemyTargetIndices[enemyIndex] = BOSS_TARGET_NONE;
+			m_enemyChaseRoutes[enemyIndex].reset();
+			m_enemies[enemyIndex]->stopMove();
+		}
+	}
+	if (m_aimedFollowerIndex == static_cast<int>(followerIndex))
+	{
+		m_aimedFollowerIndex = -1;
+		m_isAimingThrow = false;
+	}
+	m_followerCarStates[followerIndex] = FollowerCarState{};
+	m_followerAvoidSides[followerIndex] = 0;
+	m_followerCars[followerIndex]->dispose();
+	m_followerCars[followerIndex].reset();
+}
+
+bool WallScene::removeFollowerTouchingChaseEnemy(size_t followerIndex,
+	const GM31::GE::Collision::BoundingSphere& before,
+	const GM31::GE::Collision::BoundingSphere& after,
+	const std::vector<TransportNavigation::Wall>& walls)
+{
+	if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return false;
+	for (const auto& chaseEnemy : m_chaseEnemies)
+	{
+		const auto chaseSphere = transformBSphere(m_localbsplayer, chaseEnemy->getSRT());
+		if (ChaseEnemy::touchesFollower(before, after, chaseSphere, walls))
+		{
+			removeFollower(followerIndex);
+			return true;
+		}
+	}
+	return false;
+}
+
 void WallScene::drawFollowerCount()
 {
 	if (!m_followerCountTextRenderer) return;
 	const TimerSettings& settings = Timer::getSettings();
 	// 運搬中・待機中も含めた現在の総数を、画面右下に表示する。
 	m_followerCountTextRenderer->DrawString(
-		"Followers: " + std::to_string(m_followerCars.size()),
+		"Followers: " + std::to_string(getLivingFollowerCount()),
 		D2D1::RectF(settings.left, settings.top,
 			static_cast<float>(Application::GetWidth()) - settings.left,
 			static_cast<float>(Application::GetHeight()) - settings.top),
@@ -3943,6 +4051,19 @@ void WallScene::resetGame()
 		m_bossEnemyHealth[bossIndex] = enemySettings.maxHealth;
 		m_bossEnemyDamageBarHealth[bossIndex] =
 			static_cast<float>(enemySettings.maxHealth);
+	}
+
+	// 通常敵とは別に生成し、体力配列と運搬総数へ加えない。
+	m_chaseEnemies.clear();
+	for (const Vector3& spawnPosition : ChaseEnemy::getSpawnPositions())
+	{
+		auto chaseEnemy = std::make_unique<ChaseEnemy>(this);
+		chaseEnemy->init();
+		SRT chaseSrt = chaseEnemy->getSRT();
+		chaseSrt.pos = spawnPosition;
+		chaseSrt.pos.y = m_field->GetHeight2(chaseSrt.pos);
+		chaseEnemy->setSRT(chaseSrt);
+		m_chaseEnemies.push_back(std::move(chaseEnemy));
 	}
 
 	// 添付マップの黄色い星位置へ、人型収集アイテムを7個配置する。

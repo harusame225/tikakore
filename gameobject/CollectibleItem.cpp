@@ -75,6 +75,19 @@ bool CollectibleItem::tryAttachFollower(size_t followerIndex)
 	return true;
 }
 
+bool CollectibleItem::detachFollower(size_t followerIndex)
+{
+	const auto found = std::find(m_attachedFollowerIndices.begin(),
+		m_attachedFollowerIndices.end(), followerIndex);
+	if (found == m_attachedFollowerIndices.end()) return false;
+	m_attachedFollowerIndices.erase(found);
+	if (!isDelivered() && getAttachedFollowerCount() < getRequiredFollowerCount())
+	{
+		m_state = State::WaitingForFollowers;
+	}
+	return true;
+}
+
 bool CollectibleItem::updateTransport(
 	const Vector3& targetPosition,
 	const Vector3& transportMove)
