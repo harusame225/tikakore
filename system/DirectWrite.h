@@ -110,6 +110,7 @@ struct FontData
     D2D1_COLOR_F          Color = D2D1::ColorF(D2D1::ColorF::White);
     D2D1_COLOR_F          shadowColor = D2D1::ColorF(D2D1::ColorF::Black);
     D2D1_POINT_2F         shadowOffset = D2D1::Point2F(2.0f, 2.0f);
+    DWRITE_PARAGRAPH_ALIGNMENT paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_NEAR;
 };
 
 struct PartialStyle

@@ -60,6 +60,7 @@ public:
 
 private:
 	void drawTimer();
+	void drawFollowerCount();
 	void resetGame();
 	void spawnFollowerCars(int count, const Vector3& center,
 		const Vector3& rotation, bool waitingForRecall);
@@ -69,6 +70,7 @@ private:
 	Timer m_gameTimer;
 	size_t m_resultCollectedItemCount{};
 	std::unique_ptr<DirectWrite> m_timerTextRenderer;
+	std::unique_ptr<DirectWrite> m_followerCountTextRenderer;
 	std::unique_ptr<DirectWrite> m_resultTextRenderer;
 	std::unique_ptr<CSprite> m_titleSprite;
 	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;

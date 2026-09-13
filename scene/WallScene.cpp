@@ -3520,8 +3520,9 @@ void WallScene::draw(uint64_t deltatime)
 				true);
 		}
 	}
-	// ワールドとアイテムの文字より後に描き、左上へ常に白く表示する。
+	// ワールドとアイテムの文字より後に、タイマーとフォロワー総数を描く。
 	drawTimer();
+	drawFollowerCount();
 }
 
 void WallScene::drawTimer()
@@ -3530,8 +3531,21 @@ void WallScene::drawTimer()
 	const TimerSettings& settings = Timer::getSettings();
 	m_timerTextRenderer->DrawString(m_gameTimer.getDisplayText(),
 		D2D1::RectF(settings.left, settings.top,
-			static_cast<float>(Application::GetWidth()),
+			static_cast<float>(Application::GetWidth()) - settings.left,
 			settings.top + std::max(settings.fontSize, 1.0f) * 2.0f),
+		D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+}
+
+void WallScene::drawFollowerCount()
+{
+	if (!m_followerCountTextRenderer) return;
+	const TimerSettings& settings = Timer::getSettings();
+	// 運搬中・待機中も含めた現在の総数を、画面右下に表示する。
+	m_followerCountTextRenderer->DrawString(
+		"Followers: " + std::to_string(m_followerCars.size()),
+		D2D1::RectF(settings.left, settings.top,
+			static_cast<float>(Application::GetWidth()) - settings.left,
+			static_cast<float>(Application::GetHeight()) - settings.top),
 		D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 }
 
@@ -3570,15 +3584,25 @@ void WallScene::init()
 		m_collectibleTextRenderer.reset();
 	}
 
-	// タイマーは左寄せの白文字。大きさ・位置・時間はsystem/Timer.cppで調整する。
+	// タイマーは中央上の白文字。大きさ・余白・時間はsystem/Timer.cppで調整する。
 	FontData timerFont = collectibleFont;
 	timerFont.fontSize = std::max(Timer::getSettings().fontSize, 1.0f);
-	timerFont.textAlignment = DWRITE_TEXT_ALIGNMENT_LEADING;
+	timerFont.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
 	timerFont.Color = D2D1::ColorF(D2D1::ColorF::White);
 	m_timerTextRenderer = std::make_unique<DirectWrite>(timerFont);
 	if (FAILED(m_timerTextRenderer->Init(Renderer::GetSwapChain())))
 	{
 		m_timerTextRenderer.reset();
+	}
+
+	// タイマーと同じ書体・大きさ・色で、フォロワー総数を右下に揃える。
+	FontData followerCountFont = timerFont;
+	followerCountFont.textAlignment = DWRITE_TEXT_ALIGNMENT_TRAILING;
+	followerCountFont.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_FAR;
+	m_followerCountTextRenderer = std::make_unique<DirectWrite>(followerCountFont);
+	if (FAILED(m_followerCountTextRenderer->Init(Renderer::GetSwapChain())))
+	{
+		m_followerCountTextRenderer.reset();
 	}
 
 	FontData resultFont = collectibleFont;
@@ -3990,6 +4014,11 @@ void WallScene::spawnFollowerCars(int count, const Vector3& center,
 
 void WallScene::dispose()
 {
+	if (m_followerCountTextRenderer)
+	{
+		m_followerCountTextRenderer->Shutdown();
+		m_followerCountTextRenderer.reset();
+	}
 	if (m_timerTextRenderer)
 	{
 		m_timerTextRenderer->Shutdown();
