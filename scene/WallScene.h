@@ -61,16 +61,22 @@ public:
 private:
 	void drawTimer();
 	void drawFollowerCount();
+	void drawCollectionProgress();
+	size_t getDeliveredItemCount() const;
+	bool tryFinishGame();
 	void resetGame();
 	void spawnFollowerCars(int count, const Vector3& center,
 		const Vector3& rotation, bool waitingForRecall);
 
 	bool m_isTitle = true;
 	bool m_isResult{ false };
+	bool m_isClear{ false };
 	Timer m_gameTimer;
+	size_t m_totalCollectibleItemCount{};
 	size_t m_resultCollectedItemCount{};
 	std::unique_ptr<DirectWrite> m_timerTextRenderer;
 	std::unique_ptr<DirectWrite> m_followerCountTextRenderer;
+	std::unique_ptr<DirectWrite> m_collectionProgressTextRenderer;
 	std::unique_ptr<DirectWrite> m_resultTextRenderer;
 	std::unique_ptr<CSprite> m_titleSprite;
 	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;

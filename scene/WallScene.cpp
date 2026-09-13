@@ -1426,12 +1426,8 @@ void WallScene::update(uint64_t deltatime)
 
 	// 制限時間はゲーム中だけ進める。0になったフレームからリザルトへ切り替える。
 	m_gameTimer.updateMicroseconds(deltatime);
-	if (m_gameTimer.hasExpired())
+	if (tryFinishGame())
 	{
-		m_isResult = true;
-		m_resultCollectedItemCount = static_cast<size_t>(std::count_if(
-			m_collectibleItems.begin(), m_collectibleItems.end(),
-			[](const auto& item) { return item && item->isDelivered(); }));
 		return;
 	}
 
@@ -2963,11 +2959,37 @@ void WallScene::update(uint64_t deltatime)
 	const SRT cameraPlayerSrt = m_player->getSRT();
 	m_camera.FollowPlayer(cameraPlayerSrt.pos, cameraPlayerSrt.rot.y,
 		m_isTopDownCamera, m_topDownCameraAngleDegrees);
+
+	// このフレームの納品・報酬処理を終えてから、全回収なら直ちにリザルトへ進む。
+	tryFinishGame();
+}
+
+size_t WallScene::getDeliveredItemCount() const
+{
+	return static_cast<size_t>(std::count_if(
+		m_collectibleItems.begin(), m_collectibleItems.end(),
+		[](const auto& item) { return item && item->isDelivered(); }));
+}
+
+bool WallScene::tryFinishGame()
+{
+	if (m_isTitle) return false;
+	if (m_isResult) return true;
+
+	const size_t deliveredCount = getDeliveredItemCount();
+	const bool allDelivered = m_totalCollectibleItemCount > 0 &&
+		deliveredCount >= m_totalCollectibleItemCount;
+	if (!allDelivered && !m_gameTimer.hasExpired()) return false;
+
+	m_isResult = true;
+	m_isClear = allDelivered;
+	m_resultCollectedItemCount = deliveredCount;
+	return true;
 }
 
 void WallScene::draw(uint64_t deltatime)
 {
-	// 通常の3D描画を行わず、時間切れのリザルト画面へ遷移する。
+	// 全回収または時間切れのリザルトを表示する。
 	if (m_isResult)
 	{
 		drawTimer();
@@ -2975,8 +2997,10 @@ void WallScene::draw(uint64_t deltatime)
 		{
 			const float width = static_cast<float>(Application::GetWidth());
 			const float height = static_cast<float>(Application::GetHeight());
-			const std::string resultText = "RESULT\n\nTIME UP\n\nCollected items: " +
-				std::to_string(m_resultCollectedItemCount) +
+			const std::string resultText = std::string("RESULT\n\n") +
+				(m_isClear ? "CLEAR" : "TIME UP") + "\n\nCollected items: " +
+				std::to_string(m_resultCollectedItemCount) + "/" +
+				std::to_string(m_totalCollectibleItemCount) +
 				"\n\nPress ENTER to return to title";
 			m_resultTextRenderer->DrawString(resultText,
 				D2D1::RectF(0.0f, height * 0.25f, width, height),
@@ -3520,8 +3544,9 @@ void WallScene::draw(uint64_t deltatime)
 				true);
 		}
 	}
-	// ワールドとアイテムの文字より後に、タイマーとフォロワー総数を描く。
+	// ワールドとアイテムの文字より後に、タイマー・運搬進捗・フォロワー総数を描く。
 	drawTimer();
+	drawCollectionProgress();
 	drawFollowerCount();
 }
 
@@ -3546,6 +3571,19 @@ void WallScene::drawFollowerCount()
 		D2D1::RectF(settings.left, settings.top,
 			static_cast<float>(Application::GetWidth()) - settings.left,
 			static_cast<float>(Application::GetHeight()) - settings.top),
+		D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+}
+
+void WallScene::drawCollectionProgress()
+{
+	if (!m_collectionProgressTextRenderer) return;
+	const TimerSettings& settings = Timer::getSettings();
+	m_collectionProgressTextRenderer->DrawString(
+		std::to_string(getDeliveredItemCount()) + "/" +
+			std::to_string(m_totalCollectibleItemCount),
+		D2D1::RectF(settings.left, settings.top,
+			static_cast<float>(Application::GetWidth()) - settings.left,
+			settings.top + std::max(settings.fontSize, 1.0f) * 2.0f),
 		D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 }
 
@@ -3593,6 +3631,15 @@ void WallScene::init()
 	if (FAILED(m_timerTextRenderer->Init(Renderer::GetSwapChain())))
 	{
 		m_timerTextRenderer.reset();
+	}
+
+	// 左上の運搬進捗もタイマーと同じ白文字・大きさを使う。
+	FontData collectionProgressFont = timerFont;
+	collectionProgressFont.textAlignment = DWRITE_TEXT_ALIGNMENT_LEADING;
+	m_collectionProgressTextRenderer = std::make_unique<DirectWrite>(collectionProgressFont);
+	if (FAILED(m_collectionProgressTextRenderer->Init(Renderer::GetSwapChain())))
+	{
+		m_collectionProgressTextRenderer.reset();
 	}
 
 	// タイマーと同じ書体・大きさ・色で、フォロワー総数を右下に揃える。
@@ -3719,6 +3766,8 @@ void WallScene::resetGame()
 {
 	m_isTitle = true;
 	m_isResult = false;
+	m_isClear = false;
+	m_totalCollectibleItemCount = 0;
 	m_resultCollectedItemCount = 0;
 	m_gameTimer.reset();
 
@@ -3928,6 +3977,9 @@ void WallScene::resetGame()
 		m_collectibleItems.push_back(std::move(collectible));
 	}
 
+	// 倒した後に運べる敵も最初から総数へ含め、敵を倒しても分母を増やさない。
+	m_totalCollectibleItemCount = m_collectibleItems.size() + m_enemies.size();
+
 	// 現在使用する追従車を、プレイヤー後方へ集団で配置する。
 	m_followerCars.clear();
 	m_followerCarStates.clear();
@@ -4014,6 +4066,11 @@ void WallScene::spawnFollowerCars(int count, const Vector3& center,
 
 void WallScene::dispose()
 {
+	if (m_collectionProgressTextRenderer)
+	{
+		m_collectionProgressTextRenderer->Shutdown();
+		m_collectionProgressTextRenderer.reset();
+	}
 	if (m_followerCountTextRenderer)
 	{
 		m_followerCountTextRenderer->Shutdown();

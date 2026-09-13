@@ -1,7 +1,8 @@
-"""Exercise real delivery and follower creation code without DirectX rendering.
+"""Exercise delivery rewards, collection progress and results without DirectX.
 
 Compiles CollectibleItem/FollowerCar plus the actual WallScene delivery block,
 spawn method, state declarations and reset statements with small engine stubs.
+Also covers the actual progress/result methods and Timer with real item deliveries.
 Requires Python 3 and g++; address/undefined sanitizers check vector growth.
 Without /proc access, run with ASAN_OPTIONS=detect_leaks=0 to skip LeakSanitizer.
 """
@@ -37,6 +38,13 @@ assert delivery.rstrip().endswith("}")
 delivery = delivery.rstrip()[:-1]
 minimum = re.search(r"const int requiredFollowerCount =[^;]+;", scene)[0]
 reset = block(scene, "void WallScene::resetGame()")
+reset_progress = reset[reset.index("{") + 1:reset.index("\n\tconst EnemySettings&")]
+reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size\(\)[^;]+;", reset)[0]
+progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
+progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame()")
+update = block(scene, "void WallScene::update(")
+# Run the same completion check that follows this frame's delivery/reward updates.
+finish_update = re.search(r"\n\t(tryFinishGame\(\);)\n}$", update)[1]
 reset_growth = "\n".join(re.search(name + r"\.clear\(\);", reset)[0] for name in
                          ("m_followerCars", "m_followerCarStates", "m_followerAvoidSides"))
 reset_growth += reset[reset.index("\tconst SRT initialPlayerSrt"):].rstrip()[:-1]
@@ -80,6 +88,7 @@ harness = r'''
 #include <vector>
 #include "gameobject/CollectibleItem.h"
 #include "gameobject/FollowerCar.h"
+#include "system/Timer.h"
 struct enemy {};
 struct field { float GetHeight2(Vector3) const { return 7.0f; } };
 struct WallScene : IScene {
@@ -89,6 +98,26 @@ DECLARATIONS
     Vector3 m_playerRespawnPosition{-250,7,-250};
     void spawnFollowerCars(int count, const Vector3& center,
                            const Vector3& rotation, bool waitingForRecall);
+    size_t getDeliveredItemCount() const;
+    bool tryFinishGame();
+    void resetProgress(size_t normalCount, size_t enemyCount) {
+RESET_PROGRESS
+        m_collectibleItems.clear();
+        m_enemies.clear();
+        m_enemies.resize(enemyCount);
+        for (size_t i = 0; i < normalCount; ++i) addCargo(0);
+RESET_TOTAL
+        resetFollowers();
+    }
+    void addCargo(int required) {
+        auto item = std::make_unique<CollectibleItem>(this, required, required == 0
+            ? CollectibleItem::VisualType::Humanoid : CollectibleItem::VisualType::DefeatedEnemy);
+        item->init();
+        SRT srt;
+        srt.pos = m_playerRespawnPosition + Vector3(100,0,0);
+        item->setSRT(srt);
+        m_collectibleItems.push_back(std::move(item));
+    }
     void resetFollowers() {
         const auto& followerSettings = FollowerCar::getSettings();
 RESET
@@ -100,9 +129,11 @@ RESET
 MINIMUM
 DELIVERY
         }
+FINISH_UPDATE
     }
 };
 SPAWN
+PROGRESS_METHODS
 
 void matchingSizes(const WallScene& scene) {
     assert(scene.m_followerCars.size() == scene.m_followerCarStates.size());
@@ -214,18 +245,90 @@ int main() {
     for (int i = 0; i < 5; ++i) completeDelivery(scene, 3, 4);
     assert(scene.m_followerCars.size() == 49);
     matchingSizes(scene);
-    std::cout << "Delivery reward checks passed: minimum counts, overstaffing, one-time rewards, "
+    // The denominator includes future cargo from enemies from the start.
+    scene.resetProgress(7, 5);
+    assert(scene.m_totalCollectibleItemCount == 12 && scene.getDeliveredItemCount() == 0);
+    assert(scene.m_isTitle && !scene.m_isResult && !scene.tryFinishGame());
+    scene.m_isTitle = false;
+    scene.m_gameTimer.start();
+    scene.m_gameTimer.updateMicroseconds(1000000);
+    auto& first = *scene.m_collectibleItems.front();
+    assert(first.tryAttachFollower(0));
+    scene.deliver(first, {-100,0,0}); // Too few carriers: still 0/12.
+    assert(scene.getDeliveredItemCount() == 0 && !scene.m_isResult);
+    assert(first.tryAttachFollower(1));
+    scene.deliver(first, {}); // Transport started, but not home yet.
+    assert(scene.getDeliveredItemCount() == 0);
+    first.cancelTransportAndReleaseFollowers();
+    scene.deliver(first, {-100,0,0}); // Cancellation must not count as delivery.
+    assert(scene.getDeliveredItemCount() == 0);
+
+    for (size_t i = 0; i < 7; ++i) {
+        auto& item = *scene.m_collectibleItems[i];
+        for (int f = 0; f < 4; ++f) assert(item.tryAttachFollower(f));
+        scene.deliver(item, {-100,0,0});
+        assert(scene.getDeliveredItemCount() == i + 1 && !scene.m_isResult);
+        scene.deliver(item, {}); // Repeated frames must not increment progress again.
+        assert(scene.getDeliveredItemCount() == i + 1);
+    }
+    assert(scene.getDeliveredItemCount() == 7 && !scene.tryFinishGame());
+    for (int i = 0; i < 5; ++i) {
+        scene.addCargo(3); // Defeat spawns cargo; total stays 12.
+        assert(scene.m_totalCollectibleItemCount == 12);
+        assert(scene.getDeliveredItemCount() == static_cast<size_t>(7 + i));
+        assert(!scene.tryFinishGame()); // Defeating the final enemy alone is not clear.
+        auto& item = *scene.m_collectibleItems.back();
+        for (int f = 0; f < 4; ++f) assert(item.tryAttachFollower(f));
+        scene.deliver(item, {-100,0,0});
+        assert(scene.getDeliveredItemCount() == static_cast<size_t>(8 + i));
+        assert(scene.m_isResult == (i == 4));
+    }
+    assert(scene.m_isClear && scene.m_resultCollectedItemCount == 12);
+    assert(!scene.m_gameTimer.hasExpired()); // Full collection ends the game early.
+    assert(scene.m_followerCars.size() == 49); // Last delivery's reward was applied.
+    const auto resultCount = scene.m_resultCollectedItemCount;
+    assert(scene.tryFinishGame() && scene.m_resultCollectedItemCount == resultCount);
+
+    // Restart clears progress/outcome as well as rewards and the timer.
+    scene.resetProgress(7, 5);
+    assert(scene.m_isTitle && !scene.m_isResult && !scene.m_isClear);
+    assert(scene.m_resultCollectedItemCount == 0 && scene.getDeliveredItemCount() == 0);
+    assert(scene.m_totalCollectibleItemCount == 12 && scene.m_gameTimer.getDisplayText() == "03:00");
+    assert(scene.m_followerCars.size() == WallScene::FOLLOWER_CAR_INITIAL_COUNT);
+    scene.m_isTitle = false;
+    scene.m_gameTimer.start();
+    auto& timeoutCargo = *scene.m_collectibleItems.front();
+    assert(timeoutCargo.tryAttachFollower(0) && timeoutCargo.tryAttachFollower(1));
+    scene.deliver(timeoutCargo, {-100,0,0});
+    scene.m_gameTimer.updateMicroseconds(180000000);
+    assert(scene.tryFinishGame() && scene.m_isResult && !scene.m_isClear);
+    assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 12);
+
+    // An empty/uninitialized map must not immediately clear with 0/0.
+    scene.resetProgress(0, 0);
+    scene.m_isTitle = false;
+    scene.m_gameTimer.start();
+    assert(!scene.tryFinishGame());
+    scene.m_gameTimer.updateMicroseconds(180000000);
+    assert(scene.tryFinishGame() && !scene.m_isClear);
+    std::cout << "Delivery/progress checks passed: minimum counts, overstaffing, one-time rewards, "
                  "cancel/reconnect, growth to 49, preserved states, base spawns and restart.\n";
+    std::cout << "Collection results passed: fixed 12-item total, 0/12 through 12/12, "
+                 "early clear, timeout, restart and empty-map guard.\n";
 }
 '''
 
 state_declarations = "\n".join(declaration(name) for name in
-    ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "m_followerCars", "m_enemies"))
+    ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "m_followerCars", "m_enemies",
+     "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer",
+     "m_totalCollectibleItemCount", "m_resultCollectedItemCount"))
 state_declarations += "\n" + block(header, "struct FollowerCarState") + ";\n"
 state_declarations += "\n".join(declaration(name) for name in ("m_followerCarStates", "m_followerAvoidSides"))
 for marker, code in {"DECLARATIONS": state_declarations, "RESET": reset_growth,
-                     "MINIMUM": minimum, "DELIVERY": delivery, "SPAWN": spawn}.items():
-    harness = harness.replace(marker, code)
+                     "MINIMUM": minimum, "DELIVERY": delivery, "SPAWN": spawn,
+                     "RESET_PROGRESS": reset_progress, "RESET_TOTAL": reset_total,
+                     "FINISH_UPDATE": finish_update, "PROGRESS_METHODS": progress_methods}.items():
+    harness = harness.replace("\n" + marker + "\n", "\n" + code + "\n")
 
 with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
     directory = Path(temporary)
@@ -236,11 +339,14 @@ with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("CollectibleItem.cpp", "CollectibleItem.h", "FollowerCar.cpp", "FollowerCar.h"):
         (directory / "gameobject" / name).write_bytes((root / "gameobject" / name).read_bytes())
+    for name in ("Timer.cpp", "Timer.h"):
+        (directory / "system" / name).write_bytes((root / "system" / name).read_bytes())
     source = directory / "check.cpp"
     source.write_text(harness)
     executable = directory / "check"
     subprocess.run(["g++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
         "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g", "-I", temporary,
         str(source), str(directory / "gameobject/CollectibleItem.cpp"),
-        str(directory / "gameobject/FollowerCar.cpp"), "-o", str(executable)], check=True)
+        str(directory / "gameobject/FollowerCar.cpp"), str(directory / "system/Timer.cpp"),
+        "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
