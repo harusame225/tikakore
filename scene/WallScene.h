@@ -35,7 +35,7 @@ public:
 		BOUNDARY_WALL_COUNT +
 		FIXED_INTERIOR_WALL_COUNT +
 		BREAKABLE_WALL_COUNT);
-	static constexpr int FOLLOWER_CAR_MAX = 20;
+	static constexpr int FOLLOWER_CAR_INITIAL_COUNT = 20;
 	static constexpr int COLLECTIBLE_ITEM_COUNT = 7;
 
 	explicit WallScene();
@@ -61,6 +61,8 @@ public:
 private:
 	void drawTimer();
 	void resetGame();
+	void spawnFollowerCars(int count, const Vector3& center,
+		const Vector3& rotation, bool waitingForRecall);
 
 	bool m_isTitle = true;
 	bool m_isResult{ false };
@@ -115,8 +117,9 @@ private:
 		float throwTime{ 0.0f };
 	};
 
-	std::array<FollowerCarState, FOLLOWER_CAR_MAX> m_followerCarStates{};
-	std::array<int, FOLLOWER_CAR_MAX> m_followerAvoidSides{};	// フォロワーごとの壁回避方向（-1:右、0:なし、1:左）
+	// 納品報酬で増える車と同じ台数を保つ。既存車のインデックスは変更しない。
+	std::vector<FollowerCarState> m_followerCarStates;
+	std::vector<int> m_followerAvoidSides;	// フォロワーごとの壁回避方向（-1:右、0:なし、1:左）
 
 	// 赤い近距離サークルは常時表示し、右ボタン中は青い遠距離サークルをマウス位置へ表示する。
 	bool m_isAimingThrow{ false };

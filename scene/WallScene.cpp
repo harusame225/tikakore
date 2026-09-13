@@ -2424,6 +2424,11 @@ void WallScene::update(uint64_t deltatime)
 			followerState.throwTime = 0.0f;
 			m_followerAvoidSides[followerIndex] = 0;
 		}
+
+		// 納品が成立したフレームだけ、必要最低台数分の新しい車を自陣へ追加する。
+		// 接続台数には依存しない。運搬に使った車は上で解放し、そのまま残す。
+		spawnFollowerCars(requiredFollowerCount,
+			m_playerRespawnPosition, collectibleSrt.rot, true);
 	}
 
 	// 投擲中・待機中・収集アイテムへ接続中の車を隊列から除外する。
@@ -2794,7 +2799,7 @@ void WallScene::update(uint64_t deltatime)
 			continue;
 		}
 
-		// 黄金角で10台を重なりにくい円形の集団へ固定配置する。
+		// 黄金角で現在の台数を円形の集団へ固定配置する。
 		// 目標位置を時間で動かさないため、停止中にフォロワーが揺れ続けない。
 		constexpr float GOLDEN_ANGLE = 2.39996323f;
 		const size_t formationIndex = nextFollowerFormationIndex++;
@@ -3901,7 +3906,8 @@ void WallScene::resetGame()
 
 	// 現在使用する追従車を、プレイヤー後方へ集団で配置する。
 	m_followerCars.clear();
-	m_followerCars.reserve(FOLLOWER_CAR_MAX);
+	m_followerCarStates.clear();
+	m_followerAvoidSides.clear();
 	m_playerWallCollisionStates.fill(0);
 	m_playerKnockbackVelocity = Vector3(0, 0, 0);
 	m_collisionParticles.Clear();
@@ -3912,13 +3918,6 @@ void WallScene::resetGame()
 	m_throwAimPosition = Vector3(0, 0, 0);
 	m_recallAimPosition = Vector3(0, 0, 0);
 
-	for (auto& followerState : m_followerCarStates)
-	{
-		followerState = FollowerCarState{};
-		followerState.hasDamagedBossThisThrow.assign(enemyCount, false);
-	}
-	m_followerAvoidSides.fill(0);
-
 	const SRT initialPlayerSrt = m_player->getSRT();
 	const Vector3 initialBackDirection(
 		std::sin(initialPlayerSrt.rot.y),
@@ -3927,43 +3926,66 @@ void WallScene::resetGame()
 	const Vector3 initialGroupCenter =
 		initialPlayerSrt.pos +
 		initialBackDirection * followerSettings.followDistance;
+	spawnFollowerCars(FOLLOWER_CAR_INITIAL_COUNT,
+		initialGroupCenter, initialPlayerSrt.rot, false);
+}
+
+void WallScene::spawnFollowerCars(int count, const Vector3& center,
+	const Vector3& rotation, bool waitingForRecall)
+{
+	if (count <= 0)
+	{
+		return;
+	}
+
+	const auto& followerSettings = FollowerCar::getSettings();
+	const size_t firstFollowerIndex = m_followerCars.size();
+	const size_t spawnCount = static_cast<size_t>(count);
+	const size_t newCount = firstFollowerIndex + spawnCount;
+	// この関数はフォロワーを走査するループの外から呼ぶ。
+	// 追加前に確保し、投擲・接続・敵の追跡対象が参照する既存の番号を保つ。
+	m_followerCars.reserve(newCount);
+	m_followerCarStates.reserve(newCount);
+	m_followerAvoidSides.reserve(newCount);
 	constexpr float GOLDEN_ANGLE = 2.39996323f;
 
-	for (int followerIndex = 0;
-		followerIndex < FOLLOWER_CAR_MAX;
-		++followerIndex)
+	for (size_t spawnIndex = 0; spawnIndex < spawnCount; ++spawnIndex)
 	{
 		std::unique_ptr<FollowerCar> follower =
 			std::make_unique<FollowerCar>(this);
 		follower->init();
 
 		const float followerRatio =
-			(static_cast<float>(followerIndex) + 0.5f) /
-			static_cast<float>(FOLLOWER_CAR_MAX);
+			(static_cast<float>(spawnIndex) + 0.5f) /
+			static_cast<float>(spawnCount);
 		const float followerRadius =
 			followerSettings.followGroupRadius * std::sqrt(followerRatio);
 		const float followerAngle =
-			GOLDEN_ANGLE * static_cast<float>(followerIndex);
+			GOLDEN_ANGLE * static_cast<float>(firstFollowerIndex + spawnIndex);
 
 		SRT followerSrt{};
 		followerSrt.pos =
-			initialGroupCenter +
+			center +
 			Vector3(
 				std::cos(followerAngle) * followerRadius,
 				0.0f,
 				std::sin(followerAngle) * followerRadius);
 		followerSrt.pos.y =
 			m_field->GetHeight2(followerSrt.pos);
-		followerSrt.rot = initialPlayerSrt.rot;
+		followerSrt.rot = rotation;
 		followerSrt.scale = Vector3(
 			followerSettings.followerScale,
 			followerSettings.followerScale,
 			followerSettings.followerScale);
 
 		follower->setSRT(followerSrt);
+		FollowerCarState followerState{};
+		followerState.isWaitingForRecall = waitingForRecall;
+		followerState.hasDamagedBossThisThrow.assign(m_enemies.size(), false);
 		m_followerCars.push_back(std::move(follower));
+		m_followerCarStates.push_back(std::move(followerState));
+		m_followerAvoidSides.push_back(0);
 	}
-
 }
 
 void WallScene::dispose()
