@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-// 時間・文字サイズ・左上からの位置は Timer.cpp で調整する。
+// 時間・HUDの文字サイズ・画面端からの余白は Timer.cpp で調整する。
 struct TimerSettings
 {
 	uint64_t durationMilliseconds;

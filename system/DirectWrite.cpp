@@ -341,6 +341,9 @@ HRESULT DirectWrite::CreateTextFormat()
     hr = m_textFormat->SetTextAlignment(m_setting.textAlignment);
     if (FAILED(hr)) { return hr; }
 
+    hr = m_textFormat->SetParagraphAlignment(m_setting.paragraphAlignment);
+    if (FAILED(hr)) { return hr; }
+
     return CreateBrushes();
 }
 
@@ -818,6 +821,7 @@ void DirectWrite::SetFontByName(const std::wstring& familyName, FontData setting
     if (FAILED(hr)) { return; }
 
     m_textFormat->SetTextAlignment(m_setting.textAlignment);
+    m_textFormat->SetParagraphAlignment(m_setting.paragraphAlignment);
     CreateBrushes();
 }
 
