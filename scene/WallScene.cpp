@@ -1424,9 +1424,9 @@ void WallScene::update(uint64_t deltatime)
 		return;
 	}
 
-	// 制限時間はゲーム中だけ進める。0になったフレームからリザルトへ切り替える。
+	// 制限時間はゲーム中だけ進める。Enterを押した瞬間もリザルトへ切り替える。
 	m_gameTimer.updateMicroseconds(deltatime);
-	if (tryFinishGame())
+	if (tryFinishGame(CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN)))
 	{
 		return;
 	}
@@ -3010,7 +3010,7 @@ size_t WallScene::getDeliveredItemCount() const
 		[](const auto& item) { return item && item->isDelivered(); }));
 }
 
-bool WallScene::tryFinishGame()
+bool WallScene::tryFinishGame(bool requestedByPlayer)
 {
 	if (m_isTitle) return false;
 	if (m_isResult) return true;
@@ -3019,7 +3019,7 @@ bool WallScene::tryFinishGame()
 	const bool allDelivered = m_totalCollectibleItemCount > 0 &&
 		deliveredCount >= m_totalCollectibleItemCount;
 	const bool allFollowersLost = getLivingFollowerCount() == 0;
-	if (!allDelivered && !allFollowersLost && !m_gameTimer.hasExpired()) return false;
+	if (!requestedByPlayer && !allDelivered && !allFollowersLost && !m_gameTimer.hasExpired()) return false;
 
 	m_isResult = true;
 	m_isClear = allDelivered;
@@ -3029,7 +3029,7 @@ bool WallScene::tryFinishGame()
 
 void WallScene::draw(uint64_t deltatime)
 {
-	// 全回収・フォロワー全滅・時間切れのリザルトを表示する。
+	// 全回収・フォロワー全滅・時間切れ・Enterによる終了のリザルトを表示する。
 	if (m_isResult)
 	{
 		drawTimer();
@@ -3038,7 +3038,8 @@ void WallScene::draw(uint64_t deltatime)
 			const float width = static_cast<float>(Application::GetWidth());
 			const float height = static_cast<float>(Application::GetHeight());
 			const char* resultTitle = m_isClear ? "CLEAR" :
-				(getLivingFollowerCount() == 0 ? "GAME OVER" : "TIME UP");
+				(getLivingFollowerCount() == 0 ? "GAME OVER" :
+					(m_gameTimer.hasExpired() ? "TIME UP" : "FINISHED"));
 			const std::string resultText = std::string("RESULT\n\n") +
 				resultTitle + "\n\nCollected items: " +
 				std::to_string(m_resultCollectedItemCount) + "/" +

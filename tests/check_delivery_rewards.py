@@ -41,10 +41,14 @@ reset = block(scene, "void WallScene::resetGame()")
 reset_progress = reset[reset.index("{") + 1:reset.index("\n\tconst EnemySettings&")]
 reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size\(\)[^;]+;", reset)[0]
 progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
-progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame()")
+progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame(")
 progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCount()")
 result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
 update = block(scene, "void WallScene::update(")
+result_input = block(update, "if (m_isResult)")
+title_input = block(update, "if (m_isTitle)")
+game_input = update[update.index("\tm_gameTimer.updateMicroseconds(deltatime);"):
+                    update.index("\n\t// Cキーを押した瞬間")]
 # Run the same completion check that follows this frame's delivery/reward updates.
 finish_update = re.search(r"\n\t(tryFinishGame\(\);)\n}$", update)[1]
 reset_growth = "\n".join(re.search(name + r"\.clear\(\);", reset)[0] for name in
@@ -93,6 +97,13 @@ harness = r'''
 #include "system/Timer.h"
 struct enemy {};
 struct field { float GetHeight2(Vector3) const { return 7.0f; } };
+constexpr int DIK_RETURN = 28;
+struct CInputManager {
+    bool down{}, triggered{};
+    static CInputManager& GetInstance() { static CInputManager input; return input; }
+    void setEnter(bool pressed) { triggered = pressed && !down; down = pressed; }
+    bool IsKeyTriggered(int key) const { return key == DIK_RETURN && triggered; }
+};
 struct WallScene : IScene {
 DECLARATIONS
     std::unique_ptr<field> m_field = std::make_unique<field>();
@@ -102,7 +113,13 @@ DECLARATIONS
                            const Vector3& rotation, bool waitingForRecall);
     size_t getDeliveredItemCount() const;
     size_t getLivingFollowerCount() const;
-    bool tryFinishGame();
+    bool tryFinishGame(bool requestedByPlayer = false);
+    void resetGame() { resetProgress(7, 5); }
+    void updateControls(uint64_t deltatime) {
+RESULT_INPUT
+TITLE_INPUT
+GAME_INPUT
+    }
     const char* getResultTitle() const {
 RESULT_TITLE
         return resultTitle;
@@ -368,10 +385,55 @@ int main() {
     assert(!scene.tryFinishGame());
     scene.m_gameTimer.updateMicroseconds(180000000);
     assert(scene.tryFinishGame() && !scene.m_isClear);
+
+    // Run the real title/result guards and gameplay completion block with edge-triggered Enter.
+    scene.resetGame();
+    auto& input = CInputManager::GetInstance();
+    input.setEnter(true);
+    scene.updateControls(16667);
+    assert(!scene.m_isTitle && !scene.m_isResult); // Starting Enter must not also end the game.
+    input.setEnter(true);
+    scene.updateControls(16667);
+    assert(!scene.m_isResult); // Holding the starting Enter continues gameplay.
+    input.setEnter(false);
+    scene.updateControls(16667);
+    auto& manualCargo = *scene.m_collectibleItems.front();
+    assert(manualCargo.tryAttachFollower(0) && manualCargo.tryAttachFollower(1));
+    scene.deliver(manualCargo, {-100,0,0});
+    input.setEnter(true);
+    scene.updateControls(16667);
+    assert(scene.m_isResult && !scene.m_isClear && !scene.m_gameTimer.hasExpired());
+    assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 12);
+    assert(std::string(scene.getResultTitle()) == "FINISHED");
+    const auto stoppedTime = scene.m_gameTimer.getRemainingMilliseconds();
+    for (int frame = 0; frame < 3; ++frame) {
+        input.setEnter(true);
+        scene.updateControls(1000000);
+        assert(scene.m_isResult && !scene.m_isTitle);
+        assert(scene.m_gameTimer.getRemainingMilliseconds() == stoppedTime);
+    }
+    input.setEnter(false);
+    scene.updateControls(16667);
+    assert(scene.m_isResult);
+    input.setEnter(true);
+    scene.updateControls(16667);
+    assert(scene.m_isTitle && !scene.m_isResult && !scene.m_isClear);
+    assert(scene.getLivingFollowerCount() == 20 && scene.getDeliveredItemCount() == 0);
+    assert(scene.m_gameTimer.getDisplayText() == "03:00");
+    input.setEnter(true);
+    scene.updateControls(1000000);
+    assert(scene.m_isTitle && !scene.m_isResult); // Returning Enter must not restart immediately.
+    input.setEnter(false);
+    scene.updateControls(16667);
+    input.setEnter(true);
+    scene.updateControls(16667);
+    assert(!scene.m_isTitle && !scene.m_isResult);
+
     std::cout << "Delivery/progress checks passed: minimum counts, overstaffing, one-time rewards, "
                  "cancel/reconnect, growth to 49, preserved states, base spawns and restart.\n";
     std::cout << "Collection results passed: fixed 12-item total, 0/12 through 12/12, "
-                 "early clear, timeout, last-follower game over, result labels, restart and empty-map guard.\n";
+                 "early clear, timeout, last-follower game over, manual Enter finish, held keys, "
+                 "result labels, restart and empty-map guard.\n";
 }
 '''
 
@@ -385,7 +447,8 @@ for marker, code in {"DECLARATIONS": state_declarations, "RESET": reset_growth,
                      "MINIMUM": minimum, "DELIVERY": delivery, "SPAWN": spawn,
                      "RESET_PROGRESS": reset_progress, "RESET_TOTAL": reset_total,
                      "FINISH_UPDATE": finish_update, "PROGRESS_METHODS": progress_methods,
-                     "RESULT_TITLE": result_title}.items():
+                     "RESULT_TITLE": result_title, "RESULT_INPUT": result_input,
+                     "TITLE_INPUT": title_input, "GAME_INPUT": game_input}.items():
     harness = harness.replace("\n" + marker + "\n", "\n" + code + "\n")
 
 with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:

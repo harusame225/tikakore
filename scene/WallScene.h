@@ -70,7 +70,7 @@ private:
 		const std::vector<TransportNavigation::Wall>& walls);
 	void drawCollectionProgress();
 	size_t getDeliveredItemCount() const;
-	bool tryFinishGame();
+	bool tryFinishGame(bool requestedByPlayer = false);
 	void resetGame();
 	void spawnFollowerCars(int count, const Vector3& center,
 		const Vector3& rotation, bool waitingForRecall);
