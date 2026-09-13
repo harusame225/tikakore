@@ -3583,7 +3583,7 @@ void WallScene::drawCollectionProgress()
 			std::to_string(m_totalCollectibleItemCount),
 		D2D1::RectF(settings.left, settings.top,
 			static_cast<float>(Application::GetWidth()) - settings.left,
-			settings.top + std::max(settings.fontSize, 1.0f) * 2.0f),
+			static_cast<float>(Application::GetHeight()) - settings.top),
 		D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 }
 
@@ -3633,9 +3633,10 @@ void WallScene::init()
 		m_timerTextRenderer.reset();
 	}
 
-	// 左上の運搬進捗もタイマーと同じ白文字・大きさを使う。
+	// 左下の運搬進捗もタイマーと同じ白文字・大きさを使う。
 	FontData collectionProgressFont = timerFont;
 	collectionProgressFont.textAlignment = DWRITE_TEXT_ALIGNMENT_LEADING;
+	collectionProgressFont.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_FAR;
 	m_collectionProgressTextRenderer = std::make_unique<DirectWrite>(collectionProgressFont);
 	if (FAILED(m_collectionProgressTextRenderer->Init(Renderer::GetSwapChain())))
 	{
