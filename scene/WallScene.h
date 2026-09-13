@@ -29,7 +29,7 @@ class WallScene : public IScene
 public:
 	static constexpr int BOUNDARY_WALL_COUNT = 4;
 	static constexpr int FIXED_INTERIOR_WALL_COUNT = 31;
-	static constexpr int BREAKABLE_WALL_COUNT = 9;
+	static constexpr int BREAKABLE_WALL_COUNT = 10;
 	static constexpr int BREAKABLE_WALL_FIRST_INDEX =
 		BOUNDARY_WALL_COUNT + FIXED_INTERIOR_WALL_COUNT;
 	static constexpr uint8_t WALLNUM = static_cast<uint8_t>(

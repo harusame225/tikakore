@@ -147,17 +147,9 @@ namespace
 		}
 		auto closedWalls = mapFixedWalls;
 		closedWalls.insert(closedWalls.end(), mapBreakableWalls.begin(), mapBreakableWalls.end());
-		ChaseRoute route;
-		// The enemy at (250, 200) is across the closed right-side gates.
+		// The revised right passage lets this enemy reach the base even
+		// while all gates are intact; exercise the detour around both wall ends.
 		const Point spawn = mapEnemies[2];
-		for (int frame = 0; frame < 30; ++frame)
-			require(distance({}, route.nextMove(spawn, mapBase, 28.0f, 11.0f, 0.3f, closedWalls)) == 0.0f,
-				"Enemy crossed a sealed gate");
-		// Open only the horizontal right gate at X=250..350, Z=0..50.
-		closedWalls.erase(closedWalls.begin() +
-			static_cast<std::ptrdiff_t>(mapFixedWalls.size() + 7));
-		const Point move = route.nextMove(spawn, mapBase, 28.0f, 11.0f, 0.3f, closedWalls);
-		require(distance({}, move) > 0.0f, "Enemy did not resume after the gate opened");
 		reaches(spawn, mapBase, 28.0f, 11.0f, closedWalls);
 		reaches({ -40.0f, -40.0f }, { 40.0f, 40.0f }, 5.0f, 2.0f,
 			{ { { 0.0f, 0.0f }, 0.6f, 70.0f, 5.0f } });

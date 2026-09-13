@@ -115,9 +115,9 @@ int main()
 		walk(route, current, { 0, 150 }, 25, 0.25f, walls);
 	}
 	{
-		// The 20x20 reference map: 31 solid blocks and nine two-cell gates.
+		// The 20x20 reference map: 31 solid blocks and ten two-cell gates.
 		assert(mapFixedWalls.size() == 35); // Four perimeter walls + 31 blocks.
-		assert(mapBreakableWalls.size() == 9);
+		assert(mapBreakableWalls.size() == 10);
 		assert(mapItems.size() == 7 && mapEnemies.size() == 5);
 		// Round up the current normal (24.59) and defeated-enemy (37.99)
 		// carrier radii, retaining clearance for the complete attached group.
@@ -139,7 +139,7 @@ int main()
 		for (float radius : { 25.0f, 40.0f })
 		{
 			// Upper pockets and the right middle area must wait for a gate.
-			const std::size_t gateForItem[]{ 0, 3, 2, 7 };
+			const std::size_t gateForItem[]{ 0, 3, 2, 9 };
 			for (std::size_t item = 0; item < 4; ++item)
 			{
 				Route blockedRoute;
