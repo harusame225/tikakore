@@ -16,7 +16,7 @@ namespace
 	{
 		0.5f,	// movePerFrame: 60fps時の基準移動量
 		0.4f,	// turnRate: 進行方向へ向きを合わせる速さ（0～1）
-		2.5f,	// scale: プレイヤーモデルに対する大きさ
+		2.0f,	// scale: プレイヤーモデルに対する大きさ
 		0.30f,	// chaseSpeedRate: 基準移動量に掛ける追跡速度倍率
 		5,		// maxHealth: 最大体力
 		1,		// thrownCarDamage: 車の投擲1回で受けるダメージ
