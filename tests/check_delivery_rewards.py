@@ -232,6 +232,15 @@ int main() {
     scene.deliver(cancelled, {});
     assert(scene.m_followerCars.size() == before + 3);
 
+    // A casualty leaves a stable empty slot; delivery still adds only the minimum.
+    scene.m_followerCars[19].reset();
+    const auto livingBefore = std::count_if(scene.m_followerCars.begin(), scene.m_followerCars.end(),
+        [](const auto& car) { return car != nullptr; });
+    completeDelivery(scene, 3, 4);
+    assert(!scene.m_followerCars[19]);
+    assert(std::count_if(scene.m_followerCars.begin(), scene.m_followerCars.end(),
+        [](const auto& car) { return car != nullptr; }) == livingBefore + 3);
+
     // A new game discards rewards and all old throw/attachment/collision states.
     scene.resetFollowers();
     assert(scene.m_followerCars.size() == WallScene::FOLLOWER_CAR_INITIAL_COUNT);

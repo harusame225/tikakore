@@ -1,5 +1,6 @@
 ﻿#include	<cstdint>
 #include	<cmath>
+#include <algorithm>
 #include	"enemy.h"
 #include	"../scene/Wallscene.h"
 #include	"../system/transform.h"
@@ -14,7 +15,7 @@ namespace
 	// 敵の速度・大きさ・体力・運搬・表示の設定。
 	const EnemySettings ENEMY_SETTINGS
 	{
-		0.5f,	// movePerFrame: 60fps時の基準移動量
+		0.55f,	// movePerFrame: 60fps時の基準移動量（従来より10％速い）
 		0.4f,	// turnRate: 進行方向へ向きを合わせる速さ（0～1）
 		2.0f,	// scale: プレイヤーモデルに対する大きさ
 		0.30f,	// chaseSpeedRate: 基準移動量に掛ける追跡速度倍率
@@ -60,6 +61,13 @@ float enemy::getVisionRange()
 const EnemySettings& enemy::getSettings()
 {
 	return ENEMY_SETTINGS;
+}
+
+float enemy::getChaseMoveDistance(uint64_t delta)
+{
+	const float frameScale = std::clamp(
+		static_cast<float>(delta) / (1000.0f / 60.0f), 0.0f, 4.0f);
+	return ENEMY_SETTINGS.movePerFrame * ENEMY_SETTINGS.chaseSpeedRate * frameScale;
 }
 
 const std::vector<Vector3>& enemy::getSpawnPositions()

@@ -52,6 +52,7 @@ public:
 	void dispose() override;
 
 	bool tryAttachFollower(size_t followerIndex);
+	bool detachFollower(size_t followerIndex);
 	bool updateTransport(
 		const Vector3& targetPosition,
 		const Vector3& transportMove);

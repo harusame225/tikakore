@@ -17,6 +17,7 @@
 #include "../gameobject/field.h"
 #include "../gameobject/wall.h"
 #include "../gameobject/enemy.h"
+#include "../gameobject/ChaseEnemy.h"
 #include "../gameobject/FollowerCar.h"
 #include "../gameobject/CollectibleItem.h"
 #include "../system/TransportNavigation.h"
@@ -61,6 +62,12 @@ public:
 private:
 	void drawTimer();
 	void drawFollowerCount();
+	size_t getLivingFollowerCount() const;
+	void removeFollower(size_t followerIndex);
+	bool removeFollowerTouchingChaseEnemy(size_t followerIndex,
+		const GM31::GE::Collision::BoundingSphere& before,
+		const GM31::GE::Collision::BoundingSphere& after,
+		const std::vector<TransportNavigation::Wall>& walls);
 	void drawCollectionProgress();
 	size_t getDeliveredItemCount() const;
 	bool tryFinishGame();
@@ -95,6 +102,9 @@ private:
 
 	// 将来追加する敵AIと、現在プレイヤーへ追従する車を別管理する。
 	std::vector<std::unique_ptr<enemy>> m_enemies;
+	// 体力・ダメージ・運搬総数から独立した、常時プレイヤーを追う敵。
+	std::vector<std::unique_ptr<ChaseEnemy>> m_chaseEnemies;
+	// 消滅した車の枠はnullptrにし、運搬・照準・敵が参照する番号を保つ。
 	std::vector<std::unique_ptr<FollowerCar>> m_followerCars;
 	std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
 	std::vector<TransportNavigation::Route> m_collectibleTransportRoutes;
