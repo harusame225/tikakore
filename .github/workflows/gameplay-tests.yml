@@ -1,0 +1,32 @@
+name: Gameplay regression tests
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+permissions:
+  contents: read
+jobs:
+  gameplay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Stage initialization
+        run: python3 tests/check_stage_initialization.py
+      - name: Delivery, goal and follower carry-over
+        run: python3 tests/check_delivery_rewards.py
+      - name: Transport and enemy navigation
+        run: python3 tests/check_transport_navigation.py
+      - name: Normal enemy combat
+        run: python3 tests/check_normal_enemy_combat.py
+      - name: ChaseEnemy behavior and stage selection
+        run: python3 tests/check_chase_enemy.py
+      - name: Gameplay settings and camera
+        run: python3 tests/check_gameplay_settings.py
+      - name: Timer
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror tests/timer_tests.cpp system/Timer.cpp -o /tmp/timer-tests
+          /tmp/timer-tests

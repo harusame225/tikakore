@@ -235,6 +235,76 @@ namespace {
 			Color(0.55f, 0.55f, 0.55f, 1.0f) }
 	}};
 
+	// ステージ1 / map_1(4).png: Xは右、Zは画像下方向。未使用の壁枠は寸法0。
+	const std::array<FixedWallSettings,
+		WallScene::FIXED_INTERIOR_WALL_COUNT> STAGE1_FIXED_WALL_SETTINGS
+	{{
+		// X: 50 .. 250, Z: -350 .. -300
+		{ Vector3(150.0f, 0.0f, -325.0f), 0.0f,
+			200.0f, 100.0f, 50.0f },
+		// X: 50 .. 100, Z: -300 .. -150
+		{ Vector3(75.0f, 0.0f, -225.0f), PI * 0.5f,
+			150.0f, 100.0f, 50.0f },
+		// X: 200 .. 250, Z: -300 .. -150
+		{ Vector3(225.0f, 0.0f, -225.0f), PI * 0.5f,
+			150.0f, 100.0f, 50.0f },
+		// X: 0 .. 50, Z: -200 .. 100
+		{ Vector3(25.0f, 0.0f, -50.0f), PI * 0.5f,
+			300.0f, 100.0f, 50.0f },
+		// X: 250 .. 300, Z: -200 .. 100
+		{ Vector3(275.0f, 0.0f, -50.0f), PI * 0.5f,
+			300.0f, 100.0f, 50.0f },
+		// X: 50 .. 100, Z: 50 .. 200
+		{ Vector3(75.0f, 0.0f, 125.0f), PI * 0.5f,
+			150.0f, 100.0f, 50.0f },
+		// X: 200 .. 250, Z: 50 .. 350
+		{ Vector3(225.0f, 0.0f, 200.0f), PI * 0.5f,
+			300.0f, 100.0f, 50.0f },
+		// X: -350 .. -50, Z: 100 .. 150
+		{ Vector3(-200.0f, 0.0f, 125.0f), 0.0f,
+			300.0f, 100.0f, 50.0f },
+		// X: -350 .. -300, Z: 150 .. 400
+		{ Vector3(-325.0f, 0.0f, 275.0f), PI * 0.5f,
+			250.0f, 100.0f, 50.0f },
+		// X: -100 .. 50, Z: 150 .. 200
+		{ Vector3(-25.0f, 0.0f, 175.0f), 0.0f,
+			150.0f, 100.0f, 50.0f },
+		// X: -100 .. 200, Z: 300 .. 350
+		{ Vector3(50.0f, 0.0f, 325.0f), 0.0f,
+			300.0f, 100.0f, 50.0f },
+		// X: -300 .. -50, Z: 350 .. 400
+		{ Vector3(-175.0f, 0.0f, 375.0f), 0.0f,
+			250.0f, 100.0f, 50.0f },
+	}};
+	const std::array<BreakableWallSettings,
+		WallScene::BREAKABLE_WALL_COUNT> STAGE1_BREAKABLE_WALL_SETTINGS
+	{{
+		{ Vector3(150.0f, 0.0f, -175.0f), 0.0f,
+			100.0f, 100.0f, 25.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) }
+	}};
+	const std::vector<Vector3> STAGE1_ENEMY_START_POSITIONS
+	{
+		Vector3(150.0f, 0.0f, -50.0f)
+	};
+	const std::array<Vector3, 1> STAGE1_COLLECTIBLE_START_POSITIONS
+	{
+		Vector3(150.0f, 0.0f, 250.0f)
+	};
+	const Vector3 STAGE1_PLAYER_START_POSITION(-200.0f, 0.0f, 250.0f);
+	const Vector3 STAGE1_EXIT_POSITION(150.0f, 0.0f, -250.0f);
+	const Vector3 STAGE3_EXIT_POSITION(450.0f, 0.0f, -450.0f);
+
+	const auto& getFixedWallSettings(int stageNumber)
+	{
+		return stageNumber == 1 ? STAGE1_FIXED_WALL_SETTINGS : FIXED_INTERIOR_WALL_SETTINGS;
+	}
+
+	const auto& getBreakableWallSettings(int stageNumber)
+	{
+		return stageNumber == 1 ? STAGE1_BREAKABLE_WALL_SETTINGS : BREAKABLE_WALL_SETTINGS;
+	}
+
 	int getBreakableWallSlot(int wallIndex)
 	{
 		const int slot = wallIndex - WallScene::BREAKABLE_WALL_FIRST_INDEX;
@@ -242,20 +312,20 @@ namespace {
 			? slot : -1;
 	}
 
-	float getWallDepth(int wallIndex)
+	float getWallDepth(int wallIndex, int stageNumber)
 	{
 		const int fixedWallSlot =
 			wallIndex - WallScene::BOUNDARY_WALL_COUNT;
 		if (fixedWallSlot >= 0 &&
 			fixedWallSlot < WallScene::FIXED_INTERIOR_WALL_COUNT)
 		{
-			return FIXED_INTERIOR_WALL_SETTINGS[fixedWallSlot].depth;
+			return getFixedWallSettings(stageNumber)[fixedWallSlot].depth;
 		}
 
 		const int breakableWallSlot = getBreakableWallSlot(wallIndex);
 		if (breakableWallSlot >= 0)
 		{
-			return BREAKABLE_WALL_SETTINGS[breakableWallSlot].depth;
+			return getBreakableWallSettings(stageNumber)[breakableWallSlot].depth;
 		}
 
 		return WALL_COLLISION_DEPTH;
@@ -1464,8 +1534,11 @@ void WallScene::update(uint64_t deltatime)
 			continue;
 		}
 
+		if (m_walls[wcnt]->getwidth() <= 0.0f ||
+			m_walls[wcnt]->getheight() <= 0.0f) continue;
+
 		WallData wd;
-		wd.depth = getWallDepth(wcnt);
+		wd.depth = getWallDepth(wcnt, m_stageNumber);
 		wd.height = m_walls[wcnt]->getheight();
 		wd.width = m_walls[wcnt]->getwidth();
 		wd.plane = m_walls[wcnt]->getEquation();
@@ -2528,7 +2601,7 @@ void WallScene::update(uint64_t deltatime)
 					updateBreakableWallHeight(
 						damagedWall,
 						m_breakableWallHealth[hitBreakableWallSlot],
-						BREAKABLE_WALL_SETTINGS[hitBreakableWallSlot]);
+						getBreakableWallSettings(m_stageNumber)[hitBreakableWallSlot]);
 					if (m_breakableWallHealth[hitBreakableWallSlot] == 0)
 					{
 						// このフレームの残りの車も、壊れた壁を通り抜けられるようにする。
@@ -2996,12 +3069,15 @@ bool WallScene::isPlayerTouchingStageExit() const
 	return delta.x * delta.x + delta.z * delta.z <= radius * radius;
 }
 
-bool WallScene::startStage(int stageNumber)
+bool WallScene::startStage(int stageNumber, bool carryFollowers)
 {
 	// 未登録のステージを開始せず、登録されたマップだけを読み込む。
 	if (stageNumber < 1 || stageNumber > FINAL_STAGE_NUMBER) return false;
 	const auto initialize = m_stageInitializers[stageNumber - 1];
 	if (!initialize) return false;
+	// 消滅済みの空き枠は引き継がず、生存台数で新しい隊列を作る。
+	m_stageStartingFollowerCount = carryFollowers
+		? static_cast<int>(getLivingFollowerCount()) : FOLLOWER_CAR_INITIAL_COUNT;
 	(this->*initialize)();
 	m_stageNumber = stageNumber;
 	m_isTitle = false;
@@ -3019,8 +3095,12 @@ bool WallScene::tryFinishGame(bool requestedByPlayer)
 		isStageExitUnlocked() && isPlayerTouchingStageExit();
 	if (reachedExit && m_stageNumber < FINAL_STAGE_NUMBER)
 	{
-		// ステージ1→2、2→3。切替後のフレームで古いオブジェクトを更新しない。
-		return startStage(m_stageNumber + 1);
+		// 未実装のステージ2は飛ばす。登録後は自動的に1→2→3になる。
+		for (int nextStage = m_stageNumber + 1; nextStage <= FINAL_STAGE_NUMBER; ++nextStage)
+		{
+			if (startStage(nextStage, true)) return true;
+		}
+		return false;
 	}
 	if (!requestedByPlayer && !reachedExit && !failed) return false;
 
@@ -3435,8 +3515,11 @@ void WallScene::draw(uint64_t deltatime)
 			continue;
 		}
 
+		if (m_walls[wcnt]->getwidth() <= 0.0f ||
+			m_walls[wcnt]->getheight() <= 0.0f) continue;
+
 		WallData wd;
-		wd.depth = getWallDepth(wcnt);
+		wd.depth = getWallDepth(wcnt, m_stageNumber);
 		wd.height = m_walls[wcnt]->getheight();
 		wd.width = m_walls[wcnt]->getwidth();
 		wd.plane = m_walls[wcnt]->getEquation();
@@ -3509,7 +3592,7 @@ void WallScene::draw(uint64_t deltatime)
 		{
 			drawSolidWall(
 				wallData,
-				BREAKABLE_WALL_SETTINGS[breakableWallSlot].color);
+				getBreakableWallSettings(m_stageNumber)[breakableWallSlot].color);
 		}
 		else if (wallData.hitflag)
 		{
@@ -3908,11 +3991,21 @@ void WallScene::resetGame()
 	m_gameTimer.reset();
 }
 
-// ステージ3専用の配置。ステージ1・2は独立した初期化関数を追加して登録する。
+void WallScene::initializeStage1()
+{
+	initializeStage(1);
+}
+
 void WallScene::initializeStage3()
 {
-	m_stageNumber = START_STAGE_NUMBER;
-	m_stageExitPosition = Vector3(450.0f, 0.0f, -450.0f);
+	initializeStage(3);
+}
+
+// 配置はステージ別、タイマー・運搬・戦闘・隊列の初期化は共通。
+void WallScene::initializeStage(int stageNumber)
+{
+	m_stageNumber = stageNumber;
+	m_stageExitPosition = stageNumber == 1 ? STAGE1_EXIT_POSITION : STAGE3_EXIT_POSITION;
 	m_stageExitRadius = 32.0f;
 	m_isTitle = true;
 	m_isResult = false;
@@ -3958,12 +4051,13 @@ void WallScene::initializeStage3()
 		++wallSlot)
 	{
 		m_breakableWallHealth[wallSlot] = std::max(
-			BREAKABLE_WALL_SETTINGS[wallSlot].durability,
-			1);
+			getBreakableWallSettings(m_stageNumber)[wallSlot].durability,
+			0);
 	}
 
-	// 添付マップ左上の白いサークルを自陣兼リスポーン地点にする。
-	m_playerRespawnPosition = PLAYER_START_POSITION;
+	// 各マップの白いサークルを自陣兼リスポーン地点にする。
+	m_playerRespawnPosition = m_stageNumber == 1
+		? STAGE1_PLAYER_START_POSITION : PLAYER_START_POSITION;
 	m_playerRespawnPosition.y =
 		m_field->GetHeight2(m_playerRespawnPosition);
 	SRT playerStartSrt = m_player->getSRT();
@@ -4028,7 +4122,7 @@ void WallScene::initializeStage3()
 				fixedWallSlot < FIXED_INTERIOR_WALL_COUNT)
 			{
 				const FixedWallSettings& settings =
-					FIXED_INTERIOR_WALL_SETTINGS[fixedWallSlot];
+					getFixedWallSettings(m_stageNumber)[fixedWallSlot];
 				wallSrt.pos = settings.position;
 				wallSrt.pos.y = m_field->GetHeight2(wallSrt.pos) +
 					settings.height * 0.5f;
@@ -4041,7 +4135,7 @@ void WallScene::initializeStage3()
 				const int breakableWallSlot =
 					getBreakableWallSlot(wcnt);
 				const BreakableWallSettings& settings =
-					BREAKABLE_WALL_SETTINGS[breakableWallSlot];
+					getBreakableWallSettings(m_stageNumber)[breakableWallSlot];
 				wallSrt.pos = settings.position;
 				wallSrt.pos.y = m_field->GetHeight2(wallSrt.pos) +
 					settings.height * 0.5f;
@@ -4053,11 +4147,13 @@ void WallScene::initializeStage3()
 
 		m_walls[wcnt]->setheight(wallHeight);
 		m_walls[wcnt]->setSRT(wallSrt);
-		m_walls[wcnt]->calcEqation();
+		if (wallHeight > 0.0f && m_walls[wcnt]->getwidth() > 0.0f)
+			m_walls[wcnt]->calcEqation();
 	}
 
-	// 敵の初期位置と台数はenemy.cppのENEMY_START_POSITIONSで設定する。
-	const auto& enemyStartPositions = enemy::getSpawnPositions();
+	// ステージ3の敵配置はenemy.cpp、ステージ1は専用の1体を使う。
+	const auto& enemyStartPositions = m_stageNumber == 1
+		? STAGE1_ENEMY_START_POSITIONS : enemy::getSpawnPositions();
 	const size_t enemyCount = enemyStartPositions.size();
 	m_enemies.clear();
 	m_enemies.reserve(enemyCount);
@@ -4096,21 +4192,26 @@ void WallScene::initializeStage3()
 
 	// 通常敵とは別に生成し、体力配列と運搬総数へ加えない。
 	m_chaseEnemies.clear();
-	for (const Vector3& spawnPosition : ChaseEnemy::getSpawnPositions())
+	if (m_stageNumber != 1)
 	{
-		auto chaseEnemy = std::make_unique<ChaseEnemy>(this);
-		chaseEnemy->init();
-		SRT chaseSrt = chaseEnemy->getSRT();
-		chaseSrt.pos = spawnPosition;
-		chaseSrt.pos.y = m_field->GetHeight2(chaseSrt.pos);
-		chaseEnemy->setSRT(chaseSrt);
-		m_chaseEnemies.push_back(std::move(chaseEnemy));
+		for (const Vector3& spawnPosition : ChaseEnemy::getSpawnPositions())
+		{
+			auto chaseEnemy = std::make_unique<ChaseEnemy>(this);
+			chaseEnemy->init();
+			SRT chaseSrt = chaseEnemy->getSRT();
+			chaseSrt.pos = spawnPosition;
+			chaseSrt.pos.y = m_field->GetHeight2(chaseSrt.pos);
+			chaseEnemy->setSRT(chaseSrt);
+			m_chaseEnemies.push_back(std::move(chaseEnemy));
+		}
 	}
 
-	// 添付マップの黄色い星位置へ、人型収集アイテムを7個配置する。
+	// 各マップの黄色い星位置へ収集アイテムを配置する。
 	m_collectibleItems.clear();
 	m_collectibleTransportRoutes.clear();
-	m_collectibleItems.reserve(COLLECTIBLE_ITEM_COUNT + enemyCount);
+	const size_t collectibleCount = m_stageNumber == 1
+		? STAGE1_COLLECTIBLE_START_POSITIONS.size() : COLLECTIBLE_START_POSITIONS.size();
+	m_collectibleItems.reserve(collectibleCount + enemyCount);
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
 	const float collectibleScale =
@@ -4121,11 +4222,12 @@ void WallScene::initializeStage3()
 		: 1.0f;
 
 	for (size_t collectibleIndex = 0;
-		collectibleIndex < COLLECTIBLE_ITEM_COUNT;
+		collectibleIndex < collectibleCount;
 		++collectibleIndex)
 	{
-		Vector3 spawnPosition =
-			COLLECTIBLE_START_POSITIONS[collectibleIndex];
+		Vector3 spawnPosition = m_stageNumber == 1
+			? STAGE1_COLLECTIBLE_START_POSITIONS[collectibleIndex]
+			: COLLECTIBLE_START_POSITIONS[collectibleIndex];
 		spawnPosition.y = m_field->GetHeight2(spawnPosition);
 		auto collectible =
 			std::make_unique<CollectibleItem>(this);
@@ -4165,7 +4267,7 @@ void WallScene::initializeStage3()
 	const Vector3 initialGroupCenter =
 		initialPlayerSrt.pos +
 		initialBackDirection * followerSettings.followDistance;
-	spawnFollowerCars(FOLLOWER_CAR_INITIAL_COUNT,
+	spawnFollowerCars(m_stageStartingFollowerCount,
 		initialGroupCenter, initialPlayerSrt.rot, false);
 }
 
