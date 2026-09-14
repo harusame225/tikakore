@@ -654,17 +654,6 @@ namespace {
 		return Vector3(v.x / length, 0, v.z / length);
 	}
 
-	// 対象の境界球が、敵を中心とした円形視界へ触れているか判定する。
-	bool isSphereTouchingEnemyVision(
-		const Vector3& enemyCenter,
-		float visionRange,
-		const GM31::GE::Collision::BoundingSphere& targetSphere)
-	{
-		return EnemyNavigation::touchesVision(
-			{ enemyCenter.x, enemyCenter.z }, visionRange,
-			{ targetSphere.center.x, targetSphere.center.z }, targetSphere.radius);
-	}
-
 	// 現在の投擲パラメータで、元の投擲より遠くならない最大水平距離を求める。
 	float calculateMaximumThrowDistance(
 		float horizontalSpeed,
@@ -1380,7 +1369,6 @@ void WallScene::update(uint64_t deltatime)
 	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
-	const float enemyVisionRange = enemy::getVisionRange();
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
 	const float collectibleAttachmentRadius =
@@ -1666,7 +1654,7 @@ void WallScene::update(uint64_t deltatime)
 		GM31::GE::Collision::BoundingSphere chaseTargetSphere{};
 		bool hasChaseTarget = false;
 
-		// 一度発見した対象は、敵が倒れるまで追跡し続ける。
+		// 選択した対象の現在位置を読み込む。フォロワーを優先する選択は下で行う。
 		auto loadChaseTarget =
 			[&](int encodedTargetIndex)
 		{
@@ -1693,60 +1681,28 @@ void WallScene::update(uint64_t deltatime)
 			return false;
 		};
 
-		hasChaseTarget = loadChaseTarget(targetIndex);
-		if (!hasChaseTarget)
+		std::vector<EnemyFollowerTarget> followerTargets;
+		followerTargets.reserve(m_followerCars.size());
+		for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
 		{
-			targetIndex = BOSS_TARGET_NONE;
-			float nearestDistanceSquared =
-				std::numeric_limits<float>::max();
-
-			auto considerVisionTarget =
-				[&](
-					int candidateTargetIndex,
-					const GM31::GE::Collision::BoundingSphere&
-					candidateSphere)
-			{
-				if (!isSphereTouchingEnemyVision(
-					beforeBossSphere.center,
-					enemyVisionRange,
-					candidateSphere))
-				{
-					return;
-				}
-
-				Vector3 bossToCandidate =
-					candidateSphere.center - beforeBossSphere.center;
-				bossToCandidate.y = 0.0f;
-				const float candidateDistanceSquared =
-					bossToCandidate.x * bossToCandidate.x +
-					bossToCandidate.z * bossToCandidate.z;
-				if (candidateDistanceSquared < nearestDistanceSquared)
-				{
-					nearestDistanceSquared = candidateDistanceSquared;
-					targetIndex = candidateTargetIndex;
-				}
-			};
-
-			const GM31::GE::Collision::BoundingSphere playerSphere =
-				transformBSphere(m_localbsplayer, m_player->getSRT());
-			considerVisionTarget(BOSS_TARGET_PLAYER, playerSphere);
-
-			for (size_t followerIndex = 0;
-				followerIndex < m_followerCars.size();
-				++followerIndex)
-			{
-				if (!m_followerCars[followerIndex]) continue;
-				const GM31::GE::Collision::BoundingSphere followerSphere =
-					transformBSphere(
-						m_localbsplayer,
-						m_followerCars[followerIndex]->getSRT());
-				considerVisionTarget(
-					static_cast<int>(followerIndex),
-					followerSphere);
-			}
-
-			hasChaseTarget = loadChaseTarget(targetIndex);
+			if (!m_followerCars[followerIndex]) continue;
+			followerTargets.push_back({ static_cast<int>(followerIndex),
+				transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()) });
 		}
+		const int attackedFollower = bossEnemy->updateFollowerAttack(
+			deltatime, beforeBossSphere.center, followerTargets, enemyNavigationWalls);
+		if (attackedFollower >= 0)
+		{
+			removeFollower(static_cast<size_t>(attackedFollower));
+			followerTargets.erase(std::remove_if(followerTargets.begin(), followerTargets.end(),
+				[&](const EnemyFollowerTarget& target) { return target.index == attackedFollower; }),
+				followerTargets.end());
+		}
+		const int nextTarget = enemy::selectChaseTarget(targetIndex, beforeBossSphere.center,
+			transformBSphere(m_localbsplayer, m_player->getSRT()), followerTargets);
+		if (nextTarget != targetIndex) m_enemyChaseRoutes[bossIndex].reset();
+		targetIndex = nextTarget;
+		hasChaseTarget = loadChaseTarget(targetIndex);
 
 		if (!hasChaseTarget)
 		{
