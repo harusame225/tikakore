@@ -3076,22 +3076,21 @@ void WallScene::draw(uint64_t deltatime)
 	}
 
 
-	// 発見判定と同じ中心・半径で、地面に沿う円形の視界を表示する。
-	auto drawEnemyVisionCircle =
-		[&](const SRT& enemySrt)
+	// 判定と同じ中心・半径で、地面に沿う視野・攻撃範囲を表示する。
+	auto drawEnemyRangeCircle =
+		[&](const SRT& enemySrt, float range, const Color& edgeColor)
 	{
-		const float visionRange = std::max(enemyVisionRange, 0.0f);
-		if (visionRange <= 0.0f) return;
+		const float circleRange = std::max(range, 0.0f);
+		if (circleRange <= 0.0f) return;
 		const Vector3 circleCenter =
 			transformBSphere(m_localbsplayer, enemySrt).center;
 		const Matrix4x4 identityMtx = Matrix4x4::Identity;
-		const Color edgeColor = enemySettings.visionColor;
 		const int visionSegments = std::max(enemySettings.visionSegments, 3);
 
 		auto makeCirclePoint = [&](float angle)
 		{
 			Vector3 point = circleCenter +
-				Vector3(std::cos(angle), 0.0f, std::sin(angle)) * visionRange;
+				Vector3(std::cos(angle), 0.0f, std::sin(angle)) * circleRange;
 			point.y = m_field->GetHeight2(point) + enemySettings.visionHeightOffset;
 			return point;
 		};
@@ -3122,7 +3121,10 @@ void WallScene::draw(uint64_t deltatime)
 		}
 
 		const SRT bossSrt = m_enemies[bossIndex]->getSRT();
-		drawEnemyVisionCircle(bossSrt);
+		drawEnemyRangeCircle(bossSrt, enemyVisionRange, enemySettings.visionColor);
+		// 赤い内側の円はenemy.cppの攻撃半径と連動する。
+		drawEnemyRangeCircle(bossSrt, enemy::getAttackSettings().range,
+			Color(1.0f, 0.1f, 0.1f, 0.9f));
 		Matrix4x4 bossWorldMtx = bossSrt.GetMatrix();
 		Renderer::SetWorldMatrix(&bossWorldMtx);
 
