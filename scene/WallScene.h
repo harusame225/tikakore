@@ -29,7 +29,7 @@ class WallScene : public IScene
 public:
 	static constexpr int BOUNDARY_WALL_COUNT = 4;
 	static constexpr int FIXED_INTERIOR_WALL_COUNT = 31;
-	static constexpr int BREAKABLE_WALL_COUNT = 10;
+	static constexpr int BREAKABLE_WALL_COUNT = 12;
 	static constexpr int BREAKABLE_WALL_FIRST_INDEX =
 		BOUNDARY_WALL_COUNT + FIXED_INTERIOR_WALL_COUNT;
 	static constexpr uint8_t WALLNUM = static_cast<uint8_t>(
@@ -72,6 +72,25 @@ private:
 	size_t getDeliveredItemCount() const;
 	bool tryFinishGame(bool requestedByPlayer = false);
 	void resetGame();
+	void initializeStage3();
+	bool startStage(int stageNumber);
+	bool isStageExitUnlocked() const;
+	bool isPlayerTouchingStageExit() const;
+	void drawStageExit();
+	// ステージ1・2のマップが揃うまでは3から開始する。
+	static constexpr int START_STAGE_NUMBER = 3;
+	static constexpr int FINAL_STAGE_NUMBER = 3;
+	using StageInitializer = void (WallScene::*)();
+	std::array<StageInitializer, FINAL_STAGE_NUMBER> m_stageInitializers
+	{
+		nullptr, // ステージ1のマップを作成したら初期化関数を登録
+		nullptr, // ステージ2のマップを作成したら初期化関数を登録
+		&WallScene::initializeStage3
+	};
+	int m_stageNumber{ START_STAGE_NUMBER };
+	Vector3 m_stageExitPosition{450.0f, 0.0f, -450.0f};
+	float m_stageExitRadius{32.0f};
+
 	void spawnFollowerCars(int count, const Vector3& center,
 		const Vector3& rotation, bool waitingForRecall);
 

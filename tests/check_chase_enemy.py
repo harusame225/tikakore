@@ -246,7 +246,7 @@ declarations = re.search(r"[^\n]*BREAKABLE_WALL_COUNT =[^;]+;", header)[0] + "\n
 declarations += re.search(r"[^\n]*FOLLOWER_CAR_INITIAL_COUNT[^;]+;", header)[0] + "\n"
 declarations += block(header, "struct FollowerCarState") + ";\n"
 declarations += "\n".join(re.search(r"[^\n]*\b" + name + r"[^;]*;", header)[0] for name in state_names)
-reset = block(scene, "void WallScene::resetGame()")
+reset = block(scene, "void WallScene::initializeStage3()")
 reset_followers = reset[reset.index("\tconst SRT initialPlayerSrt"):].rstrip()[:-1]
 reset_chase = reset[reset.index("\tm_chaseEnemies.clear();"):reset.index("\n\t// 添付マップの黄色い星")]
 assert reset_chase and "std::make_unique<ChaseEnemy>" in reset_chase

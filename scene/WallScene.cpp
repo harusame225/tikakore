@@ -42,7 +42,7 @@ namespace {
 	constexpr float MAP_FIELD_SIZE_X = 1000.0f;
 	constexpr float MAP_FIELD_SIZE_Z = 1000.0f;
 
-	// map_2(2).png: Xは右、Zは画像上方向。小マス50、全体1000×1000。
+	// ステージ3 / map_2(4).png: Xは右、Zは画像上方向。小マス50、全体1000×1000。
 	// 黄色い星7個の中心。番号はZの小さい順（同じZは左から右）。
 	const std::array<Vector3, WallScene::COLLECTIBLE_ITEM_COUNT>
 		COLLECTIBLE_START_POSITIONS
@@ -127,27 +127,27 @@ namespace {
 		// X: -300 .. 50, Z: 0 .. 50
 		{ Vector3(-125.0f, 0.0f, 25.0f), 0.0f,
 			350.0f, 100.0f, 50.0f },
-		// X: 150 .. 200, Z: 0 .. 150
-		{ Vector3(175.0f, 0.0f, 75.0f), PI * 0.5f,
-			150.0f, 100.0f, 50.0f },
-		// X: -500 .. -300, Z: 150 .. 200
-		{ Vector3(-400.0f, 0.0f, 175.0f), 0.0f,
-			200.0f, 100.0f, 50.0f },
+		// X: 150 .. 200, Z: 0 .. 50
+		{ Vector3(175.0f, 0.0f, 25.0f), PI * 0.5f,
+			50.0f, 100.0f, 50.0f },
+		// X: -400 .. -300, Z: 150 .. 200
+		{ Vector3(-350.0f, 0.0f, 175.0f), 0.0f,
+			100.0f, 100.0f, 50.0f },
 		// X: -200 .. 200, Z: 150 .. 200
 		{ Vector3(0.0f, 0.0f, 175.0f), 0.0f,
 			400.0f, 100.0f, 50.0f },
-		// X: -350 .. -300, Z: 200 .. 250
-		{ Vector3(-325.0f, 0.0f, 225.0f), 0.0f,
-			50.0f, 100.0f, 50.0f },
+		// X: -400 .. -300, Z: 200 .. 250
+		{ Vector3(-350.0f, 0.0f, 225.0f), 0.0f,
+			100.0f, 100.0f, 50.0f },
 		// X: -200 .. -150, Z: 200 .. 350
 		{ Vector3(-175.0f, 0.0f, 275.0f), PI * 0.5f,
 			150.0f, 100.0f, 50.0f },
 		// X: 350 .. 400, Z: 200 .. 250
 		{ Vector3(375.0f, 0.0f, 225.0f), 0.0f,
 			50.0f, 100.0f, 50.0f },
-		// X: -500 .. -300, Z: 250 .. 300
-		{ Vector3(-400.0f, 0.0f, 275.0f), 0.0f,
-			200.0f, 100.0f, 50.0f },
+		// X: -400 .. -300, Z: 250 .. 300
+		{ Vector3(-350.0f, 0.0f, 275.0f), 0.0f,
+			100.0f, 100.0f, 50.0f },
 		// X: 350 .. 400, Z: 250 .. 300
 		{ Vector3(375.0f, 0.0f, 275.0f), 0.0f,
 			50.0f, 100.0f, 50.0f },
@@ -180,7 +180,7 @@ namespace {
 		Color color;
 	};
 
-	// 灰色の連続した2マスを1枚の破壊壁として扱う（10枚）。厚みは元の半分。
+	// 灰色の連続した2マスを1枚の破壊壁として扱う（12枚）。厚みは元の半分。
 	// 耐久15、5回命中ごとに1段低くなり、0で通路が開く。
 	const std::array<BreakableWallSettings,
 		WallScene::BREAKABLE_WALL_COUNT> BREAKABLE_WALL_SETTINGS
@@ -223,6 +223,14 @@ namespace {
 			Color(0.55f, 0.55f, 0.55f, 1.0f) },
 		// X: 400 .. 500, Z: 50 .. 100（中心線に沿って厚さ25で配置）
 		{ Vector3(450.0f, 0.0f, 75.0f), 0.0f,
+			100.0f, 100.0f, 25.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) },
+		// X: -500 .. -400, Z: 200 .. 250
+		{ Vector3(-450.0f, 0.0f, 225.0f), 0.0f,
+			100.0f, 100.0f, 25.0f, 15, 5,
+			Color(0.55f, 0.55f, 0.55f, 1.0f) },
+		// X: 150 .. 200, Z: 50 .. 150
+		{ Vector3(175.0f, 0.0f, 100.0f), PI * 0.5f,
 			100.0f, 100.0f, 25.0f, 15, 5,
 			Color(0.55f, 0.55f, 0.55f, 1.0f) }
 	}};
@@ -2973,20 +2981,52 @@ size_t WallScene::getDeliveredItemCount() const
 		[](const auto& item) { return item && item->isDelivered(); }));
 }
 
+bool WallScene::isStageExitUnlocked() const
+{
+	return m_totalCollectibleItemCount > 0 &&
+		getDeliveredItemCount() >= m_totalCollectibleItemCount;
+}
+
+bool WallScene::isPlayerTouchingStageExit() const
+{
+	if (!m_player) return false;
+	const auto sphere = transformBSphere(m_localbsplayer, m_player->getSRT());
+	const Vector3 delta = sphere.center - m_stageExitPosition;
+	const float radius = m_stageExitRadius + sphere.radius;
+	return delta.x * delta.x + delta.z * delta.z <= radius * radius;
+}
+
+bool WallScene::startStage(int stageNumber)
+{
+	// 未登録のステージを開始せず、登録されたマップだけを読み込む。
+	if (stageNumber < 1 || stageNumber > FINAL_STAGE_NUMBER) return false;
+	const auto initialize = m_stageInitializers[stageNumber - 1];
+	if (!initialize) return false;
+	(this->*initialize)();
+	m_stageNumber = stageNumber;
+	m_isTitle = false;
+	m_gameTimer.start();
+	return true;
+}
+
 bool WallScene::tryFinishGame(bool requestedByPlayer)
 {
 	if (m_isTitle) return false;
 	if (m_isResult) return true;
 
-	const size_t deliveredCount = getDeliveredItemCount();
-	const bool allDelivered = m_totalCollectibleItemCount > 0 &&
-		deliveredCount >= m_totalCollectibleItemCount;
-	const bool allFollowersLost = getLivingFollowerCount() == 0;
-	if (!requestedByPlayer && !allDelivered && !allFollowersLost && !m_gameTimer.hasExpired()) return false;
+	const bool failed = getLivingFollowerCount() == 0 || m_gameTimer.hasExpired();
+	const bool reachedExit = !failed && !requestedByPlayer &&
+		isStageExitUnlocked() && isPlayerTouchingStageExit();
+	if (reachedExit && m_stageNumber < FINAL_STAGE_NUMBER)
+	{
+		// ステージ1→2、2→3。切替後のフレームで古いオブジェクトを更新しない。
+		return startStage(m_stageNumber + 1);
+	}
+	if (!requestedByPlayer && !reachedExit && !failed) return false;
 
 	m_isResult = true;
-	m_isClear = allDelivered;
-	m_resultCollectedItemCount = deliveredCount;
+	m_isClear = reachedExit && m_stageNumber == FINAL_STAGE_NUMBER;
+	m_resultCollectedItemCount = getDeliveredItemCount();
 	return true;
 }
 
@@ -3067,6 +3107,7 @@ void WallScene::draw(uint64_t deltatime)
 	m_field->draw(deltatime);
 	// マップ台紙と同じ50単位のマス目を床へ重ねる。
 	drawFloorGrid(*m_field);
+	drawStageExit();
 
 	// プレイヤーモデル
 	{
@@ -3565,6 +3606,28 @@ void WallScene::draw(uint64_t deltatime)
 	drawFollowerCount();
 }
 
+void WallScene::drawStageExit()
+{
+	const bool unlocked = isStageExitUnlocked();
+	const Color color = unlocked ? Color(0.0f, 0.65f, 1.0f, 1.0f)
+		: Color(0.0f, 0.25f, 0.55f, 0.8f);
+	const Matrix4x4 identity = Matrix4x4::Identity;
+	// 暗い青は未解放、明るい青は出口。判定と同じ半径で表示する。
+	const float radius = m_stageExitRadius;
+	for (int segmentIndex = 0; segmentIndex < 48; ++segmentIndex)
+	{
+		const float angle = PI * 2.0f * segmentIndex / 48.0f;
+		const float nextAngle = PI * 2.0f * (segmentIndex + 1) / 48.0f;
+		Vector3 from = m_stageExitPosition + Vector3(std::cos(angle), 0, std::sin(angle)) * radius;
+		Vector3 to = m_stageExitPosition + Vector3(std::cos(nextAngle), 0, std::sin(nextAngle)) * radius;
+		from.y = m_field->GetHeight2(from) + 1.8f;
+		to.y = m_field->GetHeight2(to) + 1.8f;
+		Segment line(from, to);
+		line.SetWidth(6);
+		line.Draw(identity, color);
+	}
+}
+
 void WallScene::drawTimer()
 {
 	if (!m_timerTextRenderer) return;
@@ -3652,8 +3715,10 @@ void WallScene::drawCollectionProgress()
 	if (!m_collectionProgressTextRenderer) return;
 	const TimerSettings& settings = Timer::getSettings();
 	m_collectionProgressTextRenderer->DrawString(
-		std::to_string(getDeliveredItemCount()) + "/" +
-			std::to_string(m_totalCollectibleItemCount),
+		"STAGE " + std::to_string(m_stageNumber) + "  " +
+			std::to_string(getDeliveredItemCount()) + "/" +
+			std::to_string(m_totalCollectibleItemCount) +
+			(isStageExitUnlocked() ? "  GO TO BLUE EXIT" : ""),
 		D2D1::RectF(settings.left, settings.top,
 			static_cast<float>(Application::GetWidth()) - settings.left,
 			static_cast<float>(Application::GetHeight()) - settings.top),
@@ -3838,6 +3903,17 @@ void WallScene::init()
 // 画像・メッシュ・フォントの読み込みとデバッグ登録はinitで1回だけ行う。
 void WallScene::resetGame()
 {
+	startStage(START_STAGE_NUMBER);
+	m_isTitle = true;
+	m_gameTimer.reset();
+}
+
+// ステージ3専用の配置。ステージ1・2は独立した初期化関数を追加して登録する。
+void WallScene::initializeStage3()
+{
+	m_stageNumber = START_STAGE_NUMBER;
+	m_stageExitPosition = Vector3(450.0f, 0.0f, -450.0f);
+	m_stageExitRadius = 32.0f;
 	m_isTitle = true;
 	m_isResult = false;
 	m_isClear = false;
