@@ -288,6 +288,8 @@ int main() {
     scene.m_isTitle = false;
     scene.m_gameTimer.start();
     scene.m_gameTimer.updateMicroseconds(1000000);
+    const auto beforeDeliveries = scene.m_gameTimer.getRemainingMilliseconds();
+    const auto bonusMilliseconds = Timer::getSettings().deliveryBonusSeconds * 1000;
     auto& first = *scene.m_collectibleItems.front();
     assert(first.tryAttachFollower(0));
     scene.deliver(first, {-100,0,0}); // Too few carriers: still 0/12.
@@ -299,6 +301,7 @@ int main() {
     scene.deliver(first, {-100,0,0}); // Cancellation must not count as delivery.
     assert(scene.getDeliveredItemCount() == 0);
 
+    assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries);
     for (size_t i = 0; i < 7; ++i) {
         auto& item = *scene.m_collectibleItems[i];
         for (int f = 0; f < 4; ++f) assert(item.tryAttachFollower(f));
@@ -306,6 +309,7 @@ int main() {
         assert(scene.getDeliveredItemCount() == i + 1 && !scene.m_isResult);
         scene.deliver(item, {}); // Repeated frames must not increment progress again.
         assert(scene.getDeliveredItemCount() == i + 1);
+        assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries + (i + 1) * bonusMilliseconds);
     }
     assert(scene.getDeliveredItemCount() == 7 && !scene.tryFinishGame());
     for (int i = 0; i < 5; ++i) {
@@ -320,6 +324,7 @@ int main() {
         assert(scene.m_isResult == (i == 4));
     }
     assert(scene.m_isClear && scene.m_resultCollectedItemCount == 12);
+    assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries + 12 * bonusMilliseconds);
     assert(std::string(scene.getResultTitle()) == "CLEAR");
     assert(!scene.m_gameTimer.hasExpired()); // Full collection ends the game early.
     assert(scene.m_followerCars.size() == 49); // Last delivery's reward was applied.
@@ -330,14 +335,14 @@ int main() {
     scene.resetProgress(7, 5);
     assert(scene.m_isTitle && !scene.m_isResult && !scene.m_isClear);
     assert(scene.m_resultCollectedItemCount == 0 && scene.getDeliveredItemCount() == 0);
-    assert(scene.m_totalCollectibleItemCount == 12 && scene.m_gameTimer.getDisplayText() == "03:00");
+    assert(scene.m_totalCollectibleItemCount == 12 && scene.m_gameTimer.getDisplayText() == Timer().getDisplayText());
     assert(scene.m_followerCars.size() == WallScene::FOLLOWER_CAR_INITIAL_COUNT);
     scene.m_isTitle = false;
     scene.m_gameTimer.start();
     auto& timeoutCargo = *scene.m_collectibleItems.front();
     assert(timeoutCargo.tryAttachFollower(0) && timeoutCargo.tryAttachFollower(1));
     scene.deliver(timeoutCargo, {-100,0,0});
-    scene.m_gameTimer.updateMicroseconds(180000000);
+    scene.m_gameTimer.updateMicroseconds(scene.m_gameTimer.getRemainingMilliseconds() * 1000);
     assert(scene.tryFinishGame() && scene.m_isResult && !scene.m_isClear);
     assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 12);
     assert(std::string(scene.getResultTitle()) == "TIME UP");
@@ -376,14 +381,14 @@ int main() {
 
     scene.resetProgress(7, 5);
     assert(scene.getLivingFollowerCount() == 20 && !scene.m_isResult && !scene.m_isClear);
-    assert(scene.m_gameTimer.getDisplayText() == "03:00" && scene.getDeliveredItemCount() == 0);
+    assert(scene.m_gameTimer.getDisplayText() == Timer().getDisplayText() && scene.getDeliveredItemCount() == 0);
 
     // An empty/uninitialized map must not immediately clear with 0/0.
     scene.resetProgress(0, 0);
     scene.m_isTitle = false;
     scene.m_gameTimer.start();
     assert(!scene.tryFinishGame());
-    scene.m_gameTimer.updateMicroseconds(180000000);
+    scene.m_gameTimer.updateMicroseconds(scene.m_gameTimer.getRemainingMilliseconds() * 1000);
     assert(scene.tryFinishGame() && !scene.m_isClear);
 
     // Run the real title/result guards and gameplay completion block with edge-triggered Enter.
@@ -419,7 +424,7 @@ int main() {
     scene.updateControls(16667);
     assert(scene.m_isTitle && !scene.m_isResult && !scene.m_isClear);
     assert(scene.getLivingFollowerCount() == 20 && scene.getDeliveredItemCount() == 0);
-    assert(scene.m_gameTimer.getDisplayText() == "03:00");
+    assert(scene.m_gameTimer.getDisplayText() == Timer().getDisplayText());
     input.setEnter(true);
     scene.updateControls(1000000);
     assert(scene.m_isTitle && !scene.m_isResult); // Returning Enter must not restart immediately.

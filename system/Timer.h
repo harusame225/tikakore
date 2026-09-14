@@ -10,6 +10,7 @@ struct TimerSettings
 	float fontSize;
 	float left;
 	float top;
+	uint64_t deliveryBonusSeconds;
 };
 
 // 描画には依存しないカウントダウン。ゲーム更新と同じマイクロ秒を受け取る。
@@ -21,6 +22,7 @@ public:
 	void reset();
 	void start();
 	void updateMicroseconds(uint64_t deltaMicroseconds);
+	void addSeconds(uint64_t seconds);
 	bool hasExpired() const;
 	uint64_t getRemainingMilliseconds() const;
 	std::string getDisplayText() const;
