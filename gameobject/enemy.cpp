@@ -18,8 +18,8 @@ namespace
 	const EnemyAttackSettings ENEMY_ATTACK_SETTINGS
 	{
 		1.5f,                         // intervalSeconds: 攻撃間隔（秒）
-		ENEMY_VISION_RANGE * 0.5f,     // range: 攻撃が届く半径（現在40）
-		ENEMY_VISION_RANGE * 0.5f      // detectionRange: 攻撃を開始する検知半径（現在40）
+		ENEMY_VISION_RANGE * 0.4f,     // range: 攻撃が届く半径（現在40）
+		ENEMY_VISION_RANGE * 0.4f      // detectionRange: 攻撃を開始する検知半径（現在40）
 	};
 
 	// 敵の速度・大きさ・体力・運搬・表示の設定。
