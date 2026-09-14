@@ -2378,6 +2378,9 @@ void WallScene::update(uint64_t deltatime)
 			continue;
 		}
 
+		// 納品が成立した1回だけ、Timer.cppで設定した秒数を追加する。
+		m_gameTimer.addSeconds(Timer::getSettings().deliveryBonusSeconds);
+
 		for (const size_t followerIndex :
 			collectible->getAttachedFollowerIndices())
 		{

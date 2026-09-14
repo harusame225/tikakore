@@ -1,14 +1,16 @@
 ﻿#include "Timer.h"
+#include <limits>
 
 namespace
 {
 	// 画面中央上の白い制限時間表示。フォロワー総数も同じ文字サイズ・余白を使う。
 	constexpr TimerSettings TIMER_SETTINGS
 	{
-		5 * 60 * 1000,	// durationMilliseconds: 制限時間（3分 = 180000ミリ秒）
+		5 * 60 * 1000,	// durationMilliseconds: 制限時間（5分 = 300000ミリ秒）
 		48.0f,			// fontSize: タイマーとフォロワー総数の文字の大きさ
 		24.0f,			// left: 左右の余白（タイマーは中央揃え、総数は右揃え）
-		24.0f			// top: タイマーの上余白・フォロワー総数の下余白
+		24.0f,			// top: タイマーの上余白・フォロワー総数の下余白
+		10				// deliveryBonusSeconds: 運搬物1個の納品で増える秒数
 	};
 }
 
@@ -49,6 +51,16 @@ void Timer::updateMicroseconds(uint64_t deltaMicroseconds)
 	// 大きなdeltaでも0で止め、符号なし整数の巻き戻りを防ぐ。
 	m_remainingMilliseconds = deltaMilliseconds >= m_remainingMilliseconds
 		? 0 : m_remainingMilliseconds - deltaMilliseconds;
+}
+
+void Timer::addSeconds(uint64_t seconds)
+{
+	// 開始前・時間切れ後には加算しない。納品による延長は初期時間を超えてよい。
+	if (!m_started || hasExpired()) return;
+	const uint64_t maximum = std::numeric_limits<uint64_t>::max();
+	const uint64_t available = maximum - m_remainingMilliseconds;
+	m_remainingMilliseconds += seconds > available / 1000
+		? available : seconds * 1000;
 }
 
 bool Timer::hasExpired() const

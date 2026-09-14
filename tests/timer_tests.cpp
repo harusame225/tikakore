@@ -6,7 +6,7 @@
 
 int main()
 {
-	Timer timer;
+	Timer timer(180000);
 	assert(timer.getRemainingMilliseconds() == 180000);
 	assert(timer.getDisplayText() == "03:00");
 	timer.updateMicroseconds(50000000); // Title screen: not started.
@@ -71,5 +71,24 @@ int main()
 	assert(!zero.hasExpired());
 	zero.start();
 	assert(zero.hasExpired() && zero.getDisplayText() == "00:00");
+	Timer bonus(1500);
+	bonus.addSeconds(10); // Title cannot earn time.
+	assert(bonus.getRemainingMilliseconds() == 1500);
+	bonus.start();
+	bonus.updateMicroseconds(750);
+	bonus.addSeconds(10);
+	assert(bonus.getRemainingMilliseconds() == 11500);
+	bonus.updateMicroseconds(250); // Fractional elapsed time survives the extension.
+	assert(bonus.getRemainingMilliseconds() == 11499);
+	bonus.addSeconds(0);
+	assert(bonus.getRemainingMilliseconds() == 11499);
+	bonus.addSeconds(3);
+	assert(bonus.getRemainingMilliseconds() == 14499);
+	bonus.reset();
+	assert(bonus.getRemainingMilliseconds() == 1500);
+	bonus.start(); bonus.updateMicroseconds(1500000); bonus.addSeconds(10);
+	assert(bonus.hasExpired());
+	bonus.start(); bonus.addSeconds(std::numeric_limits<uint64_t>::max());
+	assert(bonus.getRemainingMilliseconds() == std::numeric_limits<uint64_t>::max());
 	std::cout << "Timer tests passed: microsecond input, 180 s expiry, fractional frames and reset\n";
 }
