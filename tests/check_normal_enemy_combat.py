@@ -90,10 +90,13 @@ void targeting() {
     Targets cars{{3,{{vision * .7f,0,0},0}}, {8,{{vision * .6f,0,0},0}}};
     assert(enemy::selectChaseTarget(-2, {}, player, cars) == 8);
     assert(enemy::selectChaseTarget(-1, {}, player, cars) == 8); // Preempt nearer player.
-    assert(enemy::selectChaseTarget(3, {}, player, cars) == 3); // Keep acquired follower.
+    assert(enemy::selectChaseTarget(3, {}, player, cars) == 8); // Switch to nearer follower.
     cars[0].sphere.center.x = 1000;
-    assert(enemy::selectChaseTarget(3, {}, player, cars) == 3);
+    assert(enemy::selectChaseTarget(3, {}, player, cars) == 8);
     assert(enemy::selectChaseTarget(99, {}, player, cars) == 8); // Deleted target.
+    cars.erase(cars.begin()+1);
+    assert(enemy::selectChaseTarget(3, {}, player, cars) == 3); // Keep known target outside vision.
+    assert(enemy::selectChaseTarget(8, {}, player, cars) == -1); // No visible survivor.
     assert(enemy::selectChaseTarget(-2, {}, player, {}) == -1);
     assert(enemy::selectChaseTarget(-2, {}, {{1000,0,0},0}, {}) == -2);
     assert(enemy::selectChaseTarget(-1, {}, {{1000,0,0},0}, {}) == -1);

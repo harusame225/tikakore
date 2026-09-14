@@ -83,11 +83,12 @@ int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
 	const std::vector<EnemyFollowerTarget>& followers)
 {
 	int nearest = -2;
+	bool currentFollowerExists = false;
 	float nearestDistanceSquared = std::numeric_limits<float>::max();
 	for (const auto& follower : followers)
 	{
-		// 発見済みのフォロワーは、視野外へ出ても追跡を継続する。
-		if (follower.index == currentTarget) return currentTarget;
+		// 視野内の最寄りを毎回選び直し、消去後も次の車へ切り替える。
+		if (follower.index == currentTarget) currentFollowerExists = true;
 		if (!EnemyNavigation::touchesVision({ center.x, center.z }, getVisionRange(),
 			{ follower.sphere.center.x, follower.sphere.center.z }, follower.sphere.radius)) continue;
 		const Vector3 offset = follower.sphere.center - center;
@@ -100,6 +101,8 @@ int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
 	}
 	// プレイヤーを追跡中でも、視野にフォロワーが入ればそちらを優先する。
 	if (nearest >= 0) return nearest;
+	// 視野内に車がいない間は、発見済みの車への追跡を継続する。
+	if (currentFollowerExists) return currentTarget;
 	if (currentTarget == -1 || EnemyNavigation::touchesVision(
 		{ center.x, center.z }, getVisionRange(),
 		{ playerSphere.center.x, playerSphere.center.z }, playerSphere.radius)) return -1;
