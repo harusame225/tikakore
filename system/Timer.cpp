@@ -5,7 +5,7 @@ namespace
 	// 画面中央上の白い制限時間表示。フォロワー総数も同じ文字サイズ・余白を使う。
 	constexpr TimerSettings TIMER_SETTINGS
 	{
-		3 * 60 * 1000,	// durationMilliseconds: 制限時間（3分 = 180000ミリ秒）
+		5 * 60 * 1000,	// durationMilliseconds: 制限時間（3分 = 180000ミリ秒）
 		48.0f,			// fontSize: タイマーとフォロワー総数の文字の大きさ
 		24.0f,			// left: 左右の余白（タイマーは中央揃え、総数は右揃え）
 		24.0f			// top: タイマーの上余白・フォロワー総数の下余白
