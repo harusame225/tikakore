@@ -54,8 +54,8 @@ perimeter = [
     f"{{ {{ {-width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
     f"{{ {{ {width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
 ]
-base_x, _, base_z = map(number, re.search(r"PLAYER_START_POSITION\(([^)]+)\)", scene)[1].split(","))
-exit_x, _, exit_z = map(number, re.search(r"m_stageExitPosition = Vector3\(([^)]+)\)", scene)[1].split(","))
+base_x, _, base_z = map(number, re.search(r"const Vector3 PLAYER_START_POSITION\(([^)]+)\)", scene)[1].split(","))
+exit_x, _, exit_z = map(number, re.search(r"STAGE3_EXIT_POSITION\(([^)]+)\)", scene)[1].split(","))
 fixture = "\n".join([
     "const std::vector<Wall> mapFixedWalls{ " + ",\n".join(perimeter + fixed) + " };",
     "const std::vector<Wall> mapBreakableWalls{ " + ",\n".join(broken) + " };",
@@ -64,6 +64,17 @@ fixture = "\n".join([
     f"const Point mapBase{{ {base_x}f, {base_z}f }};",
     f"const Point mapExit{{ {exit_x}f, {exit_z}f }};",
 ])
+
+# Stage 1 uses its own wall and spawn data with the same planner.
+fixture += "\n".join([
+    "\nconst std::vector<Wall> stage1FixedWalls{ " + ",\n".join(perimeter + walls("STAGE1_FIXED_WALL_SETTINGS")) + " };",
+    "const std::vector<Wall> stage1BreakableWalls{ " + ",".join(walls("STAGE1_BREAKABLE_WALL_SETTINGS")) + " };",
+    "const std::vector<Point> stage1Items{ " + ",".join(positions("STAGE1_COLLECTIBLE_START_POSITIONS")) + " };",
+    "const std::vector<Point> stage1Enemies{ " + ",".join(positions("STAGE1_ENEMY_START_POSITIONS")) + " };",
+])
+for name, constant in (("stage1Base", "STAGE1_PLAYER_START_POSITION"), ("stage1Exit", "STAGE1_EXIT_POSITION")):
+    x, _, z = map(number, re.search(constant + r"\(([^)]+)\)", scene)[1].split(","))
+    fixture += f"\nconst Point {name}{{ {x}f, {z}f }};"
 
 with tempfile.TemporaryDirectory(prefix="transport-check-") as temporary:
     directory = Path(temporary)

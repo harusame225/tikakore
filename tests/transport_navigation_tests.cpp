@@ -65,6 +65,23 @@ namespace
 
 int main()
 {
+    {
+        assert(stage1FixedWalls.size() == 16 && stage1BreakableWalls.size() == 1);
+        assert(stage1Items.size() == 1 && stage1Enemies.size() == 1);
+        assert(stage1BreakableWalls[0].depth == 25);
+        auto closed = stage1FixedWalls;
+        closed.insert(closed.end(), stage1BreakableWalls.begin(), stage1BreakableWalls.end());
+        for (float radius : {25.0f, 40.0f}) {
+            Route star, defeated;
+            walk(star, stage1Items[0], stage1Base, radius, 0.5f, closed);
+            walk(defeated, stage1Enemies[0], stage1Base, radius, 0.5f, closed);
+        }
+        Route exit;
+        for (int frame = 0; frame < 60; ++frame)
+            assert(distance({}, exit.nextMove(stage1Base, stage1Exit, 12, 0.5f, closed)) == 0);
+        // Destroying the single gate invalidates the blocked route and opens the goal.
+        walk(exit, stage1Base, stage1Exit, 12, 0.5f, stage1FixedWalls);
+    }
 	{
 		Route route;
 		walk(route, { 0, 0 }, { 120, 80 }, 25, 0.25f, {});

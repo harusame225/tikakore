@@ -37,7 +37,7 @@ delivery = scene[scene.index("\t\tconst bool delivered ="):
 assert delivery.rstrip().endswith("}")
 delivery = delivery.rstrip()[:-1]
 minimum = re.search(r"const int requiredFollowerCount =[^;]+;", scene)[0]
-reset = block(scene, "void WallScene::initializeStage3()")
+reset = block(scene, "void WallScene::initializeStage(int")
 reset_progress = reset[reset.index("{") + 1:reset.index("\n\tconst EnemySettings&")]
 reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size\(\)[^;]+;", reset)[0]
 progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
@@ -108,6 +108,8 @@ struct CInputManager {
     void setEnter(bool pressed) { triggered = pressed && !down; down = pressed; }
     bool IsKeyTriggered(int key) const { return key == DIK_RETURN && triggered; }
 };
+const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
+const Vector3 STAGE3_EXIT_POSITION(450,0,-450);
 struct WallScene : IScene {
 DECLARATIONS
     std::unique_ptr<field> m_field = std::make_unique<field>();
@@ -118,15 +120,15 @@ DECLARATIONS
     Sphere m_localbsplayer{};
     bool isStageExitUnlocked() const;
     bool isPlayerTouchingStageExit() const;
-    bool startStage(int stageNumber);
+    bool startStage(int stageNumber, bool carryFollowers = false);
     size_t getDeliveredItemCount() const;
     size_t getLivingFollowerCount() const;
     bool tryFinishGame(bool requestedByPlayer = false);
     void resetGame();
-    void initializeStage3() { resetProgress(7, 5); }
-    // Small test layouts exercise the real registration/transition code before maps 1/2 exist.
-    void initializeStage1() { resetProgress(1, 0); }
-    void initializeStage2() { resetProgress(1, 0); }
+    void initializeStage3() { resetProgress(7, 5, 3); }
+    // Rendering is stubbed; actual lifecycle methods and per-stage object counts are exercised.
+    void initializeStage1() { resetProgress(1, 1, 1); }
+    void initializeStage2() { resetProgress(1, 0, 2); }
     void updateControls(uint64_t deltatime) {
 RESULT_INPUT
 TITLE_INPUT
@@ -139,7 +141,7 @@ RESULT_TITLE
     void checkAfterGameplay() {
 FINISH_UPDATE
     }
-    void resetProgress(size_t normalCount, size_t enemyCount) {
+    void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 3) {
 RESET_PROGRESS
         m_collectibleItems.clear();
         m_enemies.clear();
@@ -359,26 +361,48 @@ int main() {
     const auto resultCount = scene.m_resultCollectedItemCount;
     assert(scene.tryFinishGame() && scene.m_resultCollectedItemCount == resultCount);
 
-    // Use the actual stage registry and next-stage code with tiny test maps 1/2.
+    // Production registry starts at 1, skips unregistered 2 and preserves living count only.
     WallScene nextStage;
-    assert(!nextStage.startStage(0) && !nextStage.startStage(4));
-    assert(!nextStage.startStage(1) && !nextStage.startStage(2)); // Not registered in production yet.
-    nextStage.m_stageInitializers[0] = &WallScene::initializeStage1;
-    nextStage.m_stageInitializers[1] = &WallScene::initializeStage2;
-    assert(nextStage.startStage(1));
-    for (int stageNumber = 1; stageNumber <= 2; ++stageNumber) {
-        assert(nextStage.m_stageNumber == stageNumber && !nextStage.m_isResult);
-        auto& nextCargo = *nextStage.m_collectibleItems.front();
-        assert(nextCargo.tryAttachFollower(0) && nextCargo.tryAttachFollower(1));
-        nextStage.deliver(nextCargo, {-100,0,0});
-        assert(!nextStage.m_isResult && nextStage.m_stageNumber == stageNumber);
-        auto nextPose = nextStage.m_player->getSRT(); nextPose.pos = nextStage.m_stageExitPosition;
-        nextStage.m_player->setSRT(nextPose);
+    assert(!nextStage.startStage(0) && !nextStage.startStage(4) && !nextStage.startStage(2));
+    for (const int casualties : {0, 9}) {
+        nextStage.resetGame();
+        assert(nextStage.m_stageNumber == 1 && nextStage.m_isTitle);
+        assert(nextStage.getLivingFollowerCount() == 20 && nextStage.m_totalCollectibleItemCount == 2);
+        assert(nextStage.startStage(1));
+        assert(nextStage.m_gameTimer.getRemainingMilliseconds() == 300000);
+        auto pose = nextStage.m_player->getSRT(); pose.pos = nextStage.m_stageExitPosition;
+        nextStage.m_player->setSRT(pose);
+        assert(!nextStage.tryFinishGame()); // Contact before collection is locked.
+        pose.pos = nextStage.m_playerRespawnPosition; nextStage.m_player->setSRT(pose);
+        nextStage.m_gameTimer.updateMicroseconds(45000000);
+        auto& star = *nextStage.m_collectibleItems.front();
+        assert(star.tryAttachFollower(0) && star.tryAttachFollower(1));
+        nextStage.deliver(star, {-100,0,0});
+        assert(nextStage.getLivingFollowerCount() == 22 && !nextStage.isStageExitUnlocked());
+        nextStage.m_enemies[0].reset(); nextStage.addCargo(3);
+        auto& defeated = *nextStage.m_collectibleItems.back();
+        for (int i = 0; i < 4; ++i) assert(defeated.tryAttachFollower(i));
+        nextStage.deliver(defeated, {-100,0,0});
+        assert(nextStage.getLivingFollowerCount() == 25 && nextStage.getDeliveredItemCount() == 2);
+        assert(nextStage.m_gameTimer.getRemainingMilliseconds() == 275000);
+        assert(nextStage.isStageExitUnlocked() && !nextStage.tryFinishGame());
+        for (int i = 0; i < casualties; ++i) nextStage.m_followerCars[i * 2].reset();
+        pose.pos = nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
         assert(nextStage.tryFinishGame());
-        assert(nextStage.m_stageNumber == stageNumber + 1 && !nextStage.m_isTitle && !nextStage.m_isResult);
-        assert(nextStage.getDeliveredItemCount() == 0 && !nextStage.tryFinishGame());
-        assert(nextStage.getLivingFollowerCount() == WallScene::FOLLOWER_CAR_INITIAL_COUNT);
+        assert(nextStage.m_stageNumber == 3 && !nextStage.m_isTitle && !nextStage.m_isResult);
+        assert(nextStage.getLivingFollowerCount() == size_t(25 - casualties));
+        assert(nextStage.m_followerCars.size() == nextStage.getLivingFollowerCount());
+        assert(nextStage.m_totalCollectibleItemCount == 12 && nextStage.getDeliveredItemCount() == 0);
+        assert(nextStage.m_gameTimer.getRemainingMilliseconds() == 300000);
+        assert(!nextStage.tryFinishGame());
+        for (const auto& state : nextStage.m_followerCarStates) {
+            assert(!state.isThrown && !state.isWaitingForRecall && state.attachedCollectibleIndex == -1);
+            assert(state.hasDamagedBossThisThrow.size() == 5);
+        }
     }
+    nextStage.resetGame();
+    assert(nextStage.m_stageNumber == 1 && nextStage.getLivingFollowerCount() == 20);
+    assert(nextStage.m_totalCollectibleItemCount == 2 && nextStage.getDeliveredItemCount() == 0);
     // Full collection does not protect the player from time running out en route to the exit.
     nextStage.resetProgress(1, 0); nextStage.m_isTitle = false; nextStage.m_gameTimer.start();
     auto& lateCargo = *nextStage.m_collectibleItems.front();
@@ -468,7 +492,7 @@ int main() {
     input.setEnter(true);
     scene.updateControls(16667);
     assert(scene.m_isResult && !scene.m_isClear && !scene.m_gameTimer.hasExpired());
-    assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 12);
+    assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 2);
     assert(std::string(scene.getResultTitle()) == "FINISHED");
     const auto stoppedTime = scene.m_gameTimer.getRemainingMilliseconds();
     for (int frame = 0; frame < 3; ++frame) {
@@ -504,7 +528,7 @@ int main() {
 
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
-     "m_stageNumber", "m_stageExitPosition", "m_stageExitRadius", "m_followerCars", "m_enemies",
+     "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_followerCars", "m_enemies",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")

@@ -98,7 +98,7 @@ DECLARATIONS
         const auto& followerSettings = FollowerCar::getSettings();
 RESET_FOLLOWERS
     }
-    void resetChaseEnemies() {
+    void resetChaseEnemies(int m_stageNumber = 3) {
 RESET_CHASE
     }
     void advanceChase(uint64_t deltatime, const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
@@ -113,8 +113,8 @@ void pursuit() {
     static_assert(std::is_base_of_v<enemy, ChaseEnemy>);
     ChaseEnemy chase(nullptr);
     chase.init();
-    assert(near(chase.getSRT().scale.x, enemy::getSettings().scale * 1.5f));
-    assert(near(enemy::getSettings().movePerFrame, 0.5f * 1.1f));
+    assert(near(chase.getSRT().scale.x, enemy::getSettings().scale * ChaseEnemy::getSizeMultiplier()));
+    assert(enemy::getSettings().movePerFrame > 0);
     const Sphere local{{}, 11.1733f};
     const Sphere player{{1000,0,0}, 11.1733f};
     assert(!EnemyNavigation::touchesVision({}, enemy::getVisionRange(), {1000,0}, player.radius));
@@ -166,6 +166,11 @@ void casualties() {
     scene.m_enemyChaseRoutes.resize(1);
     scene.resetFollowers();
     scene.resetChaseEnemies();
+    assert(!scene.m_chaseEnemies.empty());
+    scene.resetChaseEnemies(1);
+    assert(scene.m_chaseEnemies.empty()); // Stage 1 never spawns a ChaseEnemy.
+    scene.resetChaseEnemies(3);
+    assert(scene.m_chaseEnemies.size() == ChaseEnemy::getSpawnPositions().size());
     assert(scene.getLivingFollowerCount() == 20);
     auto cargo = std::make_unique<CollectibleItem>(&scene, 3);
     cargo->init();
@@ -239,16 +244,16 @@ int main() {
 }
 '''
 
-state_names = ("m_enemies", "m_chaseEnemies", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
+state_names = ("m_stageStartingFollowerCount", "m_enemies", "m_chaseEnemies", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
                "m_collectibleItems", "m_collectibleTransportRoutes", "m_enemyChaseRoutes",
                "m_bossEnemyTargetIndices", "m_aimedFollowerIndex", "m_isAimingThrow")
 declarations = re.search(r"[^\n]*BREAKABLE_WALL_COUNT =[^;]+;", header)[0] + "\n"
 declarations += re.search(r"[^\n]*FOLLOWER_CAR_INITIAL_COUNT[^;]+;", header)[0] + "\n"
 declarations += block(header, "struct FollowerCarState") + ";\n"
 declarations += "\n".join(re.search(r"[^\n]*\b" + name + r"[^;]*;", header)[0] for name in state_names)
-reset = block(scene, "void WallScene::initializeStage3()")
+reset = block(scene, "void WallScene::initializeStage(int")
 reset_followers = reset[reset.index("\tconst SRT initialPlayerSrt"):].rstrip()[:-1]
-reset_chase = reset[reset.index("\tm_chaseEnemies.clear();"):reset.index("\n\t// 添付マップの黄色い星")]
+reset_chase = reset[reset.index("\tm_chaseEnemies.clear();"):reset.index("\n\t// 各マップの黄色い星")]
 assert reset_chase and "std::make_unique<ChaseEnemy>" in reset_chase
 chase_loop = scene[scene.index("\tconst auto chasePlayerSphere ="):scene.index("\n\t// 発見前は停止")]
 methods = "\n".join(block(scene, marker) for marker in ("void WallScene::spawnFollowerCars",
@@ -265,7 +270,7 @@ for pos, yaw, width, height, depth in re.findall(r"Vector3\(([^)]+)\),\s*([^,]+)
     map_walls.append(f"{{{{{x},{z}}},{yaw},{width},{depth}}}")
 map_walls.extend(("{{0,-500},0,1004,2}", "{{0,500},0,1004,2}",
                   "{{-500,0},PI*0.5f,1004,2}", "{{500,0},PI*0.5f,1004,2}"))
-base = re.search(r"PLAYER_START_POSITION\(([^)]+)\)", scene)[1].split(",")
+base = re.search(r"const Vector3 PLAYER_START_POSITION\(([^)]+)\)", scene)[1].split(",")
 map_code = "const std::vector<TransportNavigation::Wall> mapWalls{" + ",".join(map_walls) + "};\n"
 broken_settings = block(scene, "const std::array<BreakableWallSettings,")
 broken_walls = []

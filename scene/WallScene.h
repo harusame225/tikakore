@@ -72,23 +72,26 @@ private:
 	size_t getDeliveredItemCount() const;
 	bool tryFinishGame(bool requestedByPlayer = false);
 	void resetGame();
+	void initializeStage1();
 	void initializeStage3();
-	bool startStage(int stageNumber);
+	void initializeStage(int stageNumber);
+	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
 	void drawStageExit();
-	// ステージ1・2のマップが揃うまでは3から開始する。
-	static constexpr int START_STAGE_NUMBER = 3;
+	// ステージ2が未登録の間は、ステージ1から3へ進む。
+	static constexpr int START_STAGE_NUMBER = 1;
 	static constexpr int FINAL_STAGE_NUMBER = 3;
 	using StageInitializer = void (WallScene::*)();
 	std::array<StageInitializer, FINAL_STAGE_NUMBER> m_stageInitializers
 	{
-		nullptr, // ステージ1のマップを作成したら初期化関数を登録
+		&WallScene::initializeStage1,
 		nullptr, // ステージ2のマップを作成したら初期化関数を登録
 		&WallScene::initializeStage3
 	};
 	int m_stageNumber{ START_STAGE_NUMBER };
-	Vector3 m_stageExitPosition{450.0f, 0.0f, -450.0f};
+	int m_stageStartingFollowerCount{ FOLLOWER_CAR_INITIAL_COUNT };
+	Vector3 m_stageExitPosition{150.0f, 0.0f, -250.0f};
 	float m_stageExitRadius{32.0f};
 
 	void spawnFollowerCars(int count, const Vector3& center,
