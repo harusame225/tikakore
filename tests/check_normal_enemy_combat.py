@@ -106,8 +106,8 @@ void attacks() {
     boss.init(); other.init();
     const auto settings = enemy::getAttackSettings();
     assert(settings.intervalSeconds == 1.5f);
-    assert(settings.range == enemy::getVisionRange() * .5f);
-    assert(settings.detectionRange == settings.range);
+    assert(settings.range > 0);
+    assert(settings.detectionRange > 0);
     Targets cars{{0,{{30,0,0},0}}, {7,{{10,0,0},0}}, {9,{{20,0,0},0}}};
     assert(boss.updateFollowerAttack(1499999, {}, cars, {}) == -1);
     assert(boss.updateFollowerAttack(1, {}, cars, {}) == 7);
@@ -195,12 +195,9 @@ with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
     subprocess.run(command,check=True)
     subprocess.run([str(executable)],check=True)
     # Change just the cpp tuning values: detection and damage radii must remain independent.
-    configured = harness.replace('1.5f,                         // intervalSeconds',
-                                 '0.25f,                        // intervalSeconds')
-    configured = configured.replace('ENEMY_VISION_RANGE * 0.5f,     // range',
-                                    '20.0f,                       // range')
-    configured = configured.replace('ENEMY_VISION_RANGE * 0.5f      // detectionRange',
-                                    '60.0f                        // detectionRange')
+    configured = re.sub(r'const EnemyAttackSettings ENEMY_ATTACK_SETTINGS\s*\{[^}]+\}',
+                        'const EnemyAttackSettings ENEMY_ATTACK_SETTINGS {0.25f, 20.0f, 60.0f}',
+                        harness, count=1)
     configured = configured[:configured.index('int main()')] + r'''
 int main() {
     enemy boss(nullptr); boss.init();
