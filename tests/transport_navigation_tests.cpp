@@ -115,9 +115,9 @@ int main()
 		walk(route, current, { 0, 150 }, 25, 0.25f, walls);
 	}
 	{
-		// The 20x20 reference map: 31 solid blocks and ten two-cell gates.
+		// The 20x20 reference map: 31 solid blocks and twelve two-cell gates.
 		assert(mapFixedWalls.size() == 35); // Four perimeter walls + 31 blocks.
-		assert(mapBreakableWalls.size() == 10);
+		assert(mapBreakableWalls.size() == 12);
 		assert(mapItems.size() == 7 && mapEnemies.size() == 5);
 		// Round up the current normal (24.59) and defeated-enemy (37.99)
 		// carrier radii, retaining clearance for the complete attached group.
@@ -134,6 +134,9 @@ int main()
 				walk(route, start, mapBase, radius, 0.5f, mapFixedWalls);
 			}
 		}
+		// After opening the walls, the player can reach the stage-3 exit from home.
+		Route exitRoute;
+		walk(exitRoute, mapBase, mapExit, 12.0f, 0.5f, mapFixedWalls);
 		std::vector<Wall> closed = mapFixedWalls;
 		closed.insert(closed.end(), mapBreakableWalls.begin(), mapBreakableWalls.end());
 		for (float radius : { 25.0f, 40.0f })

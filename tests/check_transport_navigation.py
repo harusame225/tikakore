@@ -55,12 +55,14 @@ perimeter = [
     f"{{ {{ {width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
 ]
 base_x, _, base_z = map(number, re.search(r"PLAYER_START_POSITION\(([^)]+)\)", scene)[1].split(","))
+exit_x, _, exit_z = map(number, re.search(r"m_stageExitPosition = Vector3\(([^)]+)\)", scene)[1].split(","))
 fixture = "\n".join([
     "const std::vector<Wall> mapFixedWalls{ " + ",\n".join(perimeter + fixed) + " };",
     "const std::vector<Wall> mapBreakableWalls{ " + ",\n".join(broken) + " };",
     "const std::vector<Point> mapItems{ " + ",".join(positions("COLLECTIBLE_START_POSITIONS")) + " };",
     "const std::vector<Point> mapEnemies{ " + ",".join(positions("ENEMY_START_POSITIONS", enemy)) + " };",
     f"const Point mapBase{{ {base_x}f, {base_z}f }};",
+    f"const Point mapExit{{ {exit_x}f, {exit_z}f }};",
 ])
 
 with tempfile.TemporaryDirectory(prefix="transport-check-") as temporary:

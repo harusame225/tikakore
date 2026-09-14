@@ -37,12 +37,14 @@ delivery = scene[scene.index("\t\tconst bool delivered ="):
 assert delivery.rstrip().endswith("}")
 delivery = delivery.rstrip()[:-1]
 minimum = re.search(r"const int requiredFollowerCount =[^;]+;", scene)[0]
-reset = block(scene, "void WallScene::resetGame()")
+reset = block(scene, "void WallScene::initializeStage3()")
 reset_progress = reset[reset.index("{") + 1:reset.index("\n\tconst EnemySettings&")]
 reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size\(\)[^;]+;", reset)[0]
 progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
 progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame(")
 progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCount()")
+for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(", "void WallScene::resetGame()") :
+    progress_methods += "\n" + block(scene, marker)
 result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
 update = block(scene, "void WallScene::update(")
 result_input = block(update, "if (m_isResult)")
@@ -81,7 +83,9 @@ public:
 protected:
     SRT m_srt;
     IScene* m_ownerscene;
-};
+ };
+struct Sphere { Vector3 center{}; float radius{1}; };
+inline Sphere transformBSphere(Sphere local, const SRT& srt) { return {srt.pos + local.center, local.radius * srt.scale.x}; }
 '''
 
 harness = r'''
@@ -111,10 +115,18 @@ DECLARATIONS
     Vector3 m_playerRespawnPosition{-250,7,-250};
     void spawnFollowerCars(int count, const Vector3& center,
                            const Vector3& rotation, bool waitingForRecall);
+    Sphere m_localbsplayer{};
+    bool isStageExitUnlocked() const;
+    bool isPlayerTouchingStageExit() const;
+    bool startStage(int stageNumber);
     size_t getDeliveredItemCount() const;
     size_t getLivingFollowerCount() const;
     bool tryFinishGame(bool requestedByPlayer = false);
-    void resetGame() { resetProgress(7, 5); }
+    void resetGame();
+    void initializeStage3() { resetProgress(7, 5); }
+    // Small test layouts exercise the real registration/transition code before maps 1/2 exist.
+    void initializeStage1() { resetProgress(1, 0); }
+    void initializeStage2() { resetProgress(1, 0); }
     void updateControls(uint64_t deltatime) {
 RESULT_INPUT
 TITLE_INPUT
@@ -134,6 +146,7 @@ RESET_PROGRESS
         m_enemies.resize(enemyCount);
         for (size_t i = 0; i < normalCount; ++i) addCargo(0);
 RESET_TOTAL
+        auto resetPose = m_player->getSRT(); resetPose.pos = m_playerRespawnPosition; m_player->setSRT(resetPose);
         resetFollowers();
     }
     void addCargo(int required) {
@@ -290,6 +303,12 @@ int main() {
     scene.m_gameTimer.updateMicroseconds(1000000);
     const auto beforeDeliveries = scene.m_gameTimer.getRemainingMilliseconds();
     const auto bonusMilliseconds = Timer::getSettings().deliveryBonusSeconds * 1000;
+    auto lockedPose = scene.m_player->getSRT();
+    lockedPose.pos = scene.m_stageExitPosition;
+    scene.m_player->setSRT(lockedPose);
+    assert(scene.isPlayerTouchingStageExit() && !scene.tryFinishGame());
+    lockedPose.pos = scene.m_playerRespawnPosition;
+    scene.m_player->setSRT(lockedPose);
     auto& first = *scene.m_collectibleItems.front();
     assert(first.tryAttachFollower(0));
     scene.deliver(first, {-100,0,0}); // Too few carriers: still 0/12.
@@ -321,8 +340,17 @@ int main() {
         for (int f = 0; f < 4; ++f) assert(item.tryAttachFollower(f));
         scene.deliver(item, {-100,0,0});
         assert(scene.getDeliveredItemCount() == static_cast<size_t>(8 + i));
-        assert(scene.m_isResult == (i == 4));
+        assert(!scene.m_isResult); // Full delivery only unlocks the exit.
     }
+    assert(scene.isStageExitUnlocked() && !scene.tryFinishGame());
+    const auto finalStagePose = scene.m_player->getSRT();
+    auto exitPose = finalStagePose; exitPose.pos = scene.m_stageExitPosition;
+    exitPose.pos.x += scene.m_stageExitRadius + 1.01f;
+    scene.m_player->setSRT(exitPose);
+    assert(!scene.isPlayerTouchingStageExit() && !scene.tryFinishGame());
+    exitPose.pos.x -= .01f;
+    scene.m_player->setSRT(exitPose);
+    assert(scene.isPlayerTouchingStageExit() && scene.tryFinishGame());
     assert(scene.m_isClear && scene.m_resultCollectedItemCount == 12);
     assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries + 12 * bonusMilliseconds);
     assert(std::string(scene.getResultTitle()) == "CLEAR");
@@ -330,6 +358,38 @@ int main() {
     assert(scene.m_followerCars.size() == 49); // Last delivery's reward was applied.
     const auto resultCount = scene.m_resultCollectedItemCount;
     assert(scene.tryFinishGame() && scene.m_resultCollectedItemCount == resultCount);
+
+    // Use the actual stage registry and next-stage code with tiny test maps 1/2.
+    WallScene nextStage;
+    assert(!nextStage.startStage(0) && !nextStage.startStage(4));
+    assert(!nextStage.startStage(1) && !nextStage.startStage(2)); // Not registered in production yet.
+    nextStage.m_stageInitializers[0] = &WallScene::initializeStage1;
+    nextStage.m_stageInitializers[1] = &WallScene::initializeStage2;
+    assert(nextStage.startStage(1));
+    for (int stageNumber = 1; stageNumber <= 2; ++stageNumber) {
+        assert(nextStage.m_stageNumber == stageNumber && !nextStage.m_isResult);
+        auto& nextCargo = *nextStage.m_collectibleItems.front();
+        assert(nextCargo.tryAttachFollower(0) && nextCargo.tryAttachFollower(1));
+        nextStage.deliver(nextCargo, {-100,0,0});
+        assert(!nextStage.m_isResult && nextStage.m_stageNumber == stageNumber);
+        auto nextPose = nextStage.m_player->getSRT(); nextPose.pos = nextStage.m_stageExitPosition;
+        nextStage.m_player->setSRT(nextPose);
+        assert(nextStage.tryFinishGame());
+        assert(nextStage.m_stageNumber == stageNumber + 1 && !nextStage.m_isTitle && !nextStage.m_isResult);
+        assert(nextStage.getDeliveredItemCount() == 0 && !nextStage.tryFinishGame());
+        assert(nextStage.getLivingFollowerCount() == WallScene::FOLLOWER_CAR_INITIAL_COUNT);
+    }
+    // Full collection does not protect the player from time running out en route to the exit.
+    nextStage.resetProgress(1, 0); nextStage.m_isTitle = false; nextStage.m_gameTimer.start();
+    auto& lateCargo = *nextStage.m_collectibleItems.front();
+    assert(lateCargo.tryAttachFollower(0) && lateCargo.tryAttachFollower(1));
+    nextStage.deliver(lateCargo, {-100,0,0});
+    assert(nextStage.isStageExitUnlocked() && !nextStage.m_isResult);
+    nextStage.m_gameTimer.updateMicroseconds(nextStage.m_gameTimer.getRemainingMilliseconds() * 1000);
+    auto latePose = nextStage.m_player->getSRT(); latePose.pos = nextStage.m_stageExitPosition;
+    nextStage.m_player->setSRT(latePose);
+    assert(nextStage.tryFinishGame() && !nextStage.m_isClear);
+    assert(std::string(nextStage.getResultTitle()) == "TIME UP");
 
     // Restart clears progress/outcome as well as rewards and the timer.
     scene.resetProgress(7, 5);
@@ -437,15 +497,17 @@ int main() {
     std::cout << "Delivery/progress checks passed: minimum counts, overstaffing, one-time rewards, "
                  "cancel/reconnect, growth to 49, preserved states, base spawns and restart.\n";
     std::cout << "Collection results passed: fixed 12-item total, 0/12 through 12/12, "
-                 "early clear, timeout, last-follower game over, manual Enter finish, held keys, "
+                 "unlocked exit contact, timeout, last-follower game over, manual Enter finish, held keys, "
                  "result labels, restart and empty-map guard.\n";
 }
 '''
 
 state_declarations = "\n".join(declaration(name) for name in
-    ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "m_followerCars", "m_enemies",
+    ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
+     "m_stageNumber", "m_stageExitPosition", "m_stageExitRadius", "m_followerCars", "m_enemies",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount"))
+state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
 state_declarations += "\n" + block(header, "struct FollowerCarState") + ";\n"
 state_declarations += "\n".join(declaration(name) for name in ("m_followerCarStates", "m_followerAvoidSides"))
 for marker, code in {"DECLARATIONS": state_declarations, "RESET": reset_growth,
