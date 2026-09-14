@@ -1,6 +1,8 @@
 ﻿#include	<cstdint>
 #include	<cmath>
 #include <algorithm>
+#include <limits>
+#include "../system/EnemyNavigation.h"
 #include	"enemy.h"
 #include	"../scene/Wallscene.h"
 #include	"../system/transform.h"
@@ -11,6 +13,14 @@ namespace
 	// 敵を中心とした円形視界の半径。大きいほど遠くまで発見する（0で無効）。
 	// 表示サークルとプレイヤー・フォロワーの発見判定が同じ数値を使う。
 	constexpr float ENEMY_VISION_RANGE = 80.0f;
+
+	// 通常敵だけの攻撃設定。3項目をそれぞれ変更できる。
+	const EnemyAttackSettings ENEMY_ATTACK_SETTINGS
+	{
+		1.5f,                         // intervalSeconds: 攻撃間隔（秒）
+		ENEMY_VISION_RANGE * 0.5f,     // range: 攻撃が届く半径（現在40）
+		ENEMY_VISION_RANGE * 0.5f      // detectionRange: 攻撃を開始する検知半径（現在40）
+	};
 
 	// 敵の速度・大きさ・体力・運搬・表示の設定。
 	const EnemySettings ENEMY_SETTINGS
@@ -63,6 +73,76 @@ const EnemySettings& enemy::getSettings()
 	return ENEMY_SETTINGS;
 }
 
+const EnemyAttackSettings& enemy::getAttackSettings()
+{
+	return ENEMY_ATTACK_SETTINGS;
+}
+
+int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
+	const GM31::GE::Collision::BoundingSphere& playerSphere,
+	const std::vector<EnemyFollowerTarget>& followers)
+{
+	int nearest = -2;
+	float nearestDistanceSquared = std::numeric_limits<float>::max();
+	for (const auto& follower : followers)
+	{
+		// 発見済みのフォロワーは、視野外へ出ても追跡を継続する。
+		if (follower.index == currentTarget) return currentTarget;
+		if (!EnemyNavigation::touchesVision({ center.x, center.z }, getVisionRange(),
+			{ follower.sphere.center.x, follower.sphere.center.z }, follower.sphere.radius)) continue;
+		const Vector3 offset = follower.sphere.center - center;
+		const float distanceSquared = offset.x * offset.x + offset.z * offset.z;
+		if (distanceSquared < nearestDistanceSquared)
+		{
+			nearest = follower.index;
+			nearestDistanceSquared = distanceSquared;
+		}
+	}
+	// プレイヤーを追跡中でも、視野にフォロワーが入ればそちらを優先する。
+	if (nearest >= 0) return nearest;
+	if (currentTarget == -1 || EnemyNavigation::touchesVision(
+		{ center.x, center.z }, getVisionRange(),
+		{ playerSphere.center.x, playerSphere.center.z }, playerSphere.radius)) return -1;
+	return -2;
+}
+
+int enemy::updateFollowerAttack(uint64_t deltaMicroseconds, const Vector3& center,
+	const std::vector<EnemyFollowerTarget>& followers,
+	const std::vector<TransportNavigation::Wall>& walls)
+{
+	const auto& settings = getAttackSettings();
+	bool detected = false;
+	int victim = -1;
+	float nearestDistanceSquared = std::numeric_limits<float>::max();
+	for (const auto& follower : followers)
+	{
+		const TransportNavigation::Point target{ follower.sphere.center.x, follower.sphere.center.z };
+		// 固定壁・壊れる前の壁を挟んだ車には攻撃しない。
+		if (!TransportNavigation::isClear({ center.x, center.z }, target, 0.0f, walls)) continue;
+		detected = detected || EnemyNavigation::touchesVision(
+			{ center.x, center.z }, settings.detectionRange, target, follower.sphere.radius);
+		if (!EnemyNavigation::touchesVision(
+			{ center.x, center.z }, settings.range, target, follower.sphere.radius)) continue;
+		const Vector3 offset = follower.sphere.center - center;
+		const float distanceSquared = offset.x * offset.x + offset.z * offset.z;
+		if (distanceSquared < nearestDistanceSquared)
+		{
+			victim = follower.index;
+			nearestDistanceSquared = distanceSquared;
+		}
+	}
+	if (!detected)
+	{
+		m_attackElapsedSeconds = 0.0;
+		return -1;
+	}
+	m_attackElapsedSeconds += static_cast<double>(deltaMicroseconds) / 1000000.0;
+	if (m_attackElapsedSeconds + 1.0e-9 < std::max(settings.intervalSeconds, 0.0f)) return -1;
+	// 大きなdeltaでも連続消去をせず、次の攻撃まで改めて間隔を空ける。
+	m_attackElapsedSeconds = 0.0;
+	return victim;
+}
+
 float enemy::getChaseMoveDistance(uint64_t delta)
 {
 	const float frameScale = std::clamp(
@@ -76,6 +156,7 @@ const std::vector<Vector3>& enemy::getSpawnPositions()
 }
 
 void enemy::init() {
+	m_attackElapsedSeconds = 0.0;
 
 	m_srt.pos = Vector3(0, 0, 0);
 	m_srt.scale = Vector3(1.0f, 1.0f, 1.0f);

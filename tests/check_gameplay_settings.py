@@ -92,6 +92,7 @@ struct Renderer {
 '''
 types = block(player_header, "struct PlayerThrowSettings") + ";\n"
 types += block(enemy_header, "struct EnemySettings") + ";\n"
+types += block(enemy_header, "struct EnemyAttackSettings") + ";\n"
 types += "class player { public: static float getThrowSelectionRadius(); static const PlayerThrowSettings& getThrowSettings(); };\n"
 types += "class enemy { public: static float getVisionRange(); static const EnemySettings& getSettings(); static const std::vector<Vector3>& getSpawnPositions(); };\n"
 types += without_includes(read("system/camera.h"))

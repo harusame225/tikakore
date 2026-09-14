@@ -6,6 +6,7 @@
 #include "../system/IScene.h"
 #include "../system/commontypes.h"
 #include "../system/collision.h"
+#include "../system/TransportNavigation.h"
 
 // 敵の数値は enemy.cpp の ENEMY_SETTINGS / ENEMY_VISION_RANGE で調整する。
 struct EnemySettings
@@ -32,12 +33,36 @@ struct EnemySettings
 	Color visionColor;
 };
 
+// 通常敵の攻撃設定。範囲は敵を中心とするXZ平面上の半径。
+struct EnemyAttackSettings
+{
+	float intervalSeconds;
+	float range;
+	float detectionRange;
+};
+
+struct EnemyFollowerTarget
+{
+	int index;
+	GM31::GE::Collision::BoundingSphere sphere;
+};
+
 class enemy : public gameobject {
 
 public:
 	// 全方向の円形視界の半径は enemy.cpp の ENEMY_VISION_RANGE で調整する。
 	static float getVisionRange();
 	static const EnemySettings& getSettings();
+	static const EnemyAttackSettings& getAttackSettings();
+	// 戻り値: フォロワーの番号、-1はプレイヤー、-2は未発見。
+	static int selectChaseTarget(int currentTarget, const Vector3& center,
+		const GM31::GE::Collision::BoundingSphere& playerSphere,
+		const std::vector<EnemyFollowerTarget>& followers);
+	// deltaMicrosecondsはゲーム更新と同じマイクロ秒。1回につき最大1台。
+	int updateFollowerAttack(uint64_t deltaMicroseconds, const Vector3& center,
+		const std::vector<EnemyFollowerTarget>& followers,
+		const std::vector<TransportNavigation::Wall>& walls);
+
 	// 通常敵とChaseEnemyで共有する、フレーム時間を反映した追跡移動量。
 	static float getChaseMoveDistance(uint64_t delta);
 	// 初期位置の行を増減すると、敵の数も変わる。
@@ -102,6 +127,7 @@ public:
 	void updateJump(float groundHeight);
 
 private:
+	double m_attackElapsedSeconds = 0.0;
 	Vector3 m_move{ 0, 0, 0 };		// 移動量
 	Vector3 m_destrot{ 0, 0, 0 };	// 目標角度
 
