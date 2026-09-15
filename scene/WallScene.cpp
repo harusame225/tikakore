@@ -3120,14 +3120,14 @@ void WallScene::draw(uint64_t deltatime)
 		{
 			const float width = static_cast<float>(Application::GetWidth());
 			const float height = static_cast<float>(Application::GetHeight());
-			const char* resultTitle = m_isClear ? "CLEAR" :
-				(getLivingFollowerCount() == 0 ? "GAME OVER" :
-					(m_gameTimer.hasExpired() ? "TIME UP" : "FINISHED"));
-			const std::string resultText = std::string("RESULT\n\n") +
-				resultTitle + "\n\nCollected items: " +
+			const char* resultTitle = m_isClear ? "	クリア" :
+				(getLivingFollowerCount() == 0 ? "ゲームオーバー" :
+					(m_gameTimer.hasExpired() ? "タイムアップ" : "FINISHED"));
+			const std::string resultText = std::string("リザルト\n\n") +
+				resultTitle + "\n\n回収数: " +
 				std::to_string(m_resultCollectedItemCount) + "/" +
 				std::to_string(m_totalCollectibleItemCount) +
-				"\n\nPress ENTER to return to title";
+				"\n\nENTERでタイトルへ";
 			m_resultTextRenderer->DrawString(resultText,
 				D2D1::RectF(0.0f, height * 0.25f, width, height),
 				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
@@ -3786,7 +3786,7 @@ void WallScene::drawFollowerCount()
 	const TimerSettings& settings = Timer::getSettings();
 	// 運搬中・待機中も含めた現在の総数を、画面右下に表示する。
 	m_followerCountTextRenderer->DrawString(
-		"Followers: " + std::to_string(getLivingFollowerCount()),
+		"車: " + std::to_string(getLivingFollowerCount()),
 		D2D1::RectF(settings.left, settings.top,
 			static_cast<float>(Application::GetWidth()) - settings.left,
 			static_cast<float>(Application::GetHeight()) - settings.top),
@@ -3798,10 +3798,10 @@ void WallScene::drawCollectionProgress()
 	if (!m_collectionProgressTextRenderer) return;
 	const TimerSettings& settings = Timer::getSettings();
 	m_collectionProgressTextRenderer->DrawString(
-		"STAGE " + std::to_string(m_stageNumber) + "  " +
+		"ステージ " + std::to_string(m_stageNumber) + "  " +
 			std::to_string(getDeliveredItemCount()) + "/" +
 			std::to_string(m_totalCollectibleItemCount) +
-			(isStageExitUnlocked() ? "  GO TO BLUE EXIT" : ""),
+			(isStageExitUnlocked() ? "    青いサークルに向かう" : ""),
 		D2D1::RectF(settings.left, settings.top,
 			static_cast<float>(Application::GetWidth()) - settings.left,
 			static_cast<float>(Application::GetHeight()) - settings.top),

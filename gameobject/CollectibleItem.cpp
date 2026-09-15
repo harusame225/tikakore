@@ -9,7 +9,7 @@ namespace
 	// 収集アイテムの必要台数・大きさ・接続範囲・運搬速度倍率はここで調整する。
 	const CollectibleItemSettings COLLECTIBLE_ITEM_SETTINGS
 	{
-		2,		// requiredFollowerCount: 運搬開始に必要な車の台数
+		3,		// requiredFollowerCount: 運搬開始に必要な車の台数
 		1.2f,	// playerSizeMultiplier: プレイヤーに対するモデルの大きさ
 		1.8f,	// attachmentRadiusMultiplier: 車を円形配置する半径
 		2.5f,	// connectionRadiusMultiplier: 黄色い自動接続サークルの半径
