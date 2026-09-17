@@ -2,9 +2,8 @@
 
 #include "enemy.h"
 #include "../system/EnemyNavigation.h"
-#include "../system/BranchDetour.h"
 
-// プレイヤーを追い、一定確率で遠回りの経路を選ぶ無敵の敵。
+// 常にプレイヤーを追う、体力と運搬アイテム化を持たない敵。
 class ChaseEnemy final : public enemy
 {
 public:
@@ -28,5 +27,5 @@ public:
 		const std::vector<TransportNavigation::Wall>& walls);
 
 private:
-	EnemyNavigation::DetourChaseRoute m_detourRoute;
+	EnemyNavigation::ChaseRoute m_chaseRoute;
 };
