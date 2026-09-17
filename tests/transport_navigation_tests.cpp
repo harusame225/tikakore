@@ -66,7 +66,7 @@ namespace
 int main()
 {
     {
-        assert(stage2FixedWalls.size()==26 && stage2BreakableWalls.size()==6);
+        assert(stage2FixedWalls.size()==28 && stage2BreakableWalls.size()==8);
         assert(stage2Items.size()==6 && stage2Enemies.size()==6);
         for (const auto& wall:stage2BreakableWalls) assert(wall.depth==25);
         for (float radius:{25.0f,40.0f}) {

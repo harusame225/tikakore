@@ -2,9 +2,9 @@
 
 #include "enemy.h"
 #include "../system/EnemyNavigation.h"
+#include "../system/BranchDetour.h"
 
-// 基本的にプレイヤーを追うが、分岐では一定確率で別の道へ誤進行する敵。
-// 体力と運搬アイテム化は持たない。
+// プレイヤーを追い、分岐では一定確率で別の道へ進む無敵の敵。
 class ChaseEnemy final : public enemy
 {
 public:
@@ -29,13 +29,5 @@ public:
 
 private:
 	EnemyNavigation::ChaseRoute m_chaseRoute;
-
-	// 分岐でプレイヤーと違う道を選んだとき、その方向へ一定距離だけ進む。
-	bool m_isWrongTurnActive{ false };
-	Vector3 m_wrongTurnDirection{ 0.0f, 0.0f, 0.0f };
-	float m_wrongTurnRemainingDistance{ 0.0f };
-
-	// 同じ分岐で毎フレーム抽選しないためのロック。
-	bool m_branchDecisionLocked{ false };
-	Vector3 m_lastBranchDecisionPosition{ 0.0f, 0.0f, 0.0f };
+	EnemyNavigation::BranchDetour m_branchDetour;
 };
