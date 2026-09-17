@@ -1239,6 +1239,15 @@ void WallScene::update(uint64_t deltatime)
 		return;
 	}
 
+	// 確認中は時間・戦闘・移動を停止し、Enterを通常の終了操作へ渡さない。
+	if (m_exitConfirmationOpen)
+	{
+		auto& input = CInputManager::GetInstance();
+		if (input.IsKeyTriggered(DIK_N)) respondToStageExitConfirmation(false);
+		else if (input.IsKeyTriggered(DIK_RETURN)) respondToStageExitConfirmation(true);
+		return;
+	}
+
 	// 制限時間はゲーム中だけ進める。Enterを押した瞬間もリザルトへ切り替える。
 	m_gameTimer.updateMicroseconds(deltatime);
 	if (tryFinishGame(CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN)))
@@ -2875,14 +2884,11 @@ bool WallScene::tryFinishGame(bool requestedByPlayer)
 	const bool failed = getLivingFollowerCount() == 0 || m_gameTimer.hasExpired();
 	const bool reachedExit = !failed && !requestedByPlayer &&
 		isStageExitUnlocked() && isPlayerTouchingStageExit();
+	if (!isPlayerTouchingStageExit()) m_exitConfirmationDismissed = false;
 	if (reachedExit && m_stageNumber < FINAL_STAGE_NUMBER)
 	{
-		// 次の登録済みステージへ進み、生存フォロワー数を引き継ぐ。
-		for (int nextStage = m_stageNumber + 1; nextStage <= FINAL_STAGE_NUMBER; ++nextStage)
-		{
-			if (startStage(nextStage, true)) return true;
-		}
-		return false;
+		if (!m_exitConfirmationDismissed) m_exitConfirmationOpen = true;
+		return m_exitConfirmationOpen;
 	}
 	if (!requestedByPlayer && !reachedExit && !failed) return false;
 
@@ -2890,6 +2896,18 @@ bool WallScene::tryFinishGame(bool requestedByPlayer)
 	m_isClear = reachedExit && m_stageNumber == FINAL_STAGE_NUMBER;
 	m_resultCollectedItemCount = getDeliveredItemCount();
 	return true;
+}
+
+void WallScene::respondToStageExitConfirmation(bool proceed)
+{
+	if (!m_exitConfirmationOpen) return;
+	m_exitConfirmationOpen = false;
+	m_exitConfirmationDismissed = true;
+	if (!proceed || !isStageExitUnlocked() || !isPlayerTouchingStageExit()) return;
+	for (int nextStage = m_stageNumber + 1; nextStage <= FINAL_STAGE_NUMBER; ++nextStage)
+	{
+		if (startStage(nextStage, true)) return;
+	}
 }
 
 void WallScene::draw(uint64_t deltatime)
@@ -2912,6 +2930,24 @@ void WallScene::draw(uint64_t deltatime)
 				"\n\nENTERでタイトルへ";
 			m_resultTextRenderer->DrawString(resultText,
 				D2D1::RectF(0.0f, height * 0.25f, width, height),
+				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+		}
+		return;
+	}
+
+	if (m_exitConfirmationOpen)
+	{
+		drawTimer();
+		drawCollectionProgress();
+		drawFollowerCount();
+		if (m_resultTextRenderer)
+		{
+			const float width = static_cast<float>(Application::GetWidth());
+			const float height = static_cast<float>(Application::GetHeight());
+			const std::string text = "地下" + std::to_string(m_stageNumber + 1) +
+				"階へ進みますか？\n\nENTER：進む\nN：戻る";
+			m_resultTextRenderer->DrawString(text,
+				D2D1::RectF(0.0f, height * 0.25f, width, height * 0.85f),
 				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 		}
 		return;
@@ -3683,7 +3719,7 @@ void WallScene::drawCollectionProgress()
 	if (!m_collectionProgressTextRenderer) return;
 	const TimerSettings& settings = Timer::getSettings();
 	m_collectionProgressTextRenderer->DrawString(
-		"ステージ " + std::to_string(m_stageNumber) + "  " +
+		"地下" + std::to_string(m_stageNumber) + "階  " +
 			std::to_string(getDeliveredItemCount()) + "/" +
 			std::to_string(m_totalCollectibleItemCount) +
 			(isStageExitUnlocked() ? "    青いサークルに向かう" : ""),
@@ -3899,6 +3935,8 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 	m_stageNumber = stageSettings.number;
 	m_stageExitPosition = stageSettings.exitPosition;
 	m_stageExitRadius = stageSettings.exitRadius;
+	m_exitConfirmationOpen = false;
+	m_exitConfirmationDismissed = false;
 	m_isTitle = true;
 	m_isResult = false;
 	m_isClear = false;
