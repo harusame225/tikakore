@@ -2,144 +2,73 @@
 
 #include <algorithm>
 #include <cmath>
-#include <random>
 
 namespace
 {
-	// プレイヤーへ到達する別経路があるとき、遠回りを選ぶ確率。
-	constexpr float DETOUR_CHANCE = 0.5f;
-	// 最短経路よりこの距離以上長い経路を遠回りとする。
-	constexpr float DETOUR_MIN_EXTRA_DISTANCE = 25.0f;
-	// プレイヤーがこの距離だけ動いたら現在地までの経路を再計算する。
-	constexpr float DETOUR_TARGET_REPLAN_DISTANCE = 25.0f;
-
-	// 0.0～1.0未満のランダム値を返す。
-	// 遠回りの経路を選ぶかどうかの抽選に使用。
-	float branchRandom()
-	{
-		static std::mt19937 generator(std::random_device{}());
-		return std::generate_canonical<float, 24>(generator);
-	}
-
-
-	// =========================================================
-	// ChaseEnemy 本体設定
-	// =========================================================
-
-	// 通常敵に対する大きさ倍率。
-	// 見た目だけでなく、当たり判定や通れる道幅にも影響する。
+	// 通常敵に対する大きさ。ここを変えると見た目・当たり判定・経路幅に反映する。
 	constexpr float CHASE_ENEMY_SIZE_MULTIPLIER = 1.7f;
 
-	// デフォルトのChaseEnemy出現位置。
-	// Stage側で別の出現位置を設定している場合はそちらが使用される。
+	// 初期位置（X, Y, Z）。行を増減すると出現数も変わる。Yは地面に合わせる。
 	const std::vector<Vector3> CHASE_ENEMY_START_POSITIONS
 	{
 		Vector3(0.0f, 0.0f, 400.0f)
 	};
 }
 
-
 float ChaseEnemy::getSizeMultiplier()
 {
 	return CHASE_ENEMY_SIZE_MULTIPLIER;
 }
-
 
 const std::vector<Vector3>& ChaseEnemy::getSpawnPositions()
 {
 	return CHASE_ENEMY_START_POSITIONS;
 }
 
-
 void ChaseEnemy::init()
 {
 	enemy::init();
-
-	// 通常敵のサイズ × ChaseEnemy専用倍率。
 	const float scale = enemy::getSettings().scale * getSizeMultiplier();
 	m_srt.scale = Vector3(scale, scale, scale);
-
-	// 追跡経路を初期化。
-	m_detourRoute.reset();
-
-
+	m_chaseRoute.reset();
 	stopMove();
 	setWallHit(false);
 	setWallAvoidSide(0);
 	setJumpAvoidEnemy(false);
 }
 
-
 void ChaseEnemy::update(uint64_t delta)
 {
-	// 壁とプレイヤーの当たり判定情報が必要なため、
-	// 実際の移動処理はWallSceneからchasePlayer()を呼んで行う。
+	// 壁と境界球が必要なので、WallSceneからchasePlayerを呼んで更新する。
+	// 基底の旧移動処理を呼ばず、二重移動と壁のすり抜けを防ぐ。
 	(void)delta;
 }
-
 
 void ChaseEnemy::chasePlayer(uint64_t delta,
 	const GM31::GE::Collision::BoundingSphere& ownSphere,
 	const GM31::GE::Collision::BoundingSphere& playerSphere,
 	const std::vector<TransportNavigation::Wall>& walls)
 {
-	// ChaseEnemy現在位置。
-	const TransportNavigation::Point start{
-		ownSphere.center.x,
-		ownSphere.center.z
-	};
-
-	// 本来追いかけるプレイヤー位置。
-	const TransportNavigation::Point playerTarget{
-		playerSphere.center.x,
-		playerSphere.center.z
-	};
-
-	// 最終目的地は常にプレイヤー。到達可能な遠回り経路だけを選ぶ。
-	const auto move = m_detourRoute.nextMove(start, playerTarget,
-		ownSphere.radius, playerSphere.radius, enemy::getChaseMoveDistance(delta),
-		walls, DETOUR_CHANCE, DETOUR_MIN_EXTRA_DISTANCE,
-		DETOUR_TARGET_REPLAN_DISTANCE, branchRandom);
-
-	// 実際に移動。
+	// 発見判定やフォロワーの位置を使わず、毎回プレイヤーを目的地にする。
+	const auto move = m_chaseRoute.nextMove(
+		{ ownSphere.center.x, ownSphere.center.z },
+		{ playerSphere.center.x, playerSphere.center.z },
+		ownSphere.radius, playerSphere.radius,
+		enemy::getChaseMoveDistance(delta), walls);
 	setMove(Vector3(move.x, 0.0f, move.z));
 	m_srt.pos.x += move.x;
 	m_srt.pos.z += move.z;
-
-
-	// 移動方向に車体を向ける。
 	if (move.x * move.x + move.z * move.z > 0.00000001f)
 	{
-		// フレームレートによって旋回速度が変わらないよう補正。
 		const float frameScale = std::clamp(
-			static_cast<float>(delta) / (1000.0f / 60.0f),
-			0.0f,
-			4.0f
-		);
-
-		// 通常敵と共通の旋回速度。
+			static_cast<float>(delta) / (1000.0f / 60.0f), 0.0f, 4.0f);
 		const float turnRate = 1.0f - std::pow(
-			1.0f - std::clamp(
-				enemy::getSettings().turnRate,
-				0.0f,
-				1.0f),
-			frameScale
-		);
-
-		// 移動方向と現在向いている方向との差。
+			1.0f - std::clamp(enemy::getSettings().turnRate, 0.0f, 1.0f), frameScale);
 		const float difference = std::remainder(
-			std::atan2(-move.x, -move.z) - m_srt.rot.y,
-			PI * 2.0f
-		);
-
-		// 徐々に進行方向へ旋回。
-		m_srt.rot.y = std::remainder(
-			m_srt.rot.y + difference * turnRate,
-			PI * 2.0f
-		);
+			std::atan2(-move.x, -move.z) - m_srt.rot.y, PI * 2.0f);
+		m_srt.rot.y = std::remainder(m_srt.rot.y + difference * turnRate, PI * 2.0f);
 	}
 }
-
 
 bool ChaseEnemy::touchesFollower(
 	const GM31::GE::Collision::BoundingSphere& movingBefore,
@@ -147,53 +76,17 @@ bool ChaseEnemy::touchesFollower(
 	const GM31::GE::Collision::BoundingSphere& stationary,
 	const std::vector<TransportNavigation::Wall>& walls)
 {
-	// ChaseEnemyが1フレームで移動した距離。
-	const Vector3 move =
-		movingAfter.center - movingBefore.center;
-
-	// フォロワーまでの方向。
-	const Vector3 toTarget =
-		stationary.center - movingBefore.center;
-
-	const float lengthSquared =
-		move.x * move.x +
-		move.y * move.y +
-		move.z * move.z;
-
-	// 移動線分上でフォロワーに最も近い位置を求める。
+	const Vector3 move = movingAfter.center - movingBefore.center;
+	const Vector3 toTarget = stationary.center - movingBefore.center;
+	const float lengthSquared = move.x * move.x + move.y * move.y + move.z * move.z;
 	const float rate = lengthSquared > 0.00000001f
-		? std::clamp(
-			(toTarget.x * move.x +
-				toTarget.y * move.y +
-				toTarget.z * move.z) /
-			lengthSquared,
-			0.0f,
-			1.0f)
-		: 0.0f;
-
-	const Vector3 nearest =
-		movingBefore.center + move * rate;
-
-	const Vector3 difference =
-		stationary.center - nearest;
-
-	// ChaseEnemyとフォロワーの当たり判定半径を合計。
-	const float radius =
-		std::max(movingBefore.radius, movingAfter.radius)
-		+ stationary.radius;
-
-	// 移動途中で触れていないかも判定する。
-	// 壁越しの場合は接触扱いにしない。
-	return
-		difference.x * difference.x +
-		difference.y * difference.y +
-		difference.z * difference.z
-		<= radius * radius
-		&&
-		TransportNavigation::isClear(
-			{ nearest.x, nearest.z },
-			{ stationary.center.x, stationary.center.z },
-			0.0f,
-			walls
-		);
+		? std::clamp((toTarget.x * move.x + toTarget.y * move.y + toTarget.z * move.z) /
+			lengthSquared, 0.0f, 1.0f) : 0.0f;
+	const Vector3 nearest = movingBefore.center + move * rate;
+	const Vector3 difference = stationary.center - nearest;
+	const float radius = std::max(movingBefore.radius, movingAfter.radius) + stationary.radius;
+	return difference.x * difference.x + difference.y * difference.y +
+		difference.z * difference.z <= radius * radius &&
+		TransportNavigation::isClear({ nearest.x, nearest.z },
+			{ stationary.center.x, stationary.center.z }, 0.0f, walls);
 }

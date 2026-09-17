@@ -228,7 +228,6 @@
     <ClInclude Include="system\TransportNavigation.h" />
     <ClInclude Include="system\EnemyNavigation.h" />
     <ClInclude Include="system\FollowerAttack.h" />
-    <ClInclude Include="system\BranchDetour.h" />
     <ClInclude Include="system\TriangleDrawer.h" />
     <ClInclude Include="system\utility.h" />
   </ItemGroup>

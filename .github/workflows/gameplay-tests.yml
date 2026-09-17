@@ -26,10 +26,6 @@ jobs:
         run: python3 tests/check_chase_enemy.py
       - name: Gameplay settings and camera
         run: python3 tests/check_gameplay_settings.py
-      - name: ChaseEnemy longer-route pursuit
-        run: |
-          g++ -std=c++20 -Wall -Wextra -Werror tests/branch_detour_tests.cpp -o /tmp/branch-tests
-          /tmp/branch-tests
       - name: Timer
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror tests/timer_tests.cpp system/Timer.cpp -o /tmp/timer-tests
