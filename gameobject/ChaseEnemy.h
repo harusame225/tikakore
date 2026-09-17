@@ -4,7 +4,7 @@
 #include "../system/EnemyNavigation.h"
 #include "../system/BranchDetour.h"
 
-// プレイヤーを追い、分岐では一定確率で別の道へ進む無敵の敵。
+// プレイヤーを追い、一定確率で遠回りの経路を選ぶ無敵の敵。
 class ChaseEnemy final : public enemy
 {
 public:
@@ -28,6 +28,5 @@ public:
 		const std::vector<TransportNavigation::Wall>& walls);
 
 private:
-	EnemyNavigation::ChaseRoute m_chaseRoute;
-	EnemyNavigation::BranchDetour m_branchDetour;
+	EnemyNavigation::DetourChaseRoute m_detourRoute;
 };

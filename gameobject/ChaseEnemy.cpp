@@ -6,32 +6,15 @@
 
 namespace
 {
-	// =========================================================
-	// ChaseEnemy 分岐設定
-	// =========================================================
-
-	// 分岐でプレイヤーとは違う道へ進む確率。
-	// 0.5f = 50%
-	constexpr float WRONG_BRANCH_CHANCE = 0.5f;
-
-	// 前後左右に道があるか調べる距離。
-	// 大きくすると、少し遠くの分岐も検知しやすくなる。
-	constexpr float BRANCH_PROBE_DISTANCE = 100.0f;
-
-	// 間違った道を選んだあと、その方向へ進み続ける距離。
-	// 大きくすると長時間プレイヤーを無視する。
-	constexpr float WRONG_BRANCH_TRAVEL_DISTANCE = 100.0f;
-
-	// 一度分岐を判定したあと、次の分岐判定を許可するまでの移動距離。
-	// 同じ分岐で何度も抽選するのを防ぐ。
-	constexpr float BRANCH_DECISION_UNLOCK_DISTANCE = 125.0f;
-
-	// 分岐判定時に壁との間へ追加する余白。
-	// 壁ギリギリの道を「通れる」と誤判定しにくくする。
-	constexpr float BRANCH_WALL_MARGIN = 0.5f;
+	// プレイヤーへ到達する別経路があるとき、遠回りを選ぶ確率。
+	constexpr float DETOUR_CHANCE = 0.5f;
+	// 最短経路よりこの距離以上長い経路を遠回りとする。
+	constexpr float DETOUR_MIN_EXTRA_DISTANCE = 25.0f;
+	// プレイヤーがこの距離だけ動いたら現在地までの経路を再計算する。
+	constexpr float DETOUR_TARGET_REPLAN_DISTANCE = 25.0f;
 
 	// 0.0～1.0未満のランダム値を返す。
-	// 分岐で間違った道へ進むかどうかの抽選に使用。
+	// 遠回りの経路を選ぶかどうかの抽選に使用。
 	float branchRandom()
 	{
 		static std::mt19937 generator(std::random_device{}());
@@ -77,10 +60,8 @@ void ChaseEnemy::init()
 	m_srt.scale = Vector3(scale, scale, scale);
 
 	// 追跡経路を初期化。
-	m_chaseRoute.reset();
+	m_detourRoute.reset();
 
-	// 分岐での寄り道状態を初期化。
-	m_branchDetour.reset();
 
 	stopMove();
 	setWallHit(false);
@@ -114,43 +95,11 @@ void ChaseEnemy::chasePlayer(uint64_t delta,
 		playerSphere.center.z
 	};
 
-	// 分岐を検出し、
-	// 50%の確率でプレイヤーとは別方向の一時的な目的地を取得する。
-	const auto target = m_branchDetour.target(
-		start,
-		playerTarget,
-		ownSphere.radius + BRANCH_WALL_MARGIN,
-		BRANCH_PROBE_DISTANCE,
-		WRONG_BRANCH_CHANCE,
-		walls,
-		branchRandom,
-		WRONG_BRANCH_TRAVEL_DISTANCE,
-		BRANCH_DECISION_UNLOCK_DISTANCE
-	);
-
-	// targetがプレイヤー位置でなければ、現在は寄り道中。
-	const bool detouring = !(target == playerTarget);
-
-	// 寄り道中は一時目的地へ移動。
-	// 通常時は既存の追跡経路でプレイヤーを追う。
-	const auto move = detouring
-		? TransportNavigation::Route{}.nextMove(
-			start,
-			target,
-			ownSphere.radius,
-			enemy::getChaseMoveDistance(delta),
-			walls)
-		: m_chaseRoute.nextMove(
-			start,
-			target,
-			ownSphere.radius,
-			playerSphere.radius,
-			enemy::getChaseMoveDistance(delta),
-			walls
-		);
-
-	// 寄り道中にどれだけ進んだかを記録する。
-	m_branchDetour.moved(move);
+	// 最終目的地は常にプレイヤー。到達可能な遠回り経路だけを選ぶ。
+	const auto move = m_detourRoute.nextMove(start, playerTarget,
+		ownSphere.radius, playerSphere.radius, enemy::getChaseMoveDistance(delta),
+		walls, DETOUR_CHANCE, DETOUR_MIN_EXTRA_DISTANCE,
+		DETOUR_TARGET_REPLAN_DISTANCE, branchRandom);
 
 	// 実際に移動。
 	setMove(Vector3(move.x, 0.0f, move.z));

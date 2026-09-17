@@ -1,80 +1,78 @@
-﻿#pragma once
+#pragma once
 #include "EnemyNavigation.h"
 
 namespace EnemyNavigation {
-// Detect separate corridor mouths, not individual open rays in an open room.
-class BranchDetour {
-    bool active{};
-    bool latched{};
-    Point junction{}, destination{}, previousMove{};
-public:
-    void reset() { *this = BranchDetour{}; }
-    template<class Random>
-    Point target(Point start, Point player, float radius, float probe,
-        float probability, const std::vector<Wall>& walls, Random&& random,
-        float travel = 100.0f, float unlockDistance = 125.0f) {
-        if (active) {
-            if (distance(start, destination) > 2.0f && isClear(start, destination, radius, walls))
-                return destination;
-            active = false;
-        }
-        if (latched) {
-            if (distance(start, junction) < unlockDistance) return player;
-            latched = false;
-        }
-        constexpr int samples = 32;
-        bool open[samples]{};
-        Point ends[samples]{};
-        int closed = -1;
-        for (int i=0; i<samples; ++i) {
-            const float angle = 6.28318530718f * i / samples;
-            ends[i] = {start.x + std::cos(angle)*probe, start.z + std::sin(angle)*probe};
-            open[i] = isClear(start, ends[i], radius, walls);
-            if (!open[i]) closed=i;
-        }
-        if (closed<0) return player;
-        std::vector<Point> exits;
-        for (int step=1; step<=samples; ++step) {
-            const int begin=step;
-            while (step<=samples && open[(closed+step)%samples]) ++step;
-            if (step>begin) exits.push_back(ends[(closed+(begin+step-1)/2)%samples]);
-        }
-        if (exits.size()<3) return player;
-        // The route direction identifies the player's road even behind a wall.
-        ChaseRoute route;
-        const Point toward = route.nextMove(start, player, radius, 0, 1, walls);
-        const float towardLength = distance({}, toward);
-        if (towardLength < 0.00001f) return player;
-        int playerExit=0, backExit=-1;
-        float best=-2, backBest=-2;
-        for (size_t i=0; i<exits.size(); ++i) {
-            const Point dir{(exits[i].x-start.x)/probe,(exits[i].z-start.z)/probe};
-            const float score=(dir.x*toward.x+dir.z*toward.z)/towardLength;
-            if (score>best) { best=score; playerExit=static_cast<int>(i); }
-            const float back=-(dir.x*previousMove.x+dir.z*previousMove.z);
-            if (back>backBest) { backBest=back; backExit=static_cast<int>(i); }
-        }
-        std::vector<Point> alternatives;
-        for (size_t i=0; i<exits.size(); ++i)
-            if (static_cast<int>(i)!=playerExit &&
-                !(backBest>0.5f && static_cast<int>(i)==backExit)) alternatives.push_back(exits[i]);
-        if (alternatives.empty()) return player;
-        latched=true;
-        junction=start;
-        if (random() >= std::clamp(probability,0.0f,1.0f)) return player;
-        const size_t chosen=std::min(alternatives.size()-1,
-            static_cast<size_t>(random()*alternatives.size()));
-        destination=alternatives[chosen];
-        // Extend into the chosen road only as far as the body can safely fit.
-        const Point extended{start.x+(destination.x-start.x)*travel/probe,
-                             start.z+(destination.z-start.z)*travel/probe};
-        if (isClear(start,extended,radius,walls)) destination=extended;
-        active=true;
-        return destination;
+// Complete routes to the player; no temporary destination that ignores them.
+class DetourChaseRoute {
+    ChaseRoute direct;
+    std::vector<Point> path;
+    std::vector<Wall> plannedWalls;
+    Point plannedTarget{};
+    float plannedRadius{-1};
+    size_t next{};
+    bool initialized{}, preferLong{};
+
+    static float length(Point start, const std::vector<Point>& route) {
+        float result=0;
+        for (Point point:route) { result+=distance(start,point); start=point; }
+        return result;
     }
-    void moved(Point move) {
-        const float length=distance({},move);
-        if (length>0.00001f) previousMove={move.x/length,move.z/length};
+public:
+    void reset() { *this=DetourChaseRoute{}; }
+    static std::vector<Point> longerPath(Point start, Point player, float radius,
+        float minimumExtra, const std::vector<Wall>& walls) {
+        const auto shortest=TransportNavigation::Route::plan(start,player,radius,walls);
+        // No fabricated zigzag in open ground, or detour into an unreachable room.
+        if (shortest.size()<2) return {};
+        std::vector<Point> blocked(shortest.begin(),shortest.end()-1);
+        auto alternative=TransportNavigation::Route::plan(start,player,radius,walls,blocked);
+        if (alternative.empty() || length(start,alternative) < length(start,shortest)+std::max(minimumExtra,0.01f))
+            return {};
+        return alternative;
+    }
+    template<class Random>
+    Point nextMove(Point start, Point player, float radius, float targetRadius,
+        float maximumMove, const std::vector<Wall>& walls, float probability,
+        float minimumExtra, float replanDistance, Random&& random) {
+        if (maximumMove<=0) return {};
+        // A player who comes into reach must be pursued immediately, including
+        // during a long route. This also handles small players against walls.
+        if (isClear(start,player,radius,walls)) {
+            path.clear(); initialized=false;
+            return direct.nextMove(start,player,radius,targetRadius,maximumMove,walls);
+        }
+        const bool changed=walls!=plannedWalls || radius!=plannedRadius;
+        if (!initialized || changed || distance(player,plannedTarget)>=std::max(replanDistance,1.0f)) {
+            // Preserve the chosen preference while reacting to a moving player.
+            if (!initialized || changed) preferLong=random()<std::clamp(probability,0.0f,1.0f);
+            if (initialized && !changed && next+1<path.size() && isClear(start,path[next],radius,walls)) {
+                // Keep the selected side of the obstacle while updating the
+                // remaining route to the live player; don't flip sides each frame.
+                const Point corner=path[next];
+                auto tail=TransportNavigation::Route::plan(corner,player,radius,walls);
+                path.clear();
+                if (!tail.empty()) {
+                    path.push_back(corner);
+                    path.insert(path.end(),tail.begin(),tail.end());
+                }
+            } else {
+                path=preferLong ? longerPath(start,player,radius,minimumExtra,walls) : std::vector<Point>{};
+            }
+            next=0;
+            plannedWalls=walls; plannedRadius=radius; plannedTarget=player; initialized=true;
+            direct.reset();
+        }
+        while (next<path.size() && distance(start,path[next])<0.001f) ++next;
+        // Final approach always tracks the current player and stops at contact.
+        if (next+1>=path.size())
+            return direct.nextMove(start,player,radius,targetRadius,maximumMove,walls);
+        const Point corner=path[next];
+        if (!isClear(start,corner,radius,walls)) {
+            path.clear(); initialized=false;
+            return direct.nextMove(start,player,radius,targetRadius,maximumMove,walls);
+        }
+        const float rate=std::min(1.0f,maximumMove/distance(start,corner));
+        return {(corner.x-start.x)*rate,(corner.z-start.z)*rate};
     }
 };
 }
