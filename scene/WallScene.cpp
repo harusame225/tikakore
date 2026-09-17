@@ -9,6 +9,7 @@
 #include	<cmath>
 #include	"WallScene.h"
 #include "Stage1.h"
+#include "Stage2.h"
 #include "Stage3.h"
 #include	"../system/CShader.h"
 #include	"../system/MeshManager.h"
@@ -2838,7 +2839,7 @@ bool WallScene::tryFinishGame(bool requestedByPlayer)
 		isStageExitUnlocked() && isPlayerTouchingStageExit();
 	if (reachedExit && m_stageNumber < FINAL_STAGE_NUMBER)
 	{
-		// 未実装のステージ2は飛ばす。登録後は自動的に1→2→3になる。
+		// 次の登録済みステージへ進み、生存フォロワー数を引き継ぐ。
 		for (int nextStage = m_stageNumber + 1; nextStage <= FINAL_STAGE_NUMBER; ++nextStage)
 		{
 			if (startStage(nextStage, true)) return true;
@@ -3737,6 +3738,11 @@ void WallScene::resetGame()
 void WallScene::initializeStage1()
 {
 	initializeStage(std::make_unique<Stage1>());
+}
+
+void WallScene::initializeStage2()
+{
+	initializeStage(std::make_unique<Stage2>());
 }
 
 void WallScene::initializeStage3()
