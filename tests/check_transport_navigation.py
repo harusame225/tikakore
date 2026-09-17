@@ -89,7 +89,7 @@ fixture += "\n".join([
 ])
 for name, pattern in (("stage2Base", r"2, Vector3\(([^)]+)\)"),
                       ("stage2Exit", r"2, Vector3\([^)]+\), Vector3\(([^)]+)\)")):
-    x, _, z = map(number, re.search(pattern, stage2)[1].split(","))
+    x, _, z = map(number, re.search(pattern, re.sub(r"\s+", " ", re.sub(r"//[^\n]*", "", stage2)))[1].split(","))
     fixture += f"\nconst Point {name}{{ {x}f, {z}f }};"
 
 with tempfile.TemporaryDirectory(prefix="transport-check-") as temporary:

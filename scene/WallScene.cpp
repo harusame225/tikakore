@@ -10,6 +10,7 @@
 #include	"WallScene.h"
 #include "Stage1.h"
 #include "Stage2.h"
+#include "../system/FollowerAttack.h"
 #include "Stage3.h"
 #include	"../system/CShader.h"
 #include	"../system/MeshManager.h"
@@ -78,15 +79,15 @@ namespace {
 	// 底面を地面に固定し、15～11で全高、10～6で2/3、5～1で1/3、0で高さ0にする。
 	void updateBreakableWallHeight(
 		wall& targetWall,
-		int health,
+		float health,
 		const BreakableWallSettings& settings)
 	{
 		const int maximumHealth = std::max(settings.durability, 1);
 		const int hitsPerStage = std::max(settings.hitsPerHeightStage, 1);
-		const int remainingHealth = std::clamp(health, 0, maximumHealth);
+		const float remainingHealth = std::clamp(health, 0.0f, static_cast<float>(maximumHealth));
 		const int totalStages = 1 + (maximumHealth - 1) / hitsPerStage;
 		const int remainingStages = remainingHealth > 0
-			? totalStages - (maximumHealth - remainingHealth) / hitsPerStage : 0;
+			? static_cast<int>(std::ceil(remainingHealth / hitsPerStage)) : 0;
 		const float newHeight = settings.height *
 			static_cast<float>(remainingStages) / static_cast<float>(totalStages);
 
@@ -1266,6 +1267,8 @@ void WallScene::update(uint64_t deltatime)
 				cameraSettings.topDownWheelAngleStepDegrees);
 	}
 
+	updateAttachedFollowerAttacks(deltatime);
+
 	// 壁データを作る
 	std::vector<WallData> walldatas{};
 	walldatas.reserve(WALLNUM);
@@ -1718,7 +1721,9 @@ void WallScene::update(uint64_t deltatime)
 			if (!m_followerCars[followerIndex]) continue;
 			if (m_followerCarStates[followerIndex].isThrown ||
 				m_followerCarStates[followerIndex].isWaitingForRecall ||
-				m_followerCarStates[followerIndex].attachedCollectibleIndex >= 0)
+				m_followerCarStates[followerIndex].attachedCollectibleIndex >= 0 ||
+				m_followerCarStates[followerIndex].attachedEnemyIndex >= 0 ||
+				m_followerCarStates[followerIndex].attachedBreakableWallSlot >= 0)
 			{
 				continue;
 			}
@@ -1848,6 +1853,8 @@ void WallScene::update(uint64_t deltatime)
 			!m_followerCarStates[aimedFollowerIndex].isThrown &&
 			!m_followerCarStates[aimedFollowerIndex].isWaitingForRecall &&
 			m_followerCarStates[aimedFollowerIndex].attachedCollectibleIndex < 0 &&
+			m_followerCarStates[aimedFollowerIndex].attachedEnemyIndex < 0 &&
+			m_followerCarStates[aimedFollowerIndex].attachedBreakableWallSlot < 0 &&
 			!ImGui::GetIO().WantCaptureMouse;
 
 		if (canThrow)
@@ -2002,7 +2009,7 @@ void WallScene::update(uint64_t deltatime)
 
 	// 指定した中心と範囲内で待機している車をまとめて追従状態へ戻す。
 	auto recallWaitingFollowersInRange =
-		[&](const Vector3& recallCenter, float recallRadius)
+		[&](const Vector3& recallCenter, float recallRadius, bool recallCombat = false)
 	{
 		const float recallRadiusSquared = recallRadius * recallRadius;
 
@@ -2013,7 +2020,9 @@ void WallScene::update(uint64_t deltatime)
 			if (!m_followerCars[followerIndex]) continue;
 			FollowerCarState& followerState =
 				m_followerCarStates[followerIndex];
-			if (!followerState.isWaitingForRecall)
+			if (!followerState.isWaitingForRecall &&
+				!(recallCombat && (followerState.attachedEnemyIndex >= 0 ||
+					followerState.attachedBreakableWallSlot >= 0)))
 			{
 				continue;
 			}
@@ -2028,6 +2037,7 @@ void WallScene::update(uint64_t deltatime)
 
 			if (distanceSquared <= recallRadiusSquared)
 			{
+				releaseCombatFollower(followerIndex, false);
 				followerState.isWaitingForRecall = false;
 				followerState.throwVelocity = Vector3(0, 0, 0);
 				followerState.throwTime = 0.0f;
@@ -2062,7 +2072,7 @@ void WallScene::update(uint64_t deltatime)
 	{
 		recallWaitingFollowersInRange(
 			m_recallAimPosition,
-			longRecallRadius);
+			longRecallRadius, true);
 
 		// 青サークルが接続車のいるアイテムへ触れた場合、その場へ置いて接続車を呼び戻す。
 		// 必要台数に達する前も対象にし、プレイヤー中心の赤サークルでは解除しない。
@@ -2295,6 +2305,41 @@ void WallScene::update(uint64_t deltatime)
 			followerState.isWaitingForRecall = true;
 		}
 
+		if (followerState.attachedEnemyIndex >= 0 || followerState.attachedBreakableWallSlot >= 0)
+		{
+			if (followerState.attachedEnemyIndex >= 0)
+			{
+				const auto& target = m_enemies[followerState.attachedEnemyIndex];
+				const Vector3 targetPosition = target->getSRT().pos;
+				SRT attachedSrt = followerSrt;
+				attachedSrt.pos = targetPosition + followerState.combatAttachmentOffset;
+				attachedSrt.pos.y = m_field->GetHeight2(attachedSrt.pos);
+				const auto attachedSphere = transformBSphere(m_localbsplayer, attachedSrt);
+				// 移動する敵を追う際に壁を突き抜けるなら接続を解除する。
+				if (!TransportNavigation::isClear(
+					{ followerSphere.center.x, followerSphere.center.z },
+					{ attachedSphere.center.x, attachedSphere.center.z }, followerSphere.radius, enemyNavigationWalls) ||
+					!TransportNavigation::isClear(
+						{ attachedSphere.center.x, attachedSphere.center.z },
+						{ targetPosition.x, targetPosition.z }, 0.0f, enemyNavigationWalls))
+				{
+					releaseCombatFollower(followerIndex, true);
+					continue;
+				}
+				followerSrt = attachedSrt;
+				const Vector3 facing = targetPosition - followerSrt.pos;
+				followerSrt.rot.y = std::atan2(-facing.x, -facing.z);
+			}
+			followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+			followerSrt.rot.x = followerSrt.rot.z = 0.0f;
+			follower->setSRT(followerSrt);
+			follower->stopMove();
+			follower->setWallHit(false);
+			removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+				transformBSphere(m_localbsplayer, followerSrt), enemyNavigationWalls);
+			continue;
+		}
+
 		if (followerState.isThrown)
 		{
 			// 資料の斜方投射と同様に、水平移動と重力運動を分けて更新する。
@@ -2338,14 +2383,13 @@ void WallScene::update(uint64_t deltatime)
 				{
 					followerState.hasDamagedBreakableWallThisThrow[
 						hitBreakableWallSlot] = true;
-					--m_breakableWallHealth[hitBreakableWallSlot];
-					const int damagedWallIndex =
-						BREAKABLE_WALL_FIRST_INDEX + hitBreakableWallSlot;
-					auto& damagedWall = *m_walls[damagedWallIndex];
-					updateBreakableWallHeight(
-						damagedWall,
-						m_breakableWallHealth[hitBreakableWallSlot],
-						m_stage->getSettings().breakableWalls[hitBreakableWallSlot]);
+					followerSrt.pos.x += resolvedHorizontalMove.x;
+					followerSrt.pos.z += resolvedHorizontalMove.z;
+					followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+					if (removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+						transformBSphere(m_localbsplayer, followerSrt), enemyNavigationWalls)) continue;
+					damageBreakableWall(hitBreakableWallSlot, 1.0f);
+					auto& damagedWall = *m_walls[BREAKABLE_WALL_FIRST_INDEX + hitBreakableWallSlot];
 					if (m_breakableWallHealth[hitBreakableWallSlot] == 0)
 					{
 						// このフレームの残りの車も、壊れた壁を通り抜けられるようにする。
@@ -2370,6 +2414,19 @@ void WallScene::update(uint64_t deltatime)
 							}
 						}
 					}
+					followerState.isThrown = false;
+					followerState.isWaitingForRecall = m_breakableWallHealth[hitBreakableWallSlot] <= 0.0f;
+					followerState.attachedBreakableWallSlot = followerState.isWaitingForRecall ? -1 : hitBreakableWallSlot;
+					followerState.attackElapsedMicroseconds = 0;
+					followerState.throwVelocity = Vector3(0, 0, 0);
+					followerState.throwTime = 0.0f;
+					followerSrt.rot.x = followerSrt.rot.z = 0.0f;
+					follower->setSRT(followerSrt);
+					follower->stopMove();
+					follower->setWallHit(false);
+					m_collisionParticles.Emit(thrownWallCollision.intersectionPoint,
+						normalizeXZ(horizontalMove * -1.0f));
+					continue;
 				}
 
 				const Vector3 impactCenter =
@@ -2540,43 +2597,7 @@ void WallScene::update(uint64_t deltatime)
 					continue;
 				}
 
-				const int previousHealth = m_bossEnemyHealth[bossIndex];
-				m_bossEnemyHealth[bossIndex] = std::max(
-					0,
-					m_bossEnemyHealth[bossIndex] -
-					enemySettings.thrownCarDamage);
-				m_bossEnemyDamageBarHealth[bossIndex] = std::max(
-					m_bossEnemyDamageBarHealth[bossIndex],
-					static_cast<float>(previousHealth));
-				m_bossEnemyDamageBarDelay[bossIndex] =
-					enemySettings.damageBarDelaySeconds;
-
-				// 体力が0になった瞬間、敵の位置・大きさ・モデルを引き継いだ運搬アイテムへ変換する。
-				if (previousHealth > 0 &&
-					m_bossEnemyHealth[bossIndex] <= 0)
-				{
-					// 敵AI側の移動・壁回避・追跡状態を破棄し、位置と見た目だけを引き継ぐ。
-					m_bossEnemyTargetIndices[bossIndex] = BOSS_TARGET_NONE;
-					m_enemyChaseRoutes[bossIndex].reset();
-					m_enemies[bossIndex]->setWallAvoidSide(0);
-					m_enemies[bossIndex]->setWallHit(false);
-					m_enemies[bossIndex]->stopMove();
-
-					auto defeatedEnemyCollectible =
-						std::make_unique<CollectibleItem>(
-							this,
-							enemySettings.defeatedCollectibleRequiredFollowerCount,
-							CollectibleItem::VisualType::DefeatedEnemy);
-					defeatedEnemyCollectible->init();
-					defeatedEnemyCollectible->setSRT(
-						m_enemies[bossIndex]->getSRT());
-					m_collectibleItems.push_back(
-						std::move(defeatedEnemyCollectible));
-
-					// 敵側の残像と体力バーは消し、以降は収集アイテム側だけを描画する。
-					m_bossEnemyDamageBarHealth[bossIndex] = 0.0f;
-					m_bossEnemyDamageBarDelay[bossIndex] = 0.0f;
-				}
+				damageEnemy(bossIndex, static_cast<float>(enemySettings.thrownCarDamage));
 
 				followerState.hasDamagedBossThisThrow[bossIndex] = true;
 
@@ -2591,6 +2612,23 @@ void WallScene::update(uint64_t deltatime)
 				m_collisionParticles.Emit(
 					updatedThrownSphere.center,
 					bossToFollower);
+				followerState.isThrown = false;
+				followerState.isWaitingForRecall = m_bossEnemyHealth[bossIndex] <= 0.0f;
+				followerState.throwVelocity = Vector3(0, 0, 0);
+				followerState.throwTime = 0.0f;
+				followerState.attackElapsedMicroseconds = 0;
+				if (m_bossEnemyHealth[bossIndex] > 0.0f)
+				{
+					followerState.attachedEnemyIndex = static_cast<int>(bossIndex);
+					if (lengthXZ(bossToFollower) <= 0.0001f) bossToFollower = Vector3(1, 0, 0);
+					followerState.combatAttachmentOffset = normalizeXZ(bossToFollower) *
+						(bossSphere.radius + updatedThrownSphere.radius + 0.5f);
+				}
+				followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+				followerSrt.rot.x = followerSrt.rot.z = 0.0f;
+				follower->setSRT(followerSrt);
+				follower->stopMove();
+				break;
 			}
 
 			follower->setWallHit(
@@ -3470,6 +3508,109 @@ size_t WallScene::getLivingFollowerCount() const
 {
 	return static_cast<size_t>(std::count_if(m_followerCars.begin(), m_followerCars.end(),
 		[](const auto& follower) { return follower != nullptr; }));
+}
+
+void WallScene::releaseCombatFollower(size_t followerIndex, bool waitingForRecall)
+{
+	if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
+	auto& state = m_followerCarStates[followerIndex];
+	state.attachedEnemyIndex = -1;
+	state.attachedBreakableWallSlot = -1;
+	state.attackElapsedMicroseconds = 0;
+	state.combatAttachmentOffset = Vector3(0, 0, 0);
+	state.isThrown = false;
+	state.isWaitingForRecall = waitingForRecall;
+	state.throwVelocity = Vector3(0, 0, 0);
+	state.throwTime = 0.0f;
+	m_followerAvoidSides[followerIndex] = 0;
+	auto srt = m_followerCars[followerIndex]->getSRT();
+	srt.pos.y = m_field->GetHeight2(srt.pos);
+	srt.rot.x = srt.rot.z = 0.0f;
+	m_followerCars[followerIndex]->setSRT(srt);
+	m_followerCars[followerIndex]->stopMove();
+}
+
+void WallScene::damageEnemy(size_t bossIndex, float damage)
+{
+	if (bossIndex >= m_enemies.size() || !m_enemies[bossIndex] ||
+		m_bossEnemyHealth[bossIndex] <= 0.0f || damage <= 0.0f) return;
+	const EnemySettings& enemySettings = enemy::getSettings();
+	const float previousHealth = m_bossEnemyHealth[bossIndex];
+	m_bossEnemyHealth[bossIndex] = std::max(
+		0.0f,
+		m_bossEnemyHealth[bossIndex] -
+		damage);
+	m_bossEnemyDamageBarHealth[bossIndex] = std::max(
+		m_bossEnemyDamageBarHealth[bossIndex],
+		static_cast<float>(previousHealth));
+	m_bossEnemyDamageBarDelay[bossIndex] =
+		enemySettings.damageBarDelaySeconds;
+
+	// 体力が0になった瞬間、敵の位置・大きさ・モデルを引き継いだ運搬アイテムへ変換する。
+	if (previousHealth > 0 &&
+		m_bossEnemyHealth[bossIndex] <= 0)
+	{
+		// 敵AI側の移動・壁回避・追跡状態を破棄し、位置と見た目だけを引き継ぐ。
+		m_bossEnemyTargetIndices[bossIndex] = BOSS_TARGET_NONE;
+		m_enemyChaseRoutes[bossIndex].reset();
+		m_enemies[bossIndex]->setWallAvoidSide(0);
+		m_enemies[bossIndex]->setWallHit(false);
+		m_enemies[bossIndex]->stopMove();
+
+		auto defeatedEnemyCollectible =
+			std::make_unique<CollectibleItem>(
+				this,
+				enemySettings.defeatedCollectibleRequiredFollowerCount,
+				CollectibleItem::VisualType::DefeatedEnemy);
+		defeatedEnemyCollectible->init();
+		defeatedEnemyCollectible->setSRT(
+			m_enemies[bossIndex]->getSRT());
+		m_collectibleItems.push_back(
+			std::move(defeatedEnemyCollectible));
+
+		// 敵側の残像と体力バーは消し、以降は収集アイテム側だけを描画する。
+		m_bossEnemyDamageBarHealth[bossIndex] = 0.0f;
+		m_bossEnemyDamageBarDelay[bossIndex] = 0.0f;
+		for (size_t i = 0; i < m_followerCars.size(); ++i)
+			if (m_followerCars[i] && m_followerCarStates[i].attachedEnemyIndex == static_cast<int>(bossIndex))
+				releaseCombatFollower(i, true);
+	}
+}
+
+void WallScene::damageBreakableWall(size_t wallSlot, float damage)
+{
+	if (wallSlot >= BREAKABLE_WALL_COUNT || m_breakableWallHealth[wallSlot] <= 0.0f || damage <= 0.0f) return;
+	m_breakableWallHealth[wallSlot] = std::max(0.0f, m_breakableWallHealth[wallSlot] - damage);
+	updateBreakableWallHeight(*m_walls[BREAKABLE_WALL_FIRST_INDEX + wallSlot],
+		m_breakableWallHealth[wallSlot], m_stage->getSettings().breakableWalls[wallSlot]);
+	if (m_breakableWallHealth[wallSlot] <= 0.0f)
+		for (size_t i = 0; i < m_followerCars.size(); ++i)
+			if (m_followerCars[i] && m_followerCarStates[i].attachedBreakableWallSlot == static_cast<int>(wallSlot))
+				releaseCombatFollower(i, true);
+}
+
+void WallScene::updateAttachedFollowerAttacks(uint64_t deltaMicroseconds)
+{
+	const auto& settings = player::getThrowSettings();
+	for (size_t i = 0; i < m_followerCars.size(); ++i)
+	{
+		if (!m_followerCars[i]) continue;
+		auto& state = m_followerCarStates[i];
+		const int targetEnemy = state.attachedEnemyIndex;
+		const int targetWall = state.attachedBreakableWallSlot;
+		if (targetEnemy < 0 && targetWall < 0) continue;
+		const bool validEnemy = targetEnemy >= 0 && static_cast<size_t>(targetEnemy) < m_enemies.size() &&
+			m_enemies[targetEnemy] && m_bossEnemyHealth[targetEnemy] > 0.0f;
+		const bool validWall = targetWall >= 0 && targetWall < BREAKABLE_WALL_COUNT &&
+			m_breakableWallHealth[targetWall] > 0.0f;
+		if (!validEnemy && !validWall) { releaseCombatFollower(i, true); continue; }
+		const float thrownDamage = validEnemy ? static_cast<float>(enemy::getSettings().thrownCarDamage) : 1.0f;
+		const float damage = FollowerAttack::damageForElapsed(deltaMicroseconds, state.attackElapsedMicroseconds,
+			settings.attachedAttackIntervalSeconds, thrownDamage, settings.attachedAttackDamageMultiplier);
+		if (damage <= 0.0f) continue;
+		if (validEnemy) damageEnemy(static_cast<size_t>(targetEnemy), damage);
+		else damageBreakableWall(static_cast<size_t>(targetWall), damage);
+	}
 }
 
 void WallScene::removeFollower(size_t followerIndex)

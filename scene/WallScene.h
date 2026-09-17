@@ -65,6 +65,10 @@ private:
 	void drawFollowerCount();
 	size_t getLivingFollowerCount() const;
 	void removeFollower(size_t followerIndex);
+	void releaseCombatFollower(size_t followerIndex, bool waitingForRecall);
+	void updateAttachedFollowerAttacks(uint64_t deltaMicroseconds);
+	void damageEnemy(size_t bossIndex, float damage);
+	void damageBreakableWall(size_t wallSlot, float damage);
 	bool removeFollowerTouchingChaseEnemy(size_t followerIndex,
 		const GM31::GE::Collision::BoundingSphere& before,
 		const GM31::GE::Collision::BoundingSphere& after,
@@ -123,7 +127,7 @@ private:
 	Vector3 m_playerRespawnPosition{};
 	std::unique_ptr<field>	m_field;			//	フィールド
 	std::array<std::unique_ptr<wall>, WALLNUM>	m_walls;	//	ｗａｌｌ
-	std::array<int, BREAKABLE_WALL_COUNT> m_breakableWallHealth{};
+	std::array<float, BREAKABLE_WALL_COUNT> m_breakableWallHealth{};
 
 	// 将来追加する敵AIと、現在プレイヤーへ追従する車を別管理する。
 	std::vector<std::unique_ptr<enemy>> m_enemies;
@@ -138,7 +142,7 @@ private:
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態
 
 	// 大型追跡敵ごとの体力と、被弾直後に赤く残す表示用体力。
-	std::vector<int> m_bossEnemyHealth{};
+	std::vector<float> m_bossEnemyHealth{};
 	std::vector<float> m_bossEnemyDamageBarHealth{};
 	std::vector<float> m_bossEnemyDamageBarDelay{};
 	// -2: 未発見、-1: プレイヤー、0以上: 追跡中のフォロワー番号。
@@ -151,6 +155,10 @@ private:
 		bool isThrown{ false };
 		bool isWaitingForRecall{ false };
 		int attachedCollectibleIndex{ -1 };
+		int attachedEnemyIndex{ -1 };
+		int attachedBreakableWallSlot{ -1 };
+		Vector3 combatAttachmentOffset{};
+		uint64_t attackElapsedMicroseconds{};
 		// 1回の投擲で、各大型敵へ重複ダメージを与えないための記録。
 		std::vector<bool> hasDamagedBossThisThrow{};
 		// 1回の投擲で、各破壊壁へ重複ダメージを与えないための記録。
