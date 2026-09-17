@@ -2,34 +2,56 @@
 #include <cassert>
 #include <iostream>
 using namespace TransportNavigation;
+float length(Point start,const std::vector<Point>& path) {
+    float result=0;
+    for(auto p:path) {result+=distance(start,p);start=p;}
+    return result;
+}
 int main() {
-    // T junction: approach from south; player east; wrong road west.
-    std::vector<Wall> walls{{{0,-60},0,600,20},{{-175,175},0,250,250},{{175,175},0,250,250}};
-    int draws=0;
-    auto wrong=[&](){++draws; return 0.0f;};
-    EnemyNavigation::BranchDetour detour;
-    detour.moved({0,-1});
-    Point target=detour.target({0,0},{250,0},10,100,.5f,walls,wrong);
-    assert(target.x < -90 && std::abs(target.z)<30 && draws==2);
-    assert(isClear({},target,10,walls));
-    assert(detour.target({-10,0},{250,0},10,100,.5f,walls,wrong)==target);
-    assert(draws==2); // One decision, not a new coin flip every frame.
-    assert((detour.target(target,{250,0},10,100,.5f,walls,wrong)==Point{250,0}));
-    assert(draws==2); // Resume pursuit, don't choose again at the same junction.
-    detour.reset();
-    detour.moved({0,-1});
-    auto chase=[](){return .5f;};
-    assert((detour.target({0,0},{250,0},10,100,.5f,walls,chase)==Point{250,0}));
-    for (float roll : {.0f,.1f,.2f,.3f,.4f,.5f,.6f,.7f,.8f,.9f}) {
-        detour.reset(); detour.moved({0,-1});
-        target=detour.target({0,0},{250,0},10,100,.5f,walls,[&](){return roll;});
-        assert((target.x<0)==(roll<.5f));
+    const Point start{-150,0}, goal{150,70};
+    const std::vector<Wall> walls{{{0,0},0,40,160}};
+    const auto shortest=Route::plan(start,goal,5,walls);
+    const auto longer=EnemyNavigation::DetourChaseRoute::longerPath(start,goal,5,25,walls);
+    assert(!longer.empty() && longer.back()==goal);
+    assert(length(start,longer)>=length(start,shortest)+25);
+    Point previous=start;
+    for(auto p:longer) {assert(isClear(previous,p,5,walls));previous=p;}
+    for(float roll:{.0f,.1f,.2f,.3f,.4f,.5f,.6f,.7f,.8f,.9f}) {
+        EnemyNavigation::DetourChaseRoute route;
+        int draws=0;
+        auto random=[&](){++draws;return roll;};
+        Point position=start;
+        auto move=route.nextMove(position,goal,5,3,1,walls,.5f,25,25,random);
+        assert((move.z<0)==(roll<.5f));
+        position={position.x+move.x,position.z+move.z};
+        for(int frame=0;frame<2000 && distance(position,goal)>8.001f;++frame) {
+            move=route.nextMove(position,goal,5,3,1,walls,.5f,25,25,random);
+            Point after{position.x+move.x,position.z+move.z};
+            assert(distance({},move)<=1.00001f && isClear(position,after,5,walls));
+            position=after;
+        }
+        assert(distance(position,goal)<=8.001f && draws==1);
     }
-    detour.reset(); draws=0;
-    assert((detour.target({0,0},{250,0},10,100,.5f,{},wrong)==Point{250,0}));
-    assert(draws==0); // Open ground is not a junction.
-    walls={{{0,-60},0,600,20},{{0,60},0,600,20}};
-    assert((detour.target({0,0},{250,0},10,100,.5f,walls,wrong)==Point{250,0}));
-    assert(draws==0); // A straight corridor isn't a junction either.
-    std::cout << "Branch detour tests passed.\n";
+    EnemyNavigation::DetourChaseRoute route;
+    auto random=[](){return .0f;};
+    assert(route.nextMove(start,goal,5,3,1,walls,1,25,25,random).z<0);
+    // Occluded moving player: update the full route, retain the original coin flip.
+    assert(route.nextMove(start,{150,-70},5,3,1,walls,1,25,25,random).z<0);
+    // Moving player now stands behind the enemy: stop the old route immediately.
+    assert(route.nextMove(start,{-200,0},5,3,1,walls,1,25,25,random).x<0);
+    route.reset();
+    assert(route.nextMove(start,goal,5,3,0,walls,1,25,25,random)==Point{});
+    // A single corridor gives no alternate complete route.
+    const std::vector<Wall> corridor{{{0,-20},0,500,10},{{0,20},0,500,10}};
+    assert(EnemyNavigation::DetourChaseRoute::longerPath({-100,0},{100,0},5,25,corridor).empty());
+    assert(EnemyNavigation::DetourChaseRoute::longerPath(start,goal,5,25,{}).empty());
+    // Closed room cannot be reached; don't wander toward a random waypoint.
+    const std::vector<Wall> closed{{{0,0},0,20,400},{{200,0},0,20,400},
+                                 {{100,-200},0,200,20},{{100,200},0,200,20}};
+    assert(EnemyNavigation::DetourChaseRoute::longerPath(start,goal,5,25,closed).empty());
+    // Removing the wall invalidates the detour and immediately restores pursuit.
+    route.reset();
+    route.nextMove(start,goal,5,3,1,walls,1,25,25,random);
+    assert(route.nextMove(start,goal,5,3,1,{},1,25,25,random).z>0);
+    std::cout << "Long-route pursuit passed: 50% choice, full reachable route, speed/walls, moving player, fallback and reset.\n";
 }

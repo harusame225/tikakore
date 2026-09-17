@@ -90,12 +90,12 @@ namespace TransportNavigation
 	public:
 		// 敵の追跡でも同じ壁形状を使う。運搬ルートの状態は変更しない。
 		static std::vector<Point> plan(Point start, Point goal, float radius,
-			const std::vector<Wall>& walls)
+			const std::vector<Wall>& walls, const std::vector<Point>& avoidCorners = {})
 		{
 			Route planner;
 			planner.m_radius = std::max(radius, 0.0f);
 			planner.m_walls = walls;
-			return planner.findPath(start, goal);
+			return planner.findPath(start, goal, avoidCorners);
 		}
 
 		void reset()
@@ -184,7 +184,7 @@ namespace TransportNavigation
 			return points;
 		}
 
-		std::vector<Point> findPath(Point start, Point goal) const
+		std::vector<Point> findPath(Point start, Point goal, const std::vector<Point>& avoidCorners = {}) const
 		{
 			if (isClear(start, goal, m_radius, m_walls)) return { goal };
 			if (!isClear(start, start, m_radius, m_walls) ||
@@ -192,7 +192,12 @@ namespace TransportNavigation
 
 			std::vector<Point> points{ start, goal };
 			const auto corners = cornerPoints();
-			points.insert(points.end(), corners.begin(), corners.end());
+			for (const Point corner : corners)
+			{
+				const bool avoid = std::any_of(avoidCorners.begin(), avoidCorners.end(),
+					[&](Point point) { return distance(point, corner) < 0.01f; });
+				if (!avoid) points.push_back(corner);
+			}
 			const std::size_t count = points.size();
 			std::vector<float> costs(count, std::numeric_limits<float>::max());
 			std::vector<std::size_t> parents(count, count);
