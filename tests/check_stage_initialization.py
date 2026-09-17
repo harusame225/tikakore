@@ -24,7 +24,7 @@ scene, header = read("scene/WallScene.cpp"), read("scene/WallScene.h")
 enemy_source, enemy_header = read("gameobject/enemy.cpp"), read("gameobject/enemy.h")
 chase_source = read("gameobject/ChaseEnemy.cpp")
 def declaration(name):
-    return re.search(r"[^\n]*\b" + name + r"[^;]*;", header)[0]
+    return re.search(r"[^\n]*\b" + name + r"\b[^;]*;", header)[0]
 
 engine = r'''
 #pragma once
@@ -68,6 +68,8 @@ stubs = r'''
 #include "gameobject/FollowerCar.h"
 #include "system/Timer.h"
 #include "system/EnemyNavigation.h"
+#include "scene/Stage1.h"
+#include "scene/Stage3.h"
 constexpr float PI = 3.14159265358979323846f;
 float lengthXZ(Vector3 v) { return std::hypot(v.x, v.z); }
 ENEMY_TYPES
@@ -117,7 +119,7 @@ DECLARATIONS
     void resetGame();
     void initializeStage1();
     void initializeStage3();
-    void initializeStage(int);
+    void initializeStage(std::unique_ptr<Stage>);
     bool startStage(int, bool carryFollowers = false);
     size_t getLivingFollowerCount() const;
     void spawnFollowerCars(int, const Vector3&, const Vector3&, bool);
@@ -129,6 +131,7 @@ int main() {
     for (int cycle=0; cycle<3; ++cycle) {
         scene.resetGame();
         assert(scene.m_isTitle && scene.m_stageNumber == 1);
+        assert(dynamic_cast<Stage1*>(scene.m_stage.get()));
         assert(scene.getLivingFollowerCount() == 20 && scene.m_totalCollectibleItemCount == 2);
         assert(scene.m_playerRespawnPosition.x == -200 && scene.m_playerRespawnPosition.z == 250);
         assert(scene.m_stageExitPosition.x == 150 && scene.m_stageExitPosition.z == -250);
@@ -140,18 +143,19 @@ int main() {
         for (int i=WallScene::BOUNDARY_WALL_COUNT; i<WallScene::WALLNUM; ++i) {
             const auto& w=*scene.m_walls[i];
             if (w.getwidth() <= 0 || w.getheight() <= 0) {
-                assert(getWallDepth(i,1) == 0);
+                assert(getWallDepth(i,scene.m_stage->getSettings()) == 0);
                 const int slot=getBreakableWallSlot(i);
                 if (slot>=0) assert(scene.m_breakableWallHealth[slot] == 0);
                 continue;
             }
-            if (getBreakableWallSlot(i)<0) { ++solid; assert(getWallDepth(i,1)==50); }
-            else { ++gates; assert(getWallDepth(i,1)==25); }
+            if (getBreakableWallSlot(i)<0) { ++solid; assert(getWallDepth(i,scene.m_stage->getSettings())==50); }
+            else { ++gates; assert(getWallDepth(i,scene.m_stage->getSettings())==25); }
         }
         assert(solid==12 && gates==1);
         scene.m_followerCars[2].reset();
         scene.m_followerCars[11].reset();
         assert(scene.startStage(3,true));
+        assert(dynamic_cast<Stage3*>(scene.m_stage.get()));
         assert(scene.getLivingFollowerCount()==18 && scene.m_followerCars.size()==18);
         assert(scene.m_stageNumber==3 && scene.m_totalCollectibleItemCount==12);
         assert(scene.m_enemies.size()==5 && scene.m_bossEnemyHealth.size()==5);
@@ -169,7 +173,7 @@ int main() {
 '''
 names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COUNT",
          "BREAKABLE_WALL_FIRST_INDEX", "WALLNUM", "FOLLOWER_CAR_INITIAL_COUNT", "COLLECTIBLE_ITEM_COUNT",
-         "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stageNumber", "m_stageStartingFollowerCount",
+         "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageNumber", "m_stageStartingFollowerCount",
          "m_stageExitPosition", "m_stageExitRadius", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer",
          "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_isTopDownCamera",
          "m_pendingTopDownCameraWheelSteps", "m_topDownCameraAngleDegrees", "m_playerRespawnPosition",
@@ -191,9 +195,10 @@ configuration += "\n".join(block(enemy_source, marker) for marker in
     ("const EnemySettings& enemy::getSettings", "const std::vector<Vector3>& enemy::getSpawnPositions"))
 configuration += "\n" + block(chase_source, "namespace") + "\n"
 configuration += block(chase_source, "const std::vector<Vector3>& ChaseEnemy::getSpawnPositions")
+configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (1,3))
 methods = "\n".join(block(scene, marker) for marker in
     ("void WallScene::resetGame()", "void WallScene::initializeStage1()", "void WallScene::initializeStage3()",
-     "void WallScene::initializeStage(int", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
+     "void WallScene::initializeStage(", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::spawnFollowerCars"))
 for marker, code in {
     "ENEMY_TYPES": block(enemy_header,"struct EnemySettings")+";\n"+block(enemy_header,"struct EnemyAttackSettings")+";",
@@ -203,7 +208,7 @@ for marker, code in {
 
 with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
     directory=Path(temporary)
-    for folder in ("gameobject","system"): (directory/folder).mkdir()
+    for folder in ("gameobject","system","scene"): (directory/folder).mkdir()
     (directory/"gameobject/gameobject.h").write_text(engine)
     for name in ("IScene.h","commontypes.h"):
         (directory/"system"/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
@@ -211,6 +216,8 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
     for name in ("Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())
+    for name in ("Stage.h","Stage1.h","Stage3.h"):
+        (directory/"scene"/name).write_bytes((root/"scene"/name).read_bytes())
     (directory/"check.cpp").write_text(stubs)
     executable=directory/"check"
     subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-Wno-unused-parameter",
