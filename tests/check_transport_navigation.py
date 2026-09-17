@@ -12,6 +12,9 @@ root = Path(__file__).resolve().parent.parent
 scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
 header = (root / "scene/WallScene.h").read_text(encoding="utf-8-sig")
 enemy = (root / "gameobject/enemy.cpp").read_text(encoding="utf-8-sig")
+stage3 = (root / "scene/Stage3.cpp").read_text(encoding="utf-8-sig")
+stage1 = (root / "scene/Stage1.cpp").read_text(encoding="utf-8-sig")
+layouts = stage3 + "\n" + stage1
 
 
 def number(text):
@@ -19,7 +22,7 @@ def number(text):
     return math.pi * float(text.split("*")[1]) if "PI" in text else float(text)
 
 
-def array(name, source=scene):
+def array(name, source=layouts):
     start = source.index(name)
     return source[start:source.index(";", start)]
 
@@ -33,7 +36,7 @@ def walls(name):
     return result
 
 
-def positions(name, source=scene):
+def positions(name, source=layouts):
     result = []
     for position in re.findall(r"Vector3\(([^)]+)\)", array(name, source)):
         x, _, z = map(number, position.split(","))
@@ -54,8 +57,8 @@ perimeter = [
     f"{{ {{ {-width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
     f"{{ {{ {width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
 ]
-base_x, _, base_z = map(number, re.search(r"const Vector3 PLAYER_START_POSITION\(([^)]+)\)", scene)[1].split(","))
-exit_x, _, exit_z = map(number, re.search(r"STAGE3_EXIT_POSITION\(([^)]+)\)", scene)[1].split(","))
+base_x, _, base_z = map(number, re.search(r"3, Vector3\(([^)]+)\)", stage3)[1].split(","))
+exit_x, _, exit_z = map(number, re.search(r"3, Vector3\([^)]+\), Vector3\(([^)]+)\)", stage3)[1].split(","))
 fixture = "\n".join([
     "const std::vector<Wall> mapFixedWalls{ " + ",\n".join(perimeter + fixed) + " };",
     "const std::vector<Wall> mapBreakableWalls{ " + ",\n".join(broken) + " };",
@@ -72,8 +75,9 @@ fixture += "\n".join([
     "const std::vector<Point> stage1Items{ " + ",".join(positions("STAGE1_COLLECTIBLE_START_POSITIONS")) + " };",
     "const std::vector<Point> stage1Enemies{ " + ",".join(positions("STAGE1_ENEMY_START_POSITIONS")) + " };",
 ])
-for name, constant in (("stage1Base", "STAGE1_PLAYER_START_POSITION"), ("stage1Exit", "STAGE1_EXIT_POSITION")):
-    x, _, z = map(number, re.search(constant + r"\(([^)]+)\)", scene)[1].split(","))
+for name, pattern in (("stage1Base", r"1, Vector3\(([^)]+)\)"),
+                      ("stage1Exit", r"1, Vector3\([^)]+\), Vector3\(([^)]+)\)")):
+    x, _, z = map(number, re.search(pattern, stage1)[1].split(","))
     fixture += f"\nconst Point {name}{{ {x}f, {z}f }};"
 
 with tempfile.TemporaryDirectory(prefix="transport-check-") as temporary:

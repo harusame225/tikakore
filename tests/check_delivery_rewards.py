@@ -27,7 +27,7 @@ def block(source, marker):
 
 
 def declaration(name):
-    return re.search(r"[^\n]*\b" + name + r"[^;]*;", header)[0]
+    return re.search(r"[^\n]*\b" + name + r"\b[^;]*;", header)[0]
 
 
 spawn = block(scene, "void WallScene::spawnFollowerCars")
@@ -37,7 +37,7 @@ delivery = scene[scene.index("\t\tconst bool delivered ="):
 assert delivery.rstrip().endswith("}")
 delivery = delivery.rstrip()[:-1]
 minimum = re.search(r"const int requiredFollowerCount =[^;]+;", scene)[0]
-reset = block(scene, "void WallScene::initializeStage(int")
+reset = block(scene, "void WallScene::initializeStage(")
 reset_progress = reset[reset.index("{") + 1:reset.index("\n\tconst EnemySettings&")]
 reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size\(\)[^;]+;", reset)[0]
 progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
@@ -110,6 +110,8 @@ struct CInputManager {
 };
 const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
 const Vector3 STAGE3_EXIT_POSITION(450,0,-450);
+struct StageSettings { int number; Vector3 exitPosition; float exitRadius; };
+struct Stage { StageSettings settings; const StageSettings& getSettings() const { return settings; } };
 struct WallScene : IScene {
 DECLARATIONS
     std::unique_ptr<field> m_field = std::make_unique<field>();
@@ -142,6 +144,7 @@ RESULT_TITLE
 FINISH_UPDATE
     }
     void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 3) {
+        auto stage = std::make_unique<Stage>(Stage{{stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : STAGE3_EXIT_POSITION, 32}});
 RESET_PROGRESS
         m_collectibleItems.clear();
         m_enemies.clear();
@@ -237,7 +240,15 @@ void completeDelivery(WallScene& scene, int required, int attached) {
     assert(scene.m_followerCars.size() == before + reward); // Reward only once.
 }
 
+void attachMinimum(CollectibleItem& item, int extra = 0) {
+    for (int i = 0; i < item.getRequiredFollowerCount() + extra; ++i) assert(item.tryAttachFollower(i));
+}
+
 int main() {
+    const int normalRequired = CollectibleItem::getSettings().requiredFollowerCount;
+    const int enemyRequired = ENEMY_REQUIRED;
+    const size_t fullMapFollowers = 20 + 7 * normalRequired + 5 * enemyRequired;
+    const size_t stage1Followers = 20 + normalRequired + enemyRequired;
     WallScene scene;
     scene.m_enemies.resize(5);
     scene.resetFollowers();
@@ -251,8 +262,8 @@ int main() {
     completeDelivery(scene, 3, 3);
     completeDelivery(scene, 3, 4); // User example: four carriers still award three.
     completeDelivery(scene, 3, 6);
-    completeDelivery(scene, 0, 2); // Normal item uses configured minimum (two).
-    completeDelivery(scene, 0, 4);
+    completeDelivery(scene, 0, normalRequired); // Normal item uses the current configured minimum.
+    completeDelivery(scene, 0, normalRequired * 2);
     completeDelivery(scene, 7, 10); // Reads the minimum rather than hard-coding 2/3.
     assert(scene.m_followerCarStates[15].isThrown && scene.m_followerCarStates[15].throwTime == 9.0f);
     assert(scene.m_followerCarStates[15].hasDamagedBossThisThrow[0]);
@@ -291,10 +302,10 @@ int main() {
         assert(!state.isThrown && !state.isWaitingForRecall && state.attachedCollectibleIndex == -1);
         for (bool hit : state.hasDamagedBossThisThrow) assert(!hit);
     }
-    // Collect every item in the current map: 20 + seven x 2 + five x 3 = 49.
-    for (int i = 0; i < 7; ++i) completeDelivery(scene, 0, 2);
-    for (int i = 0; i < 5; ++i) completeDelivery(scene, 3, 4);
-    assert(scene.m_followerCars.size() == 49);
+    // Collect the current map using both configurable cargo requirements.
+    for (int i = 0; i < 7; ++i) completeDelivery(scene, 0, normalRequired);
+    for (int i = 0; i < 5; ++i) completeDelivery(scene, enemyRequired, enemyRequired + 1);
+    assert(scene.m_followerCars.size() == fullMapFollowers);
     matchingSizes(scene);
     // The denominator includes future cargo from enemies from the start.
     scene.resetProgress(7, 5);
@@ -315,7 +326,7 @@ int main() {
     assert(first.tryAttachFollower(0));
     scene.deliver(first, {-100,0,0}); // Too few carriers: still 0/12.
     assert(scene.getDeliveredItemCount() == 0 && !scene.m_isResult);
-    assert(first.tryAttachFollower(1));
+    for (int f = 1; f < first.getRequiredFollowerCount(); ++f) assert(first.tryAttachFollower(f));
     scene.deliver(first, {}); // Transport started, but not home yet.
     assert(scene.getDeliveredItemCount() == 0);
     first.cancelTransportAndReleaseFollowers();
@@ -325,7 +336,7 @@ int main() {
     assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries);
     for (size_t i = 0; i < 7; ++i) {
         auto& item = *scene.m_collectibleItems[i];
-        for (int f = 0; f < 4; ++f) assert(item.tryAttachFollower(f));
+        attachMinimum(item, 1);
         scene.deliver(item, {-100,0,0});
         assert(scene.getDeliveredItemCount() == i + 1 && !scene.m_isResult);
         scene.deliver(item, {}); // Repeated frames must not increment progress again.
@@ -334,12 +345,12 @@ int main() {
     }
     assert(scene.getDeliveredItemCount() == 7 && !scene.tryFinishGame());
     for (int i = 0; i < 5; ++i) {
-        scene.addCargo(3); // Defeat spawns cargo; total stays 12.
+        scene.addCargo(enemyRequired); // Defeat spawns cargo; total stays 12.
         assert(scene.m_totalCollectibleItemCount == 12);
         assert(scene.getDeliveredItemCount() == static_cast<size_t>(7 + i));
         assert(!scene.tryFinishGame()); // Defeating the final enemy alone is not clear.
         auto& item = *scene.m_collectibleItems.back();
-        for (int f = 0; f < 4; ++f) assert(item.tryAttachFollower(f));
+        attachMinimum(item, 1);
         scene.deliver(item, {-100,0,0});
         assert(scene.getDeliveredItemCount() == static_cast<size_t>(8 + i));
         assert(!scene.m_isResult); // Full delivery only unlocks the exit.
@@ -355,9 +366,9 @@ int main() {
     assert(scene.isPlayerTouchingStageExit() && scene.tryFinishGame());
     assert(scene.m_isClear && scene.m_resultCollectedItemCount == 12);
     assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries + 12 * bonusMilliseconds);
-    assert(std::string(scene.getResultTitle()) == "CLEAR");
+    assert(std::string(scene.getResultTitle()) == EXPECTED_CLEAR);
     assert(!scene.m_gameTimer.hasExpired()); // Full collection ends the game early.
-    assert(scene.m_followerCars.size() == 49); // Last delivery's reward was applied.
+    assert(scene.m_followerCars.size() == fullMapFollowers); // Last delivery's reward was applied.
     const auto resultCount = scene.m_resultCollectedItemCount;
     assert(scene.tryFinishGame() && scene.m_resultCollectedItemCount == resultCount);
 
@@ -376,21 +387,21 @@ int main() {
         pose.pos = nextStage.m_playerRespawnPosition; nextStage.m_player->setSRT(pose);
         nextStage.m_gameTimer.updateMicroseconds(45000000);
         auto& star = *nextStage.m_collectibleItems.front();
-        assert(star.tryAttachFollower(0) && star.tryAttachFollower(1));
+        attachMinimum(star);
         nextStage.deliver(star, {-100,0,0});
-        assert(nextStage.getLivingFollowerCount() == 22 && !nextStage.isStageExitUnlocked());
-        nextStage.m_enemies[0].reset(); nextStage.addCargo(3);
+        assert(nextStage.getLivingFollowerCount() == size_t(20 + normalRequired) && !nextStage.isStageExitUnlocked());
+        nextStage.m_enemies[0].reset(); nextStage.addCargo(enemyRequired);
         auto& defeated = *nextStage.m_collectibleItems.back();
-        for (int i = 0; i < 4; ++i) assert(defeated.tryAttachFollower(i));
+        attachMinimum(defeated, 1);
         nextStage.deliver(defeated, {-100,0,0});
-        assert(nextStage.getLivingFollowerCount() == 25 && nextStage.getDeliveredItemCount() == 2);
+        assert(nextStage.getLivingFollowerCount() == stage1Followers && nextStage.getDeliveredItemCount() == 2);
         assert(nextStage.m_gameTimer.getRemainingMilliseconds() == 275000);
         assert(nextStage.isStageExitUnlocked() && !nextStage.tryFinishGame());
         for (int i = 0; i < casualties; ++i) nextStage.m_followerCars[i * 2].reset();
         pose.pos = nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
         assert(nextStage.tryFinishGame());
         assert(nextStage.m_stageNumber == 3 && !nextStage.m_isTitle && !nextStage.m_isResult);
-        assert(nextStage.getLivingFollowerCount() == size_t(25 - casualties));
+        assert(nextStage.getLivingFollowerCount() == stage1Followers - casualties);
         assert(nextStage.m_followerCars.size() == nextStage.getLivingFollowerCount());
         assert(nextStage.m_totalCollectibleItemCount == 12 && nextStage.getDeliveredItemCount() == 0);
         assert(nextStage.m_gameTimer.getRemainingMilliseconds() == 300000);
@@ -406,14 +417,14 @@ int main() {
     // Full collection does not protect the player from time running out en route to the exit.
     nextStage.resetProgress(1, 0); nextStage.m_isTitle = false; nextStage.m_gameTimer.start();
     auto& lateCargo = *nextStage.m_collectibleItems.front();
-    assert(lateCargo.tryAttachFollower(0) && lateCargo.tryAttachFollower(1));
+    attachMinimum(lateCargo);
     nextStage.deliver(lateCargo, {-100,0,0});
     assert(nextStage.isStageExitUnlocked() && !nextStage.m_isResult);
     nextStage.m_gameTimer.updateMicroseconds(nextStage.m_gameTimer.getRemainingMilliseconds() * 1000);
     auto latePose = nextStage.m_player->getSRT(); latePose.pos = nextStage.m_stageExitPosition;
     nextStage.m_player->setSRT(latePose);
     assert(nextStage.tryFinishGame() && !nextStage.m_isClear);
-    assert(std::string(nextStage.getResultTitle()) == "TIME UP");
+    assert(std::string(nextStage.getResultTitle()) == EXPECTED_TIME_UP);
 
     // Restart clears progress/outcome as well as rewards and the timer.
     scene.resetProgress(7, 5);
@@ -424,12 +435,12 @@ int main() {
     scene.m_isTitle = false;
     scene.m_gameTimer.start();
     auto& timeoutCargo = *scene.m_collectibleItems.front();
-    assert(timeoutCargo.tryAttachFollower(0) && timeoutCargo.tryAttachFollower(1));
+    attachMinimum(timeoutCargo);
     scene.deliver(timeoutCargo, {-100,0,0});
     scene.m_gameTimer.updateMicroseconds(scene.m_gameTimer.getRemainingMilliseconds() * 1000);
     assert(scene.tryFinishGame() && scene.m_isResult && !scene.m_isClear);
     assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 12);
-    assert(std::string(scene.getResultTitle()) == "TIME UP");
+    assert(std::string(scene.getResultTitle()) == EXPECTED_TIME_UP);
 
     // Title remains idle even when no followers are present yet.
     scene.resetProgress(7, 5);
@@ -442,9 +453,9 @@ int main() {
     scene.m_isTitle = false;
     scene.m_gameTimer.start();
     auto& wipeoutCargo = *scene.m_collectibleItems.front();
-    assert(wipeoutCargo.tryAttachFollower(0) && wipeoutCargo.tryAttachFollower(1));
+    attachMinimum(wipeoutCargo);
     scene.deliver(wipeoutCargo, {-100,0,0});
-    assert(scene.getLivingFollowerCount() == 22 && scene.getDeliveredItemCount() == 1);
+    assert(scene.getLivingFollowerCount() == size_t(20 + normalRequired) && scene.getDeliveredItemCount() == 1);
     for (size_t i = 0; i + 1 < scene.m_followerCars.size(); ++i) scene.m_followerCars[i].reset();
     // A waiting, thrown or attached survivor still counts as alive.
     for (int mode = 0; mode < 3; ++mode) {
@@ -459,7 +470,7 @@ int main() {
     scene.checkAfterGameplay(); // Same completion call as the end of WallScene::update.
     assert(scene.getLivingFollowerCount() == 0 && !scene.m_followerCars.empty());
     assert(scene.m_isResult && !scene.m_isClear && !scene.m_gameTimer.hasExpired());
-    assert(std::string(scene.getResultTitle()) == "GAME OVER");
+    assert(std::string(scene.getResultTitle()) == EXPECTED_GAME_OVER);
     assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 12);
     assert(scene.tryFinishGame() && scene.m_resultCollectedItemCount == 1);
 
@@ -487,7 +498,7 @@ int main() {
     input.setEnter(false);
     scene.updateControls(16667);
     auto& manualCargo = *scene.m_collectibleItems.front();
-    assert(manualCargo.tryAttachFollower(0) && manualCargo.tryAttachFollower(1));
+    attachMinimum(manualCargo);
     scene.deliver(manualCargo, {-100,0,0});
     input.setEnter(true);
     scene.updateControls(16667);
@@ -519,16 +530,23 @@ int main() {
     assert(!scene.m_isTitle && !scene.m_isResult);
 
     std::cout << "Delivery/progress checks passed: minimum counts, overstaffing, one-time rewards, "
-                 "cancel/reconnect, growth to 49, preserved states, base spawns and restart.\n";
+                 "cancel/reconnect, growth using configured rewards, preserved states, base spawns and restart.\n";
     std::cout << "Collection results passed: fixed 12-item total, 0/12 through 12/12, "
                  "unlocked exit contact, timeout, last-follower game over, manual Enter finish, held keys, "
                  "result labels, restart and empty-map guard.\n";
 }
 '''
 
+enemy_source = (root / "gameobject/enemy.cpp").read_text(encoding="utf-8-sig")
+enemy_required = re.search(r"(\d+),\s*// defeatedCollectibleRequiredFollowerCount:", enemy_source)[1]
+harness = harness.replace("ENEMY_REQUIRED", enemy_required)
+labels = re.findall(r'"(?:[^"\\]|\\.)*"', result_title)
+for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME_UP"), labels):
+    harness = harness.replace(marker, value)
+
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
-     "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_followerCars", "m_enemies",
+     "m_stage", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_followerCars", "m_enemies",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")

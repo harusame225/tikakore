@@ -22,6 +22,7 @@
 #include "../gameobject/CollectibleItem.h"
 #include "../system/TransportNavigation.h"
 #include "../system/EnemyNavigation.h"
+#include "Stage.h"
 
 
 class WallScene : public IScene
@@ -74,7 +75,7 @@ private:
 	void resetGame();
 	void initializeStage1();
 	void initializeStage3();
-	void initializeStage(int stageNumber);
+	void initializeStage(std::unique_ptr<Stage> stage);
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
@@ -89,6 +90,7 @@ private:
 		nullptr, // ステージ2のマップを作成したら初期化関数を登録
 		&WallScene::initializeStage3
 	};
+	std::unique_ptr<Stage> m_stage;
 	int m_stageNumber{ START_STAGE_NUMBER };
 	int m_stageStartingFollowerCount{ FOLLOWER_CAR_INITIAL_COUNT };
 	Vector3 m_stageExitPosition{150.0f, 0.0f, -250.0f};

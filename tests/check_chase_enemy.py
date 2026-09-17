@@ -99,6 +99,7 @@ DECLARATIONS
 RESET_FOLLOWERS
     }
     void resetChaseEnemies(int m_stageNumber = 3) {
+        struct { std::vector<Vector3> chaseEnemies; } stageSettings{m_stageNumber == 1 ? std::vector<Vector3>{} : ChaseEnemy::getSpawnPositions()};
 RESET_CHASE
     }
     void advanceChase(uint64_t deltatime, const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
@@ -251,7 +252,7 @@ declarations = re.search(r"[^\n]*BREAKABLE_WALL_COUNT =[^;]+;", header)[0] + "\n
 declarations += re.search(r"[^\n]*FOLLOWER_CAR_INITIAL_COUNT[^;]+;", header)[0] + "\n"
 declarations += block(header, "struct FollowerCarState") + ";\n"
 declarations += "\n".join(re.search(r"[^\n]*\b" + name + r"[^;]*;", header)[0] for name in state_names)
-reset = block(scene, "void WallScene::initializeStage(int")
+reset = block(scene, "void WallScene::initializeStage(")
 reset_followers = reset[reset.index("\tconst SRT initialPlayerSrt"):].rstrip()[:-1]
 reset_chase = reset[reset.index("\tm_chaseEnemies.clear();"):reset.index("\n\t// 各マップの黄色い星")]
 assert reset_chase and "std::make_unique<ChaseEnemy>" in reset_chase
@@ -262,17 +263,18 @@ methods = "\n".join(block(scene, marker) for marker in ("void WallScene::spawnFo
 enemy_code = "\n".join(block(enemy, marker) for marker in ("namespace", "void enemy::init()",
     "const EnemySettings& enemy::getSettings", "float enemy::getChaseMoveDistance", "float enemy::getVisionRange"))
 
+stage3 = (root / "scene/Stage3.cpp").read_text(encoding="utf-8-sig")
 # Real fixed-wall geometry; breakable gates have been opened for this route check.
-settings = block(scene, "const std::array<FixedWallSettings,")
+settings = block(stage3, "const std::vector<FixedWallSettings>")
 map_walls = []
 for pos, yaw, width, height, depth in re.findall(r"Vector3\(([^)]+)\),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^,}]+)", settings):
     x, _, z = pos.split(",")
     map_walls.append(f"{{{{{x},{z}}},{yaw},{width},{depth}}}")
 map_walls.extend(("{{0,-500},0,1004,2}", "{{0,500},0,1004,2}",
                   "{{-500,0},PI*0.5f,1004,2}", "{{500,0},PI*0.5f,1004,2}"))
-base = re.search(r"const Vector3 PLAYER_START_POSITION\(([^)]+)\)", scene)[1].split(",")
+base = re.search(r"3, Vector3\(([^)]+)\)", stage3)[1].split(",")
 map_code = "const std::vector<TransportNavigation::Wall> mapWalls{" + ",".join(map_walls) + "};\n"
-broken_settings = block(scene, "const std::array<BreakableWallSettings,")
+broken_settings = block(stage3, "const std::vector<BreakableWallSettings>")
 broken_walls = []
 for pos, yaw, width, height, depth in re.findall(r"Vector3\(([^)]+)\),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^,}]+)", broken_settings):
     x, _, z = pos.split(",")
@@ -291,7 +293,7 @@ for project in root.glob("*.vcxproj*"):
     assert entries.count("gameobject\\ChaseEnemy.cpp") == 1
     assert entries.count("gameobject\\ChaseEnemy.h") == 1
 assert "m_totalCollectibleItemCount = m_collectibleItems.size() + m_enemies.size();" in reset
-assert '"Followers: " + std::to_string(getLivingFollowerCount())' in scene
+assert "std::to_string(getLivingFollowerCount())" in scene
 
 with tempfile.TemporaryDirectory(prefix="chase-enemy-") as temporary:
     directory = Path(temporary)
