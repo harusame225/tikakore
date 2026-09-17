@@ -43,7 +43,7 @@ reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size
 progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
 progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame(")
 progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCount()")
-for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(", "void WallScene::resetGame()") :
+for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(", "void WallScene::resetGame()", "void WallScene::respondToStageExitConfirmation(") :
     progress_methods += "\n" + block(scene, marker)
 result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
 update = block(scene, "void WallScene::update(")
@@ -51,6 +51,7 @@ result_input = block(update, "if (m_isResult)")
 title_input = block(update, "if (m_isTitle)")
 game_input = update[update.index("\tm_gameTimer.updateMicroseconds(deltatime);"):
                     update.index("\n\t// Cキーを押した瞬間")]
+game_input = block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
 # Run the same completion check that follows this frame's delivery/reward updates.
 finish_update = re.search(r"\n\t(tryFinishGame\(\);)\n}$", update)[1]
 reset_growth = "\n".join(re.search(name + r"\.clear\(\);", reset)[0] for name in
@@ -102,11 +103,12 @@ harness = r'''
 struct enemy {};
 struct field { float GetHeight2(Vector3) const { return 7.0f; } };
 constexpr int DIK_RETURN = 28;
+constexpr int DIK_N = 49;
 struct CInputManager {
-    bool down{}, triggered{};
+    bool down{}, triggered{}, cancel{};
     static CInputManager& GetInstance() { static CInputManager input; return input; }
     void setEnter(bool pressed) { triggered = pressed && !down; down = pressed; }
-    bool IsKeyTriggered(int key) const { return key == DIK_RETURN && triggered; }
+    bool IsKeyTriggered(int key) const { return (key == DIK_RETURN && triggered) || (key == DIK_N && cancel); }
 };
 const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
 const Vector3 STAGE2_EXIT_POSITION(-50,0,-450);
@@ -127,6 +129,7 @@ DECLARATIONS
     size_t getDeliveredItemCount() const;
     size_t getLivingFollowerCount() const;
     bool tryFinishGame(bool requestedByPlayer = false);
+    void respondToStageExitConfirmation(bool);
     void resetGame();
     void initializeStage3() { resetProgress(7, 5, 3); }
     // Rendering is stubbed; actual lifecycle methods and per-stage object counts are exercised.
@@ -401,6 +404,27 @@ int main() {
         for (int i = 0; i < casualties; ++i) nextStage.m_followerCars[i * 2].reset();
         pose.pos = nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
         assert(nextStage.tryFinishGame());
+        assert(nextStage.m_exitConfirmationOpen && nextStage.m_stageNumber==1);
+        auto& confirmationInput=CInputManager::GetInstance();
+        confirmationInput.setEnter(false);
+        const auto remaining=nextStage.m_gameTimer.getRemainingMilliseconds();
+        nextStage.updateControls(5000000);
+        assert(nextStage.m_gameTimer.getRemainingMilliseconds()==remaining);
+        assert(nextStage.m_stageNumber==1);
+        confirmationInput.cancel=true;
+        nextStage.updateControls(1000000);
+        confirmationInput.cancel=false;
+        assert(!nextStage.m_exitConfirmationOpen && nextStage.m_stageNumber==1);
+        assert(!nextStage.tryFinishGame()); // No repeated prompt while inside.
+        pose.pos=nextStage.m_playerRespawnPosition; nextStage.m_player->setSRT(pose);
+        assert(!nextStage.tryFinishGame());
+        pose.pos=nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
+        assert(nextStage.tryFinishGame() && nextStage.m_exitConfirmationOpen);
+        confirmationInput.setEnter(true);
+        nextStage.updateControls(1000000);
+        confirmationInput.setEnter(true);
+        nextStage.updateControls(0); // Held confirmation Enter must not end new floor.
+        confirmationInput.setEnter(false);
         assert(nextStage.m_stageNumber == 2 && !nextStage.m_isTitle && !nextStage.m_isResult);
         assert(nextStage.getLivingFollowerCount() == stage1Followers - casualties);
         assert(nextStage.m_followerCars.size() == nextStage.getLivingFollowerCount());
@@ -432,7 +456,10 @@ int main() {
         assert(nextStage.getLivingFollowerCount()==stage2Followers);
         nextStage.m_followerCars[0].reset(); // A new casualty in stage 2 is not resurrected.
         pose.pos=nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
-        assert(nextStage.tryFinishGame() && nextStage.m_stageNumber==3 && !nextStage.m_isResult);
+        assert(nextStage.tryFinishGame() && nextStage.m_stageNumber==2 && nextStage.m_exitConfirmationOpen);
+        nextStage.respondToStageExitConfirmation(true);
+        assert(nextStage.m_stageNumber==3 && !nextStage.m_isResult);
+        assert(!nextStage.m_exitConfirmationOpen && !nextStage.m_exitConfirmationDismissed);
         assert(nextStage.getLivingFollowerCount()==stage2Followers-1);
         assert(nextStage.getDeliveredItemCount()==0 && nextStage.m_totalCollectibleItemCount==12);
         assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000);
@@ -572,7 +599,7 @@ for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME
 
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
-     "m_stage", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_followerCars", "m_enemies",
+     "m_stage", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_followerCars", "m_enemies",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")

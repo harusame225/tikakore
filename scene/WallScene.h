@@ -85,6 +85,7 @@ private:
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
 	void drawStageExit();
+	void respondToStageExitConfirmation(bool proceed);
 	// ステージ1→2→3の順に進む。
 	static constexpr int START_STAGE_NUMBER = 1;
 	static constexpr int FINAL_STAGE_NUMBER = 3;
@@ -100,6 +101,8 @@ private:
 	int m_stageStartingFollowerCount{ FOLLOWER_CAR_INITIAL_COUNT };
 	Vector3 m_stageExitPosition{150.0f, 0.0f, -250.0f};
 	float m_stageExitRadius{32.0f};
+	bool m_exitConfirmationOpen{ false };
+	bool m_exitConfirmationDismissed{ false };
 
 	void spawnFollowerCars(int count, const Vector3& center,
 		const Vector3& rotation, bool waitingForRecall);
