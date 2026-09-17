@@ -109,6 +109,7 @@ struct CInputManager {
     bool IsKeyTriggered(int key) const { return key == DIK_RETURN && triggered; }
 };
 const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
+const Vector3 STAGE2_EXIT_POSITION(-50,0,-450);
 const Vector3 STAGE3_EXIT_POSITION(450,0,-450);
 struct StageSettings { int number; Vector3 exitPosition; float exitRadius; };
 struct Stage { StageSettings settings; const StageSettings& getSettings() const { return settings; } };
@@ -130,7 +131,7 @@ DECLARATIONS
     void initializeStage3() { resetProgress(7, 5, 3); }
     // Rendering is stubbed; actual lifecycle methods and per-stage object counts are exercised.
     void initializeStage1() { resetProgress(1, 1, 1); }
-    void initializeStage2() { resetProgress(1, 0, 2); }
+    void initializeStage2() { resetProgress(6, 6, 2); }
     void updateControls(uint64_t deltatime) {
 RESULT_INPUT
 TITLE_INPUT
@@ -144,7 +145,7 @@ RESULT_TITLE
 FINISH_UPDATE
     }
     void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 3) {
-        auto stage = std::make_unique<Stage>(Stage{{stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : STAGE3_EXIT_POSITION, 32}});
+        auto stage = std::make_unique<Stage>(Stage{{stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : (stageNumber == 2 ? STAGE2_EXIT_POSITION : STAGE3_EXIT_POSITION), 32}});
 RESET_PROGRESS
         m_collectibleItems.clear();
         m_enemies.clear();
@@ -372,9 +373,9 @@ int main() {
     const auto resultCount = scene.m_resultCollectedItemCount;
     assert(scene.tryFinishGame() && scene.m_resultCollectedItemCount == resultCount);
 
-    // Production registry starts at 1, skips unregistered 2 and preserves living count only.
+    // Production registry traverses 1 -> 2 -> 3, preserving living count at both goals.
     WallScene nextStage;
-    assert(!nextStage.startStage(0) && !nextStage.startStage(4) && !nextStage.startStage(2));
+    assert(!nextStage.startStage(0) && !nextStage.startStage(4));
     for (const int casualties : {0, 9}) {
         nextStage.resetGame();
         assert(nextStage.m_stageNumber == 1 && nextStage.m_isTitle);
@@ -400,7 +401,7 @@ int main() {
         for (int i = 0; i < casualties; ++i) nextStage.m_followerCars[i * 2].reset();
         pose.pos = nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
         assert(nextStage.tryFinishGame());
-        assert(nextStage.m_stageNumber == 3 && !nextStage.m_isTitle && !nextStage.m_isResult);
+        assert(nextStage.m_stageNumber == 2 && !nextStage.m_isTitle && !nextStage.m_isResult);
         assert(nextStage.getLivingFollowerCount() == stage1Followers - casualties);
         assert(nextStage.m_followerCars.size() == nextStage.getLivingFollowerCount());
         assert(nextStage.m_totalCollectibleItemCount == 12 && nextStage.getDeliveredItemCount() == 0);
@@ -408,8 +409,33 @@ int main() {
         assert(!nextStage.tryFinishGame());
         for (const auto& state : nextStage.m_followerCarStates) {
             assert(!state.isThrown && !state.isWaitingForRecall && state.attachedCollectibleIndex == -1);
-            assert(state.hasDamagedBossThisThrow.size() == 5);
+            assert(state.hasDamagedBossThisThrow.size() == 6);
         }
+        // Stage 2 also stays locked until both placed items and enemy cargo are delivered.
+        pose = nextStage.m_player->getSRT(); pose.pos = nextStage.m_stageExitPosition;
+        nextStage.m_player->setSRT(pose);
+        assert(!nextStage.tryFinishGame() && nextStage.m_stageNumber==2);
+        pose.pos = nextStage.m_playerRespawnPosition; nextStage.m_player->setSRT(pose);
+        for (size_t i=0;i<6;++i) {
+            auto& item=*nextStage.m_collectibleItems[i];
+            attachMinimum(item,1); nextStage.deliver(item,{-100,0,0});
+        }
+        assert(!nextStage.isStageExitUnlocked() && nextStage.getDeliveredItemCount()==6);
+        for (size_t i=0;i<6;++i) {
+            nextStage.m_enemies[i].reset(); nextStage.addCargo(enemyRequired);
+            auto& item=*nextStage.m_collectibleItems.back();
+            attachMinimum(item,1); nextStage.deliver(item,{-100,0,0});
+        }
+        assert(nextStage.isStageExitUnlocked() && !nextStage.tryFinishGame());
+        assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000+12*bonusMilliseconds);
+        const size_t stage2Followers=stage1Followers-casualties+6*(normalRequired+enemyRequired);
+        assert(nextStage.getLivingFollowerCount()==stage2Followers);
+        nextStage.m_followerCars[0].reset(); // A new casualty in stage 2 is not resurrected.
+        pose.pos=nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
+        assert(nextStage.tryFinishGame() && nextStage.m_stageNumber==3 && !nextStage.m_isResult);
+        assert(nextStage.getLivingFollowerCount()==stage2Followers-1);
+        assert(nextStage.getDeliveredItemCount()==0 && nextStage.m_totalCollectibleItemCount==12);
+        assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000);
     }
     nextStage.resetGame();
     assert(nextStage.m_stageNumber == 1 && nextStage.getLivingFollowerCount() == 20);

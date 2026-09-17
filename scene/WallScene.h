@@ -74,20 +74,21 @@ private:
 	bool tryFinishGame(bool requestedByPlayer = false);
 	void resetGame();
 	void initializeStage1();
+	void initializeStage2();
 	void initializeStage3();
 	void initializeStage(std::unique_ptr<Stage> stage);
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
 	void drawStageExit();
-	// ステージ2が未登録の間は、ステージ1から3へ進む。
+	// ステージ1→2→3の順に進む。
 	static constexpr int START_STAGE_NUMBER = 1;
 	static constexpr int FINAL_STAGE_NUMBER = 3;
 	using StageInitializer = void (WallScene::*)();
 	std::array<StageInitializer, FINAL_STAGE_NUMBER> m_stageInitializers
 	{
 		&WallScene::initializeStage1,
-		nullptr, // ステージ2のマップを作成したら初期化関数を登録
+		&WallScene::initializeStage2,
 		&WallScene::initializeStage3
 	};
 	std::unique_ptr<Stage> m_stage;

@@ -14,7 +14,8 @@ header = (root / "scene/WallScene.h").read_text(encoding="utf-8-sig")
 enemy = (root / "gameobject/enemy.cpp").read_text(encoding="utf-8-sig")
 stage3 = (root / "scene/Stage3.cpp").read_text(encoding="utf-8-sig")
 stage1 = (root / "scene/Stage1.cpp").read_text(encoding="utf-8-sig")
-layouts = stage3 + "\n" + stage1
+stage2 = (root / "scene/Stage2.cpp").read_text(encoding="utf-8-sig")
+layouts = stage3 + "\n" + stage1 + "\n" + stage2
 
 
 def number(text):
@@ -78,6 +79,17 @@ fixture += "\n".join([
 for name, pattern in (("stage1Base", r"1, Vector3\(([^)]+)\)"),
                       ("stage1Exit", r"1, Vector3\([^)]+\), Vector3\(([^)]+)\)")):
     x, _, z = map(number, re.search(pattern, stage1)[1].split(","))
+    fixture += f"\nconst Point {name}{{ {x}f, {z}f }};"
+
+fixture += "\n".join([
+    "\nconst std::vector<Wall> stage2FixedWalls{ " + ",\n".join(perimeter + walls("STAGE2_FIXED_WALL_SETTINGS")) + " };",
+    "const std::vector<Wall> stage2BreakableWalls{ " + ",".join(walls("STAGE2_BREAKABLE_WALL_SETTINGS")) + " };",
+    "const std::vector<Point> stage2Items{ " + ",".join(positions("STAGE2_COLLECTIBLE_START_POSITIONS")) + " };",
+    "const std::vector<Point> stage2Enemies{ " + ",".join(positions("STAGE2_ENEMY_START_POSITIONS")) + " };",
+])
+for name, pattern in (("stage2Base", r"2, Vector3\(([^)]+)\)"),
+                      ("stage2Exit", r"2, Vector3\([^)]+\), Vector3\(([^)]+)\)")):
+    x, _, z = map(number, re.search(pattern, stage2)[1].split(","))
     fixture += f"\nconst Point {name}{{ {x}f, {z}f }};"
 
 with tempfile.TemporaryDirectory(prefix="transport-check-") as temporary:

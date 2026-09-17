@@ -66,6 +66,21 @@ namespace
 int main()
 {
     {
+        assert(stage2FixedWalls.size()==26 && stage2BreakableWalls.size()==6);
+        assert(stage2Items.size()==6 && stage2Enemies.size()==6);
+        for (const auto& wall:stage2BreakableWalls) assert(wall.depth==25);
+        for (float radius:{25.0f,40.0f}) {
+            for (auto point:stage2Items) { Route r; walk(r,point,stage2Base,radius,0.5f,stage2FixedWalls); }
+            for (auto point:stage2Enemies) { Route r; walk(r,point,stage2Base,radius,0.5f,stage2FixedWalls); }
+        }
+        auto closed=stage2FixedWalls;
+        closed.insert(closed.end(),stage2BreakableWalls.begin(),stage2BreakableWalls.end());
+        Route goal;
+        for(int frame=0;frame<60;++frame)
+            assert(distance({},goal.nextMove(stage2Base,stage2Exit,12,0.5f,closed))==0);
+        walk(goal,stage2Base,stage2Exit,12,0.5f,stage2FixedWalls);
+    }
+    {
         assert(stage1FixedWalls.size() == 16 && stage1BreakableWalls.size() == 1);
         assert(stage1Items.size() == 1 && stage1Enemies.size() == 1);
         assert(stage1BreakableWalls[0].depth == 25);
