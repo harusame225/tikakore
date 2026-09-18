@@ -1168,6 +1168,20 @@ namespace {
 			: humanoidSphere;
 	}
 
+	// 描画とクリックで同じ矩形を使い、ウィンドウサイズにも追従する。
+	D2D1_RECT_F getExitConfirmationButtonRect(float width, float height, bool proceed)
+	{
+		const float buttonWidth = std::min(560.0f, width * 0.8f);
+		const float top = height * (proceed ? 0.46f : 0.64f);
+		return D2D1::RectF((width - buttonWidth) * 0.5f, top,
+			(width + buttonWidth) * 0.5f, top + std::min(80.0f, height * 0.14f));
+	}
+
+	bool containsExitConfirmationButton(const D2D1_RECT_F& rect, float x, float y)
+	{
+		return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+	}
+
 }
 
 WallScene::WallScene()
@@ -1245,6 +1259,20 @@ void WallScene::update(uint64_t deltatime)
 		auto& input = CInputManager::GetInstance();
 		if (input.IsKeyTriggered(DIK_N)) respondToStageExitConfirmation(false);
 		else if (input.IsKeyTriggered(DIK_RETURN)) respondToStageExitConfirmation(true);
+		else if (input.IsMouseTriggered(CInputManager::MOUSE_LEFT))
+		{
+			const float width = static_cast<float>(Application::GetWidth());
+			const float height = static_cast<float>(Application::GetHeight());
+			for (bool proceed : {true, false})
+			{
+				if (containsExitConfirmationButton(getExitConfirmationButtonRect(width, height, proceed),
+					static_cast<float>(input.GetMouseX()), static_cast<float>(input.GetMouseY())))
+				{
+					respondToStageExitConfirmation(proceed);
+					break;
+				}
+			}
+		}
 		return;
 	}
 
@@ -2945,10 +2973,21 @@ void WallScene::draw(uint64_t deltatime)
 			const float width = static_cast<float>(Application::GetWidth());
 			const float height = static_cast<float>(Application::GetHeight());
 			const std::string text = "地下" + std::to_string(m_stageNumber + 1) +
-				"階へ進みますか？\n\nENTER：進む\nN：戻る";
+				"階へ進みますか？";
 			m_resultTextRenderer->DrawString(text,
-				D2D1::RectF(0.0f, height * 0.25f, width, height * 0.85f),
+				D2D1::RectF(0.0f, height * 0.25f, width, height * 0.42f),
 				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+			auto& input = CInputManager::GetInstance();
+			for (bool proceed : {true, false})
+			{
+				const auto rect = getExitConfirmationButtonRect(width, height, proceed);
+				const bool hovered = containsExitConfirmationButton(rect,
+					static_cast<float>(input.GetMouseX()), static_cast<float>(input.GetMouseY()));
+				const std::string label = proceed ? "進む（ENTER）" : "戻る（N）";
+				m_resultTextRenderer->DrawString(
+					hovered ? "▶【" + label + "】◀" : "【" + label + "】",
+					rect, D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+			}
 		}
 		return;
 	}

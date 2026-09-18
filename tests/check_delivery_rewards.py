@@ -102,10 +102,21 @@ harness = r'''
 #include "system/Timer.h"
 struct enemy {};
 struct field { float GetHeight2(Vector3) const { return 7.0f; } };
+struct Application { static int GetWidth(){return 1280;} static int GetHeight(){return 720;} };
+struct D2D1_RECT_F { float left,top,right,bottom; };
+namespace D2D1 { D2D1_RECT_F RectF(float l,float t,float r,float b){return {l,t,r,b};} }
+CONFIRM_BUTTON_RECT
 constexpr int DIK_RETURN = 28;
 constexpr int DIK_N = 49;
 struct CInputManager {
     bool down{}, triggered{}, cancel{};
+    bool mouseDown{}, mouseTriggered{};
+    int mouseX{}, mouseY{};
+    static constexpr int MOUSE_LEFT=0;
+    void setMouse(bool pressed,int x,int y) { mouseTriggered=pressed && !mouseDown; mouseDown=pressed;mouseX=x;mouseY=y; }
+    bool IsMouseTriggered(int button) const {return button==MOUSE_LEFT && mouseTriggered;}
+    int GetMouseX() const {return mouseX;}
+    int GetMouseY() const {return mouseY;}
     static CInputManager& GetInstance() { static CInputManager input; return input; }
     void setEnter(bool pressed) { triggered = pressed && !down; down = pressed; }
     bool IsKeyTriggered(int key) const { return (key == DIK_RETURN && triggered) || (key == DIK_N && cancel); }
@@ -411,9 +422,20 @@ int main() {
         nextStage.updateControls(5000000);
         assert(nextStage.m_gameTimer.getRemainingMilliseconds()==remaining);
         assert(nextStage.m_stageNumber==1);
-        confirmationInput.cancel=true;
+        // Clicking outside either choice must keep the paused confirmation open.
+        confirmationInput.setMouse(true,10,10);
+        nextStage.updateControls(1000000);
+        assert(nextStage.m_exitConfirmationOpen && nextStage.m_stageNumber==1);
+        assert(nextStage.m_gameTimer.getRemainingMilliseconds()==remaining);
+        confirmationInput.setMouse(true,640,480); // Held outside press cannot choose.
+        nextStage.updateControls(1000000);
+        assert(nextStage.m_exitConfirmationOpen);
+        confirmationInput.setMouse(false,640,480);
+        if (casualties==0) confirmationInput.setMouse(true,640,480); // Click Back.
+        else confirmationInput.cancel=true; // Keyboard N stays supported.
         nextStage.updateControls(1000000);
         confirmationInput.cancel=false;
+        confirmationInput.setMouse(false,640,480);
         assert(!nextStage.m_exitConfirmationOpen && nextStage.m_stageNumber==1);
         assert(!nextStage.tryFinishGame()); // No repeated prompt while inside.
         pose.pos=nextStage.m_playerRespawnPosition; nextStage.m_player->setSRT(pose);
@@ -457,7 +479,9 @@ int main() {
         nextStage.m_followerCars[0].reset(); // A new casualty in stage 2 is not resurrected.
         pose.pos=nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
         assert(nextStage.tryFinishGame() && nextStage.m_stageNumber==2 && nextStage.m_exitConfirmationOpen);
-        nextStage.respondToStageExitConfirmation(true);
+        confirmationInput.setMouse(true,640,360); // Click Proceed.
+        nextStage.updateControls(1000000);
+        confirmationInput.setMouse(false,640,360);
         assert(nextStage.m_stageNumber==3 && !nextStage.m_isResult);
         assert(!nextStage.m_exitConfirmationOpen && !nextStage.m_exitConfirmationDismissed);
         assert(nextStage.getLivingFollowerCount()==stage2Followers-1);
@@ -605,7 +629,7 @@ state_declarations = "\n".join(declaration(name) for name in
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
 state_declarations += "\n" + block(header, "struct FollowerCarState") + ";\n"
 state_declarations += "\n".join(declaration(name) for name in ("m_followerCarStates", "m_followerAvoidSides"))
-for marker, code in {"DECLARATIONS": state_declarations, "RESET": reset_growth,
+for marker, code in {"CONFIRM_BUTTON_RECT": block(scene,"D2D1_RECT_F getExitConfirmationButtonRect") + "\n" + block(scene,"bool containsExitConfirmationButton"), "DECLARATIONS": state_declarations, "RESET": reset_growth,
                      "MINIMUM": minimum, "DELIVERY": delivery, "SPAWN": spawn,
                      "RESET_PROGRESS": reset_progress, "RESET_TOTAL": reset_total,
                      "FINISH_UPDATE": finish_update, "PROGRESS_METHODS": progress_methods,
