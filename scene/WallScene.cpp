@@ -1562,29 +1562,34 @@ void WallScene::update(uint64_t deltatime)
 			followerTargets.push_back({ static_cast<int>(followerIndex),
 				transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()) });
 		}
-		const int attackedFollower = bossEnemy->updateFollowerAttack(
-			deltatime, beforeBossSphere.center, followerTargets, enemyNavigationWalls);
-		if (attackedFollower >= 0)
+		if (!bossEnemy->isReturningHome())
 		{
-			removeFollower(static_cast<size_t>(attackedFollower));
-			followerTargets.erase(std::remove_if(followerTargets.begin(), followerTargets.end(),
-				[&](const EnemyFollowerTarget& target) { return target.index == attackedFollower; }),
-				followerTargets.end());
+			const int attackedFollower = bossEnemy->updateFollowerAttack(
+				deltatime, beforeBossSphere.center, followerTargets, enemyNavigationWalls);
+			if (attackedFollower >= 0)
+			{
+				removeFollower(static_cast<size_t>(attackedFollower));
+				followerTargets.erase(std::remove_if(followerTargets.begin(), followerTargets.end(),
+					[&](const EnemyFollowerTarget& target) { return target.index == attackedFollower; }),
+					followerTargets.end());
+			}
+			const int nextTarget = enemy::selectChaseTarget(targetIndex, beforeBossSphere.center,
+				transformBSphere(m_localbsplayer, m_player->getSRT()), followerTargets);
+			if (nextTarget != targetIndex) m_enemyChaseRoutes[bossIndex].reset();
+			targetIndex = nextTarget;
+			hasChaseTarget = loadChaseTarget(targetIndex);
 		}
-		const int nextTarget = enemy::selectChaseTarget(targetIndex, beforeBossSphere.center,
-			transformBSphere(m_localbsplayer, m_player->getSRT()), followerTargets);
-		if (nextTarget != targetIndex) m_enemyChaseRoutes[bossIndex].reset();
-		targetIndex = nextTarget;
-		hasChaseTarget = loadChaseTarget(targetIndex);
+		else
+		{
+			targetIndex = BOSS_TARGET_NONE;
+		}
 
 		if (!hasChaseTarget)
 		{
-			// 未発見中は移動と壁回避を完全に停止する。
+			// 対象が解除距離外・消滅したら初期位置へ帰還する。
 			m_enemyChaseRoutes[bossIndex].reset();
 			bossEnemy->setWallAvoidSide(0);
-			bossEnemy->setWallHit(false);
-			bossEnemy->stopMove();
-			continue;
+			bossEnemy->beginReturnHome();
 		}
 
 		SRT afterBossSrt = beforeBossSrt;
@@ -1594,8 +1599,9 @@ void WallScene::update(uint64_t deltatime)
 			4.0f);
 		const float bossMoveDistance =
 			enemy::getChaseMoveDistance(deltatime);
-		const TransportNavigation::Point routeMove =
-			m_enemyChaseRoutes[bossIndex].nextMove(
+		const TransportNavigation::Point routeMove = bossEnemy->isReturningHome()
+			? bossEnemy->getReturnHomeMove(deltatime, beforeBossSphere, enemyNavigationWalls)
+			: m_enemyChaseRoutes[bossIndex].nextMove(
 				{ beforeBossSphere.center.x, beforeBossSphere.center.z },
 				{ chaseTargetPosition.x, chaseTargetPosition.z },
 				beforeBossSphere.radius, chaseTargetSphere.radius,
@@ -4195,6 +4201,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 			enemySettings.scale,
 			enemySettings.scale);
 		bossEnemy->setSRT(bossSrt);
+		bossEnemy->setHomePosition(bossSrt.pos);
 		m_enemies.push_back(std::move(bossEnemy));
 		m_bossEnemyHealth[bossIndex] = enemySettings.maxHealth;
 		m_bossEnemyDamageBarHealth[bossIndex] =

@@ -81,6 +81,7 @@ float lengthXZ(Vector3 v) { return std::hypot(v.x, v.z); }
 ENEMY_TYPES
 class enemy : public gameobject {
 public:
+    void setHomePosition(const Vector3&) {}
     using gameobject::gameobject;
     static const EnemySettings& getSettings();
     static const std::vector<Vector3>& getSpawnPositions();

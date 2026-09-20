@@ -14,6 +14,9 @@ namespace
 	// 表示サークルとプレイヤー・フォロワーの発見判定が同じ数値を使う。
 	constexpr float ENEMY_VISION_RANGE = 80.0f;
 
+	// 通常敵の追跡解除距離。対象との中心間距離（XZ）がこの値を超えると帰還する。
+	constexpr float ENEMY_CHASE_RELEASE_DISTANCE = 200.0f;
+
 	// 通常敵だけの攻撃設定。3項目をそれぞれ変更できる。
 	const EnemyAttackSettings ENEMY_ATTACK_SETTINGS
 	{
@@ -68,6 +71,39 @@ float enemy::getVisionRange()
 	return ENEMY_VISION_RANGE;
 }
 
+float enemy::getChaseReleaseDistance()
+{
+	return std::max(ENEMY_CHASE_RELEASE_DISTANCE, 0.0f);
+}
+
+void enemy::beginReturnHome()
+{
+	if (m_returningHome) return;
+	m_returningHome = true;
+	m_returnRoute.reset();
+	m_attackElapsedSeconds = 0.0;
+	stopMove();
+}
+
+TransportNavigation::Point enemy::getReturnHomeMove(uint64_t delta,
+	const GM31::GE::Collision::BoundingSphere& ownSphere,
+	const std::vector<TransportNavigation::Wall>& walls)
+{
+	if (!m_returningHome) return {};
+	const Vector3 offset = m_homePosition - m_srt.pos;
+	if (offset.x * offset.x + offset.z * offset.z <= 0.00000001f)
+	{
+		m_returningHome = false;
+		m_returnRoute.reset();
+		stopMove();
+		return {};
+	}
+	// 球の中心とモデル原点の差を保ち、元の配置位置まで戻る。
+	const TransportNavigation::Point start{ownSphere.center.x, ownSphere.center.z};
+	return m_returnRoute.nextMove(start, {start.x + offset.x, start.z + offset.z},
+		ownSphere.radius, getChaseMoveDistance(delta), walls);
+}
+
 const EnemySettings& enemy::getSettings()
 {
 	return ENEMY_SETTINGS;
@@ -85,14 +121,16 @@ int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
 	int nearest = -2;
 	bool currentFollowerExists = false;
 	float nearestDistanceSquared = std::numeric_limits<float>::max();
+	const float releaseDistance = getChaseReleaseDistance();
 	for (const auto& follower : followers)
 	{
+		const Vector3 offset = follower.sphere.center - center;
+		const float distanceSquared = offset.x * offset.x + offset.z * offset.z;
+		if (distanceSquared > releaseDistance * releaseDistance) continue;
 		// 視野内の最寄りを毎回選び直し、消去後も次の車へ切り替える。
 		if (follower.index == currentTarget) currentFollowerExists = true;
 		if (!EnemyNavigation::touchesVision({ center.x, center.z }, getVisionRange(),
 			{ follower.sphere.center.x, follower.sphere.center.z }, follower.sphere.radius)) continue;
-		const Vector3 offset = follower.sphere.center - center;
-		const float distanceSquared = offset.x * offset.x + offset.z * offset.z;
 		if (distanceSquared < nearestDistanceSquared)
 		{
 			nearest = follower.index;
@@ -101,11 +139,13 @@ int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
 	}
 	// プレイヤーを追跡中でも、視野にフォロワーが入ればそちらを優先する。
 	if (nearest >= 0) return nearest;
-	// 視野内に車がいない間は、発見済みの車への追跡を継続する。
+	// 視野の外でも、解除距離内にいる発見済みの車なら追跡を継続する。
 	if (currentFollowerExists) return currentTarget;
-	if (currentTarget == -1 || EnemyNavigation::touchesVision(
-		{ center.x, center.z }, getVisionRange(),
-		{ playerSphere.center.x, playerSphere.center.z }, playerSphere.radius)) return -1;
+	const Vector3 toPlayer = playerSphere.center - center;
+	if (toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z <= releaseDistance * releaseDistance &&
+		(currentTarget == -1 || EnemyNavigation::touchesVision(
+			{ center.x, center.z }, getVisionRange(),
+			{ playerSphere.center.x, playerSphere.center.z }, playerSphere.radius))) return -1;
 	return -2;
 }
 
@@ -113,6 +153,7 @@ int enemy::updateFollowerAttack(uint64_t deltaMicroseconds, const Vector3& cente
 	const std::vector<EnemyFollowerTarget>& followers,
 	const std::vector<TransportNavigation::Wall>& walls)
 {
+	if (m_returningHome) { m_attackElapsedSeconds = 0.0; return -1; }
 	const auto& settings = getAttackSettings();
 	bool detected = false;
 	int victim = -1;
@@ -159,6 +200,9 @@ const std::vector<Vector3>& enemy::getSpawnPositions()
 }
 
 void enemy::init() {
+	m_returningHome = false;
+	m_returnRoute.reset();
+	m_homePosition = Vector3(0, 0, 0);
 	m_attackElapsedSeconds = 0.0;
 
 	m_srt.pos = Vector3(0, 0, 0);

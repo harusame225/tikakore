@@ -33,7 +33,9 @@ engine = next(ast.literal_eval(n.value) for n in module.body
 enemy_code = '\n'.join(block(enemy, marker) for marker in (
     'namespace', 'float enemy::getVisionRange', 'const EnemySettings& enemy::getSettings',
     'const EnemyAttackSettings& enemy::getAttackSettings', 'int enemy::selectChaseTarget',
-    'int enemy::updateFollowerAttack', 'void enemy::init()'))
+    'int enemy::updateFollowerAttack', 'void enemy::init()', 'float enemy::getChaseReleaseDistance',
+    'void enemy::beginReturnHome', 'TransportNavigation::Point enemy::getReturnHomeMove',
+    'float enemy::getChaseMoveDistance'))
 names = ('m_enemies', 'm_bossEnemyHealth', 'm_followerCars', 'm_followerCarStates',
          'm_followerAvoidSides', 'm_collectibleItems', 'm_collectibleTransportRoutes',
          'm_enemyChaseRoutes', 'm_bossEnemyTargetIndices', 'm_aimedFollowerIndex', 'm_isAimingThrow')
@@ -43,6 +45,8 @@ declarations += '\n'.join(re.search(r'[^\n]*\b' + n + r'[^;]*;', header)[0] for 
 a = scene.index('\t\tstd::vector<EnemyFollowerTarget> followerTargets;')
 b = scene.index('\n\t\tif (!hasChaseTarget)', a)
 combat = scene[a:b]
+return_start = block(scene[b:], 'if (!hasChaseTarget)')
+return_move = re.search(r'const TransportNavigation::Point routeMove =[^;]+;', scene)[0]
 dead = block(scene, 'if (m_bossEnemyHealth[bossIndex] <= 0)')
 methods = '\n'.join(block(scene, m) for m in (
     'void WallScene::removeFollower(', 'size_t WallScene::getLivingFollowerCount()'))
@@ -74,11 +78,24 @@ DEAD
             const Sphere beforeBossSphere = transformBSphere(m_localbsplayer, bossEnemy->getSRT());
             int& targetIndex = m_bossEnemyTargetIndices[bossIndex];
             bool hasChaseTarget = false;
+            Sphere chaseTargetSphere{};
+            Vector3 chaseTargetPosition{};
             auto loadChaseTarget = [&](int index) {
-                return index == -1 || (index >= 0 && m_followerCars.at(index) != nullptr);
+                if (index==-1) chaseTargetSphere=transformBSphere(m_localbsplayer,m_player->getSRT());
+                else if(index>=0 && size_t(index)<m_followerCars.size() && m_followerCars[index])
+                    chaseTargetSphere=transformBSphere(m_localbsplayer,m_followerCars[index]->getSRT());
+                else return false;
+                chaseTargetPosition=chaseTargetSphere.center;
+                return true;
             };
 COMBAT
             assert(hasChaseTarget || targetIndex == -2);
+RETURN_START
+            const float bossMoveDistance=enemy::getChaseMoveDistance(deltatime);
+RETURN_MOVE
+            auto pose=bossEnemy->getSRT();
+            pose.pos.x+=routeMove.x; pose.pos.z+=routeMove.z;
+            bossEnemy->setSRT(pose);
         }
     }
 };
@@ -95,11 +112,19 @@ void targeting() {
     assert(enemy::selectChaseTarget(3, {}, player, cars) == 8);
     assert(enemy::selectChaseTarget(99, {}, player, cars) == 8); // Deleted target.
     cars.erase(cars.begin()+1);
+    cars[0].sphere.center.x=(vision + enemy::getChaseReleaseDistance())*.5f;
     assert(enemy::selectChaseTarget(3, {}, player, cars) == 3); // Keep known target outside vision.
     assert(enemy::selectChaseTarget(8, {}, player, cars) == -1); // No visible survivor.
     assert(enemy::selectChaseTarget(-2, {}, player, {}) == -1);
     assert(enemy::selectChaseTarget(-2, {}, {{1000,0,0},0}, {}) == -2);
-    assert(enemy::selectChaseTarget(-1, {}, {{1000,0,0},0}, {}) == -1);
+    assert(enemy::selectChaseTarget(-1, {}, {{1000,0,0},0}, {}) == -2);
+    const float release=enemy::getChaseReleaseDistance();
+    assert(enemy::selectChaseTarget(-1,{},{{release,0,0},0},{})==-1);
+    assert(enemy::selectChaseTarget(-1,{},{{release+.01f,0,0},0},{})==-2);
+    cars[0].sphere.center.x=release;
+    assert(enemy::selectChaseTarget(3,{},{{1000,0,0},0},cars)==3);
+    cars[0].sphere.center.x=release+.01f;
+    assert(enemy::selectChaseTarget(3,{},{{1000,0,0},0},cars)==-2);
 }
 void attacks() {
     enemy boss(nullptr), other(nullptr);
@@ -169,12 +194,51 @@ void integration() {
     assert(s.getLivingFollowerCount()==0); // Existing result logic consumes this count.
     s.combat(1500000); // No stale target access.
 }
-int main() { targeting(); attacks(); integration();
-    std::cout << "Normal enemy combat passed: follower priority, 1.5-second timing, nearest victim, walls, reset, death and transport casualties\n";
+void returning() {
+    enemy boss(nullptr); boss.init();
+    boss.setHomePosition({120,0,0});
+    auto pose=boss.getSRT(); pose.pos={-120,0,0}; boss.setSRT(pose);
+    const std::vector<TransportNavigation::Wall> walls{{{0,0},0,40,120}};
+    boss.beginReturnHome();
+    for(int frame=0;frame<2000 && boss.isReturningHome();++frame) {
+        const auto before=boss.getSRT();
+        const auto move=boss.getReturnHomeMove(16667,{before.pos,5},walls);
+        assert(TransportNavigation::distance({},move)<=enemy::getChaseMoveDistance(16667)+.0001f);
+        assert(TransportNavigation::isClear({before.pos.x,before.pos.z},
+            {before.pos.x+move.x,before.pos.z+move.z},5,walls));
+        pose=before; pose.pos.x+=move.x;pose.pos.z+=move.z;boss.setSRT(pose);
+        if(boss.isReturningHome()) assert(boss.updateFollowerAttack(2000000,pose.pos,{{0,{pose.pos,1}}},{})==-1);
+    }
+    assert(!boss.isReturningHome());
+    assert(std::abs(boss.getSRT().pos.x-120)<.001f && std::abs(boss.getSRT().pos.z)<.001f);
+    boss.beginReturnHome(); boss.init(); assert(!boss.isReturningHome());
+
+    WallScene s;
+    s.m_enemies.push_back(std::make_unique<enemy>(&s)); s.m_enemies[0]->init();
+    s.m_enemies[0]->setHomePosition({0,0,0});
+    pose=s.m_enemies[0]->getSRT();pose.pos={50,0,0};s.m_enemies[0]->setSRT(pose);
+    pose.pos={1000,0,0};s.m_player->setSRT(pose);
+    s.m_bossEnemyHealth={5};s.m_bossEnemyTargetIndices={-1};s.m_enemyChaseRoutes.resize(1);
+    s.combat(16667);
+    assert(s.m_enemies[0]->isReturningHome() && s.m_bossEnemyTargetIndices[0]==-2);
+    assert(s.m_enemies[0]->getSRT().pos.x<50);
+    pose.pos={51,0,0};s.m_player->setSRT(pose);
+    s.combat(16667); // Nearby player cannot interrupt return.
+    assert(s.m_bossEnemyTargetIndices[0]==-2);
+    for(int frame=0;frame<200 && s.m_enemies[0]->isReturningHome();++frame) s.combat(16667);
+    assert(!s.m_enemies[0]->isReturningHome() && std::abs(s.m_enemies[0]->getSRT().pos.x)<.001f);
+    s.combat(16667);
+    assert(s.m_bossEnemyTargetIndices[0]==-1); // Sight detection resumes at home.
+    s.m_enemies[0]->beginReturnHome();s.m_bossEnemyHealth[0]=0;
+    const auto deadPosition=s.m_enemies[0]->getSRT().pos;
+    s.combat(16667);assert(s.m_enemies[0]->getSRT().pos.x==deadPosition.x);
+}
+int main() { targeting(); attacks(); integration(); returning();
+    std::cout << "Normal enemy combat passed: follower priority, attacks, release distance, wall-safe return, reacquisition, reset, death and transport casualties\n";
 }
 '''
 for marker, value in {'ENEMY_CODE':enemy_code, 'DECLARATIONS':declarations, 'DEAD':dead,
-                      'COMBAT':combat, 'METHODS':methods}.items():
+                      'COMBAT':combat, 'METHODS':methods, 'RETURN_START':return_start, 'RETURN_MOVE':return_move}.items():
     harness = harness.replace('\n'+marker+'\n', '\n'+value+'\n')
 with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
     directory=Path(temp)
@@ -198,9 +262,12 @@ with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
     configured = re.sub(r'const EnemyAttackSettings ENEMY_ATTACK_SETTINGS\s*\{[^}]+\}',
                         'const EnemyAttackSettings ENEMY_ATTACK_SETTINGS {0.25f, 20.0f, 60.0f}',
                         harness, count=1)
+    configured = configured.replace('ENEMY_CHASE_RELEASE_DISTANCE = 200.0f', 'ENEMY_CHASE_RELEASE_DISTANCE = 60.0f')
     configured = configured[:configured.index('int main()')] + r'''
 int main() {
     enemy boss(nullptr); boss.init();
+    assert(enemy::getChaseReleaseDistance()==60.0f);
+    assert(enemy::selectChaseTarget(-1,{},{{61,0,0},0},{})==-2);
     const auto settings = enemy::getAttackSettings();
     assert(settings.intervalSeconds == .25f && settings.range == 20 && settings.detectionRange == 60);
     Targets cars{{0,{{50,0,0},0}}};
@@ -210,7 +277,7 @@ int main() {
     assert(boss.updateFollowerAttack(1, {}, cars, {}) == 0);
     cars[0].sphere.center.x = 61;
     assert(boss.updateFollowerAttack(250000, {}, cars, {}) == -1);
-    std::cout << "Independent cpp interval, attack range and detection range passed\n";
+    std::cout << "Independent cpp interval, attack range, detection range and chase release distance passed\n";
 }
 '''
     (directory/'check.cpp').write_text(configured)
