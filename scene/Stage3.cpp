@@ -4,6 +4,16 @@
 
 namespace
 {
+	// 地下3階の開始表示。秒数・文字サイズ・背景の暗さをここで調整する。
+	const FloorIntroSettings STAGE3_INTRO_SETTINGS
+	{
+		0.6f,  // fadeInSeconds: フェードイン（秒）
+		1.0f,  // holdSeconds: 完全に表示する時間（秒）
+		0.6f,  // fadeOutSeconds: フェードアウト（秒）
+		72.0f, // fontSize: 文字の大きさ
+		0.35f  // backgroundOpacity: 背景の暗さ（0〜1）
+	};
+
 	// map_2(4).png: Xは右、Zは上。通常敵の調整値と配置はenemy.cppを使う。
 	const std::vector<FixedWallSettings> FIXED_INTERIOR_WALL_SETTINGS
 	{
@@ -173,4 +183,5 @@ Stage3::Stage3()
         COLLECTIBLE_START_POSITIONS, enemy::getSpawnPositions(), ChaseEnemy::getSpawnPositions()
     }
 {
+	m_settings.intro = STAGE3_INTRO_SETTINGS;
 }

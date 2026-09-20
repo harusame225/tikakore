@@ -85,6 +85,7 @@ private:
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
 	void drawStageExit();
+	void drawFloorIntro();
 	void respondToStageExitConfirmation(bool proceed);
 	// ステージ1→2→3の順に進む。
 	static constexpr int START_STAGE_NUMBER = 1;
@@ -111,12 +112,15 @@ private:
 	bool m_isResult{ false };
 	bool m_isClear{ false };
 	Timer m_gameTimer;
+	FloorIntro m_floorIntro;
+	float m_floorIntroFontSize{0.0f};
 	size_t m_totalCollectibleItemCount{};
 	size_t m_resultCollectedItemCount{};
 	std::unique_ptr<DirectWrite> m_timerTextRenderer;
 	std::unique_ptr<DirectWrite> m_followerCountTextRenderer;
 	std::unique_ptr<DirectWrite> m_collectionProgressTextRenderer;
 	std::unique_ptr<DirectWrite> m_resultTextRenderer;
+	std::unique_ptr<DirectWrite> m_floorIntroTextRenderer;
 	std::unique_ptr<CSprite> m_titleSprite;
 	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;
 

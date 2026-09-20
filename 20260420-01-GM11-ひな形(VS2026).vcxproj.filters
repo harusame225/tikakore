@@ -48,6 +48,9 @@
     <ClInclude Include="system\C3DShape.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\FloorIntro.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\Timer.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>

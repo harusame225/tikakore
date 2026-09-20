@@ -2,6 +2,16 @@
 
 namespace
 {
+	// 地下1階の開始表示。秒数・文字サイズ・背景の暗さをここで調整する。
+	const FloorIntroSettings STAGE1_INTRO_SETTINGS
+	{
+		0.6f,  // fadeInSeconds: フェードイン（秒）
+		1.0f,  // holdSeconds: 完全に表示する時間（秒）
+		0.6f,  // fadeOutSeconds: フェードアウト（秒）
+		72.0f, // fontSize: 文字の大きさ
+		0.35f  // backgroundOpacity: 背景の暗さ（0〜1）
+	};
+
 	// map_1(4).png: Xは右、Zは下。壁・星・通常敵はこのクラスで配置する。
 	const std::vector<FixedWallSettings> STAGE1_FIXED_WALL_SETTINGS
 	{
@@ -68,4 +78,5 @@ Stage1::Stage1()
         STAGE1_COLLECTIBLE_START_POSITIONS, STAGE1_ENEMY_START_POSITIONS, {}
     }
 {
+	m_settings.intro = STAGE1_INTRO_SETTINGS;
 }

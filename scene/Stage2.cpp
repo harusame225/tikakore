@@ -2,6 +2,16 @@
 
 namespace
 {
+	// 地下2階の開始表示。秒数・文字サイズ・背景の暗さをここで調整する。
+	const FloorIntroSettings STAGE2_INTRO_SETTINGS
+	{
+		0.6f,  // fadeInSeconds: フェードイン（秒）
+		1.0f,  // holdSeconds: 完全に表示する時間（秒）
+		0.6f,  // fadeOutSeconds: フェードアウト（秒）
+		72.0f, // fontSize: 文字の大きさ
+		0.35f  // backgroundOpacity: 背景の暗さ（0〜1）
+	};
+
 	// map_4(2).png
 	// Xは右、Zは下。
 	// 1マス = 50。
@@ -233,4 +243,5 @@ Stage2::Stage2()
 		STAGE2_CHASE_ENEMY_START_POSITIONS
 	}
 {
+	m_settings.intro = STAGE2_INTRO_SETTINGS;
 }

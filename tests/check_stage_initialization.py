@@ -254,7 +254,7 @@ int main() {
 names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COUNT",
          "BREAKABLE_WALL_FIRST_INDEX", "WALLNUM", "FOLLOWER_CAR_INITIAL_COUNT", "COLLECTIBLE_ITEM_COUNT",
          "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageNumber", "m_stageStartingFollowerCount",
-         "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer",
+         "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_floorIntro",
          "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_isTopDownCamera",
          "m_pendingTopDownCameraWheelSteps", "m_topDownCameraAngleDegrees", "m_playerRespawnPosition",
          "m_walls", "m_breakableWallHealth", "m_enemies", "m_chaseEnemies", "m_enemyChaseRoutes",
@@ -300,7 +300,7 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         (directory/"system"/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("CollectibleItem.cpp","CollectibleItem.h","FollowerCar.cpp","FollowerCar.h"):
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
-    for name in ("Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h"):
+    for name in ("Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FloorIntro.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())
     for name in ("Stage.h","Stage1.h","Stage2.h","Stage3.h"):
         (directory/"scene"/name).write_bytes((root/"scene"/name).read_bytes())

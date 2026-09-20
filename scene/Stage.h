@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include <vector>
+#include "../system/FloorIntro.h"
 #include "../system/commontypes.h"
 
 struct FixedWallSettings
@@ -35,6 +36,7 @@ struct StageSettings
     std::vector<Vector3> collectibles;
     std::vector<Vector3> enemies;
     std::vector<Vector3> chaseEnemies;
+    FloorIntroSettings intro{};
 };
 
 class Stage
