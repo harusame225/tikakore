@@ -1246,10 +1246,18 @@ void WallScene::update(uint64_t deltatime)
 		if (input.IsKeyTriggered(DIK_RETURN))
 		{
 			m_isTitle = false;
+			m_floorIntro.start(m_stage->getSettings().intro);
 			m_gameTimer.start();
 		}
 
 		// タイトル中はゲームを更新しない
+		return;
+	}
+
+	// 開始演出だけ更新し、タイマー・移動・戦闘・入力による終了を停止する。
+	if (m_floorIntro.isActive())
+	{
+		m_floorIntro.updateMicroseconds(deltatime);
 		return;
 	}
 
@@ -2900,13 +2908,14 @@ bool WallScene::startStage(int stageNumber, bool carryFollowers)
 	(this->*initialize)();
 	m_stageNumber = stageNumber;
 	m_isTitle = false;
+	m_floorIntro.start(m_stage->getSettings().intro);
 	m_gameTimer.start();
 	return true;
 }
 
 bool WallScene::tryFinishGame(bool requestedByPlayer)
 {
-	if (m_isTitle) return false;
+	if (m_isTitle || m_floorIntro.isActive()) return false;
 	if (m_isResult) return true;
 
 	const bool failed = getLivingFollowerCount() == 0 || m_gameTimer.hasExpired();
@@ -3544,6 +3553,31 @@ void WallScene::draw(uint64_t deltatime)
 	drawTimer();
 	drawCollectionProgress();
 	drawFollowerCount();
+	drawFloorIntro();
+}
+
+void WallScene::drawFloorIntro()
+{
+	if (!m_floorIntro.isActive() || !m_floorIntroTextRenderer) return;
+	const auto& settings = m_floorIntro.getSettings();
+	if (m_floorIntroFontSize != settings.fontSize)
+	{
+		FontData font;
+		font.font = FontList::FontName::Google;
+		font.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
+		font.fontSize = settings.fontSize;
+		font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
+		font.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
+		font.Color = D2D1::ColorF(D2D1::ColorF::White);
+		m_floorIntroTextRenderer->SetFont(font);
+		m_floorIntroFontSize = settings.fontSize;
+	}
+	const float opacity = m_floorIntro.opacity();
+	m_floorIntroTextRenderer->DrawFadedOverlay(
+		"地下" + std::to_string(m_stageNumber) + "階",
+		D2D1::RectF(0, 0, static_cast<float>(Application::GetWidth()),
+			static_cast<float>(Application::GetHeight())),
+		opacity, settings.backgroundOpacity * opacity);
 }
 
 void WallScene::drawStageExit()
@@ -3842,6 +3876,14 @@ void WallScene::init()
 		m_resultTextRenderer.reset();
 	}
 
+	// 開始表示専用のフォント。文字サイズは各階の設定を初回描画時に適用する。
+	m_floorIntroTextRenderer = std::make_unique<DirectWrite>(resultFont);
+	if (FAILED(m_floorIntroTextRenderer->Init(Renderer::GetSwapChain())))
+	{
+		m_floorIntroTextRenderer.reset();
+	}
+	m_floorIntroFontSize = 0.0f;
+
 	// ローカル軸表示用線分の初期化
 	m_segments[0] = std::make_unique<Segment>(
 		Vector3(0, 0, 0), Vector3(100, 0, 0));
@@ -3948,6 +3990,7 @@ void WallScene::resetGame()
 {
 	startStage(START_STAGE_NUMBER);
 	m_isTitle = true;
+	m_floorIntro.reset();
 	m_gameTimer.reset();
 }
 
@@ -3969,6 +4012,7 @@ void WallScene::initializeStage3()
 // 配置はステージ別、タイマー・運搬・戦闘・隊列の初期化は共通。
 void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 {
+	m_floorIntro.reset();
 	m_stage = std::move(stage);
 	const StageSettings& stageSettings = m_stage->getSettings();
 	m_stageNumber = stageSettings.number;
@@ -4292,6 +4336,8 @@ void WallScene::spawnFollowerCars(int count, const Vector3& center,
 
 void WallScene::dispose()
 {
+	m_floorIntro.reset();
+	m_floorIntroTextRenderer.reset();
 	if (m_collectionProgressTextRenderer)
 	{
 		m_collectionProgressTextRenderer->Shutdown();

@@ -169,6 +169,10 @@ public:
         D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_NONE,
         bool shadow = false);
 
+    // 背景を半透明の黒で覆い、その上に指定の不透明度で文字を描く。
+    HRESULT DrawFadedOverlay(const std::string& textUtf8, D2D1_RECT_F rect,
+        float textOpacity, float backgroundOpacity);
+
     HRESULT DrawStringPartial(
         const std::wstring& text,
         DirectX::SimpleMath::Vector2 pos,

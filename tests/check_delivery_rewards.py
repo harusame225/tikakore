@@ -51,7 +51,7 @@ result_input = block(update, "if (m_isResult)")
 title_input = block(update, "if (m_isTitle)")
 game_input = update[update.index("\tm_gameTimer.updateMicroseconds(deltatime);"):
                     update.index("\n\t// Cキーを押した瞬間")]
-game_input = block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
+game_input = block(update, "if (m_floorIntro.isActive())") + "\n" + block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
 # Run the same completion check that follows this frame's delivery/reward updates.
 finish_update = re.search(r"\n\t(tryFinishGame\(\);)\n}$", update)[1]
 reset_growth = "\n".join(re.search(name + r"\.clear\(\);", reset)[0] for name in
@@ -100,6 +100,7 @@ harness = r'''
 #include "gameobject/CollectibleItem.h"
 #include "gameobject/FollowerCar.h"
 #include "system/Timer.h"
+#include "system/FloorIntro.h"
 struct enemy {};
 struct field { float GetHeight2(Vector3) const { return 7.0f; } };
 struct Application { static int GetWidth(){return 1280;} static int GetHeight(){return 720;} };
@@ -124,7 +125,7 @@ struct CInputManager {
 const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
 const Vector3 STAGE2_EXIT_POSITION(-50,0,-450);
 const Vector3 STAGE3_EXIT_POSITION(450,0,-450);
-struct StageSettings { int number; Vector3 exitPosition; float exitRadius; };
+struct StageSettings { int number; Vector3 exitPosition; float exitRadius; FloorIntroSettings intro{}; };
 struct Stage { StageSettings settings; const StageSettings& getSettings() const { return settings; } };
 struct WallScene : IScene {
 DECLARATIONS
@@ -395,6 +396,9 @@ int main() {
         assert(nextStage.m_stageNumber == 1 && nextStage.m_isTitle);
         assert(nextStage.getLivingFollowerCount() == 20 && nextStage.m_totalCollectibleItemCount == 2);
         assert(nextStage.startStage(1));
+        assert(nextStage.m_floorIntro.isActive());
+        nextStage.updateControls(2200000);
+        assert(!nextStage.m_floorIntro.isActive());
         assert(nextStage.m_gameTimer.getRemainingMilliseconds() == 300000);
         auto pose = nextStage.m_player->getSRT(); pose.pos = nextStage.m_stageExitPosition;
         nextStage.m_player->setSRT(pose);
@@ -457,6 +461,10 @@ int main() {
             assert(!state.isThrown && !state.isWaitingForRecall && state.attachedCollectibleIndex == -1);
             assert(state.hasDamagedBossThisThrow.size() == 6);
         }
+        assert(nextStage.m_floorIntro.isActive());
+        nextStage.updateControls(2200000);
+        assert(!nextStage.m_floorIntro.isActive());
+        assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000);
         // Stage 2 also stays locked until both placed items and enemy cargo are delivered.
         pose = nextStage.m_player->getSRT(); pose.pos = nextStage.m_stageExitPosition;
         nextStage.m_player->setSRT(pose);
@@ -483,6 +491,7 @@ int main() {
         nextStage.updateControls(1000000);
         confirmationInput.setMouse(false,640,360);
         assert(nextStage.m_stageNumber==3 && !nextStage.m_isResult);
+        assert(nextStage.m_floorIntro.isActive());
         assert(!nextStage.m_exitConfirmationOpen && !nextStage.m_exitConfirmationDismissed);
         assert(nextStage.getLivingFollowerCount()==stage2Followers-1);
         assert(nextStage.getDeliveredItemCount()==0 && nextStage.m_totalCollectibleItemCount==12);
@@ -506,6 +515,7 @@ int main() {
     // Restart clears progress/outcome as well as rewards and the timer.
     scene.resetProgress(7, 5);
     assert(scene.m_isTitle && !scene.m_isResult && !scene.m_isClear);
+    assert(!scene.m_floorIntro.isActive());
     assert(scene.m_resultCollectedItemCount == 0 && scene.getDeliveredItemCount() == 0);
     assert(scene.m_totalCollectibleItemCount == 12 && scene.m_gameTimer.getDisplayText() == Timer().getDisplayText());
     assert(scene.m_followerCars.size() == WallScene::FOLLOWER_CAR_INITIAL_COUNT);
@@ -574,6 +584,15 @@ int main() {
     assert(!scene.m_isResult); // Holding the starting Enter continues gameplay.
     input.setEnter(false);
     scene.updateControls(16667);
+    assert(scene.m_floorIntro.isActive());
+    assert(scene.m_gameTimer.getRemainingMilliseconds()==300000);
+    input.setEnter(true); // Ignore a fresh Enter during the intro too.
+    scene.updateControls(16667);
+    assert(!scene.m_isResult && scene.m_floorIntro.isActive());
+    input.setEnter(false);
+    scene.updateControls(2200000);
+    assert(!scene.m_floorIntro.isActive() && !scene.m_isResult);
+    assert(scene.m_gameTimer.getRemainingMilliseconds()==300000);
     auto& manualCargo = *scene.m_collectibleItems.front();
     attachMinimum(manualCargo);
     scene.deliver(manualCargo, {-100,0,0});
@@ -595,6 +614,7 @@ int main() {
     input.setEnter(true);
     scene.updateControls(16667);
     assert(scene.m_isTitle && !scene.m_isResult && !scene.m_isClear);
+    assert(!scene.m_floorIntro.isActive());
     assert(scene.getLivingFollowerCount() == 20 && scene.getDeliveredItemCount() == 0);
     assert(scene.m_gameTimer.getDisplayText() == Timer().getDisplayText());
     input.setEnter(true);
@@ -624,7 +644,7 @@ for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
      "m_stage", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_followerCars", "m_enemies",
-     "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer",
+     "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_floorIntro",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
 state_declarations += "\n" + block(header, "struct FollowerCarState") + ";\n"
@@ -646,7 +666,7 @@ with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("CollectibleItem.cpp", "CollectibleItem.h", "FollowerCar.cpp", "FollowerCar.h"):
         (directory / "gameobject" / name).write_bytes((root / "gameobject" / name).read_bytes())
-    for name in ("Timer.cpp", "Timer.h"):
+    for name in ("Timer.cpp", "Timer.h", "FloorIntro.h"):
         (directory / "system" / name).write_bytes((root / "system" / name).read_bytes())
     source = directory / "check.cpp"
     source.write_text(harness)

@@ -26,6 +26,10 @@ jobs:
         run: python3 tests/check_chase_enemy.py
       - name: Gameplay settings and camera
         run: python3 tests/check_gameplay_settings.py
+      - name: Floor intro fade
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror tests/floor_intro_tests.cpp -o /tmp/floor-intro-tests
+          /tmp/floor-intro-tests
       - name: Timer
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror tests/timer_tests.cpp system/Timer.cpp -o /tmp/timer-tests
