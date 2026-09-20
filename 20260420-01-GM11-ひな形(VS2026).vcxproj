@@ -151,6 +151,7 @@
     <ClInclude Include="game.h" />
     <ClInclude Include="gameobject\enemy.h" />
     <ClInclude Include="gameobject\ChaseEnemy.h" />
+    <ClInclude Include="gameobject\WanderEnemy.h" />
     <ClInclude Include="gameobject\FollowerCar.h" />
     <ClInclude Include="gameobject\CollectibleItem.h" />
     <ClInclude Include="gameobject\field.h" />
@@ -237,6 +238,7 @@
     <ClCompile Include="game.cpp" />
     <ClCompile Include="gameobject\enemy.cpp" />
     <ClCompile Include="gameobject\ChaseEnemy.cpp" />
+    <ClCompile Include="gameobject\WanderEnemy.cpp" />
     <ClCompile Include="gameobject\FollowerCar.cpp" />
     <ClCompile Include="gameobject\CollectibleItem.cpp" />
     <ClCompile Include="gameobject\field.cpp" />

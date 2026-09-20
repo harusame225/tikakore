@@ -260,8 +260,8 @@ chase_loop = scene[scene.index("\tconst auto chasePlayerSphere ="):scene.index("
 methods = "\n".join(block(scene, marker) for marker in ("void WallScene::spawnFollowerCars",
     "size_t WallScene::getLivingFollowerCount", "void WallScene::removeFollower(",
     "bool WallScene::removeFollowerTouchingChaseEnemy"))
-enemy_code = "\n".join(block(enemy, marker) for marker in ("namespace", "void enemy::init()",
-    "const EnemySettings& enemy::getSettings", "float enemy::getChaseMoveDistance", "float enemy::getVisionRange"))
+from enemy_test_support import enemy_logic
+enemy_code = enemy_logic()
 
 stage3 = (root / "scene/Stage3.cpp").read_text(encoding="utf-8-sig")
 # Real fixed-wall geometry; breakable gates have been opened for this route check.

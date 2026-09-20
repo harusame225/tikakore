@@ -30,12 +30,8 @@ module = ast.parse((root / 'tests/check_chase_enemy.py').read_text())
 engine = next(ast.literal_eval(n.value) for n in module.body
               if isinstance(n, ast.Assign) and any(
                   isinstance(t, ast.Name) and t.id == 'engine' for t in n.targets))
-enemy_code = '\n'.join(block(enemy, marker) for marker in (
-    'namespace', 'float enemy::getVisionRange', 'const EnemySettings& enemy::getSettings',
-    'const EnemyAttackSettings& enemy::getAttackSettings', 'int enemy::selectChaseTarget',
-    'int enemy::updateFollowerAttack', 'void enemy::init()', 'float enemy::getChaseReleaseDistance',
-    'void enemy::beginReturnHome', 'TransportNavigation::Point enemy::getReturnHomeMove',
-    'float enemy::getChaseMoveDistance'))
+from enemy_test_support import enemy_logic
+enemy_code = enemy_logic()
 names = ('m_enemies', 'm_bossEnemyHealth', 'm_followerCars', 'm_followerCarStates',
          'm_followerAvoidSides', 'm_collectibleItems', 'm_collectibleTransportRoutes',
          'm_enemyChaseRoutes', 'm_bossEnemyTargetIndices', 'm_aimedFollowerIndex', 'm_isAimingThrow')
@@ -91,7 +87,6 @@ DEAD
 COMBAT
             assert(hasChaseTarget || targetIndex == -2);
 RETURN_START
-            const float bossMoveDistance=enemy::getChaseMoveDistance(deltatime);
 RETURN_MOVE
             auto pose=bossEnemy->getSRT();
             pose.pos.x+=routeMove.x; pose.pos.z+=routeMove.z;

@@ -55,8 +55,6 @@ namespace
 	{
 		Vector3(-50.0f, 0.0f, -250.0f),
 		Vector3(50.0f, 0.0f, -250.0f),
-		Vector3(250.0f, 0.0f, 200.0f),
-		Vector3(-250.0f, 0.0f, 350.0f),
 		Vector3(-150.0f, 0.0f, 450.0f)
 	};
 
@@ -101,7 +99,21 @@ TransportNavigation::Point enemy::getReturnHomeMove(uint64_t delta,
 	// 球の中心とモデル原点の差を保ち、元の配置位置まで戻る。
 	const TransportNavigation::Point start{ownSphere.center.x, ownSphere.center.z};
 	return m_returnRoute.nextMove(start, {start.x + offset.x, start.z + offset.z},
-		ownSphere.radius, getChaseMoveDistance(delta), walls);
+		ownSphere.radius, movementDistance(delta), walls);
+}
+
+TransportNavigation::Point enemy::navigate(uint64_t delta,
+	const GM31::GE::Collision::BoundingSphere& ownSphere,
+	const GM31::GE::Collision::BoundingSphere* target,
+	const std::vector<TransportNavigation::Wall>& walls,
+	EnemyNavigation::ChaseRoute& chaseRoute)
+{
+	if (target)
+		return chaseRoute.nextMove({ownSphere.center.x, ownSphere.center.z},
+			{target->center.x, target->center.z}, ownSphere.radius, target->radius,
+			movementDistance(delta), walls);
+	beginReturnHome();
+	return getReturnHomeMove(delta, ownSphere, walls);
 }
 
 const EnemySettings& enemy::getSettings()
@@ -116,12 +128,12 @@ const EnemyAttackSettings& enemy::getAttackSettings()
 
 int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
 	const GM31::GE::Collision::BoundingSphere& playerSphere,
-	const std::vector<EnemyFollowerTarget>& followers)
+	const std::vector<EnemyFollowerTarget>& followers, float vision, float releaseDistance)
 {
 	int nearest = -2;
 	bool currentFollowerExists = false;
 	float nearestDistanceSquared = std::numeric_limits<float>::max();
-	const float releaseDistance = getChaseReleaseDistance();
+	releaseDistance = std::max(releaseDistance, 0.0f);
 	for (const auto& follower : followers)
 	{
 		const Vector3 offset = follower.sphere.center - center;
@@ -129,7 +141,7 @@ int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
 		if (distanceSquared > releaseDistance * releaseDistance) continue;
 		// 視野内の最寄りを毎回選び直し、消去後も次の車へ切り替える。
 		if (follower.index == currentTarget) currentFollowerExists = true;
-		if (!EnemyNavigation::touchesVision({ center.x, center.z }, getVisionRange(),
+		if (!EnemyNavigation::touchesVision({ center.x, center.z }, vision,
 			{ follower.sphere.center.x, follower.sphere.center.z }, follower.sphere.radius)) continue;
 		if (distanceSquared < nearestDistanceSquared)
 		{
@@ -144,7 +156,7 @@ int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
 	const Vector3 toPlayer = playerSphere.center - center;
 	if (toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z <= releaseDistance * releaseDistance &&
 		(currentTarget == -1 || EnemyNavigation::touchesVision(
-			{ center.x, center.z }, getVisionRange(),
+			{ center.x, center.z }, vision,
 			{ playerSphere.center.x, playerSphere.center.z }, playerSphere.radius))) return -1;
 	return -2;
 }
@@ -153,8 +165,8 @@ int enemy::updateFollowerAttack(uint64_t deltaMicroseconds, const Vector3& cente
 	const std::vector<EnemyFollowerTarget>& followers,
 	const std::vector<TransportNavigation::Wall>& walls)
 {
-	if (m_returningHome) { m_attackElapsedSeconds = 0.0; return -1; }
-	const auto& settings = getAttackSettings();
+	if (m_returningHome || isAirborne()) { m_attackElapsedSeconds = 0.0; return -1; }
+	const auto& settings = attackSettings();
 	bool detected = false;
 	int victim = -1;
 	float nearestDistanceSquared = std::numeric_limits<float>::max();

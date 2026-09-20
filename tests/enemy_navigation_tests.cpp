@@ -149,7 +149,7 @@ namespace
 		closedWalls.insert(closedWalls.end(), mapBreakableWalls.begin(), mapBreakableWalls.end());
 		// The revised right passage lets this enemy reach the base even
 		// while all gates are intact; exercise the detour around both wall ends.
-		const Point spawn = mapEnemies[2];
+		const Point spawn{250.0f, 200.0f}; // 同じ右側通路の経路検証。
 		reaches(spawn, mapBase, 28.0f, 11.0f, closedWalls);
 		reaches({ -40.0f, -40.0f }, { 40.0f, 40.0f }, 5.0f, 2.0f,
 			{ { { 0.0f, 0.0f }, 0.6f, 70.0f, 5.0f } });

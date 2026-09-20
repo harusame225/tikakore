@@ -37,6 +37,7 @@ struct StageSettings
     std::vector<Vector3> enemies;
     std::vector<Vector3> chaseEnemies;
     FloorIntroSettings intro{};
+    std::vector<std::vector<Vector3>> wanderRoutes{};
 };
 
 class Stage

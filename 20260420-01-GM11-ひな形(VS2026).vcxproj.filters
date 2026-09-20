@@ -282,6 +282,9 @@
     <ClInclude Include="gameobject\ChaseEnemy.h">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClInclude>
+    <ClInclude Include="gameobject\WanderEnemy.h">
+      <Filter>ソース ファイル\gameobject</Filter>
+    </ClInclude>
     <ClInclude Include="gameobject\FollowerCar.h">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClInclude>
@@ -459,6 +462,9 @@
       <Filter>ソース ファイル\gameobject</Filter>
     </ClCompile>
     <ClCompile Include="gameobject\ChaseEnemy.cpp">
+      <Filter>ソース ファイル\gameobject</Filter>
+    </ClCompile>
+    <ClCompile Include="gameobject\WanderEnemy.cpp">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClCompile>
     <ClCompile Include="gameobject\FollowerCar.cpp">

@@ -12,6 +12,7 @@
 #include "Stage2.h"
 #include "../system/FollowerAttack.h"
 #include "Stage3.h"
+#include "../gameobject/WanderEnemy.h"
 #include	"../system/CShader.h"
 #include	"../system/MeshManager.h"
 #include	"../system/CStaticMesh.h"
@@ -1202,7 +1203,6 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
-	const EnemySettings& enemySettings = enemy::getSettings();
 	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
@@ -1477,11 +1477,13 @@ void WallScene::update(uint64_t deltatime)
 	// 生存中の敵専用の経路探索用データ。運搬経路の状態とは共有しない。
 	std::vector<TransportNavigation::Wall> enemyNavigationWalls;
 	enemyNavigationWalls.reserve(walldatas.size());
-	for (const auto& wallData : walldatas)
+	for (size_t wallIndex = 0; wallIndex < walldatas.size(); ++wallIndex)
 	{
+		const auto& wallData = walldatas[wallIndex];
 		enemyNavigationWalls.push_back({
 			{ wallData.pos.x, wallData.pos.z },
-			wallData.rot.y, wallData.width, wallData.depth });
+			wallData.rot.y, wallData.width, wallData.depth, wallData.height,
+			wallIndex >= BOUNDARY_WALL_COUNT }); // 外周4枚はジャンプ不可。
 	}
 
 	// ChaseEnemyは発見状態に関係なく、常にプレイヤーの境界球へ追跡する。
@@ -1505,11 +1507,12 @@ void WallScene::update(uint64_t deltatime)
 		}
 	}
 
-	// 発見前は停止し、全方向の円形視界へ触れた対象だけを追跡する。
+	// 通常敵は待機、WanderEnemyは巡回し、全方向の視界へ入った対象を追跡する。
 	const size_t bossCount = m_enemies.size();
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
 		auto& bossEnemy = m_enemies[bossIndex];
+		const auto& enemySettings = bossEnemy->settings();
 		if (m_bossEnemyHealth[bossIndex] <= 0)
 		{
 			// アイテム化後は敵AIも敵側の壁回避も更新しない。
@@ -1523,7 +1526,6 @@ void WallScene::update(uint64_t deltatime)
 		const GM31::GE::Collision::BoundingSphere beforeBossSphere =
 			transformBSphere(m_localbsplayer, beforeBossSrt);
 		int& targetIndex = m_bossEnemyTargetIndices[bossIndex];
-		Vector3 chaseTargetPosition(0.0f, 0.0f, 0.0f);
 		GM31::GE::Collision::BoundingSphere chaseTargetSphere{};
 		bool hasChaseTarget = false;
 
@@ -1535,7 +1537,6 @@ void WallScene::update(uint64_t deltatime)
 			{
 				chaseTargetSphere =
 					transformBSphere(m_localbsplayer, m_player->getSRT());
-				chaseTargetPosition = chaseTargetSphere.center;
 				return true;
 			}
 
@@ -1547,7 +1548,6 @@ void WallScene::update(uint64_t deltatime)
 				chaseTargetSphere = transformBSphere(
 					m_localbsplayer,
 					m_followerCars[encodedTargetIndex]->getSRT());
-				chaseTargetPosition = chaseTargetSphere.center;
 				return true;
 			}
 
@@ -1574,7 +1574,8 @@ void WallScene::update(uint64_t deltatime)
 					followerTargets.end());
 			}
 			const int nextTarget = enemy::selectChaseTarget(targetIndex, beforeBossSphere.center,
-				transformBSphere(m_localbsplayer, m_player->getSRT()), followerTargets);
+				transformBSphere(m_localbsplayer, m_player->getSRT()), followerTargets,
+				bossEnemy->visionRange(), bossEnemy->chaseReleaseDistance());
 			if (nextTarget != targetIndex) m_enemyChaseRoutes[bossIndex].reset();
 			targetIndex = nextTarget;
 			hasChaseTarget = loadChaseTarget(targetIndex);
@@ -1589,7 +1590,6 @@ void WallScene::update(uint64_t deltatime)
 			// 対象が解除距離外・消滅したら初期位置へ帰還する。
 			m_enemyChaseRoutes[bossIndex].reset();
 			bossEnemy->setWallAvoidSide(0);
-			bossEnemy->beginReturnHome();
 		}
 
 		SRT afterBossSrt = beforeBossSrt;
@@ -1597,15 +1597,9 @@ void WallScene::update(uint64_t deltatime)
 			static_cast<float>(deltatime) / (1000.0f / 60.0f),
 			0.0f,
 			4.0f);
-		const float bossMoveDistance =
-			enemy::getChaseMoveDistance(deltatime);
-		const TransportNavigation::Point routeMove = bossEnemy->isReturningHome()
-			? bossEnemy->getReturnHomeMove(deltatime, beforeBossSphere, enemyNavigationWalls)
-			: m_enemyChaseRoutes[bossIndex].nextMove(
-				{ beforeBossSphere.center.x, beforeBossSphere.center.z },
-				{ chaseTargetPosition.x, chaseTargetPosition.z },
-				beforeBossSphere.radius, chaseTargetSphere.radius,
-				bossMoveDistance, enemyNavigationWalls);
+		const TransportNavigation::Point routeMove = bossEnemy->navigate(
+			deltatime, beforeBossSphere, hasChaseTarget ? &chaseTargetSphere : nullptr,
+			enemyNavigationWalls, m_enemyChaseRoutes[bossIndex]);
 		const Vector3 bossMove(routeMove.x, 0.0f, routeMove.z);
 
 		// 壁角の経由地点まで進む。見た目の回転を移動へ戻さず、左右の揺れを防ぐ。
@@ -1667,7 +1661,7 @@ void WallScene::update(uint64_t deltatime)
 
 		afterBossSrt.pos.x = beforeBossSrt.pos.x + bossMove.x;
 		afterBossSrt.pos.z = beforeBossSrt.pos.z + bossMove.z;
-		afterBossSrt.pos.y = m_field->GetHeight2(afterBossSrt.pos);
+		afterBossSrt.pos.y = m_field->GetHeight2(afterBossSrt.pos) + bossEnemy->groundOffset();
 		bossEnemy->setMove(bossMove);
 		bossEnemy->setSRT(afterBossSrt);
 
@@ -2363,16 +2357,17 @@ void WallScene::update(uint64_t deltatime)
 				const auto& target = m_enemies[followerState.attachedEnemyIndex];
 				const Vector3 targetPosition = target->getSRT().pos;
 				SRT attachedSrt = followerSrt;
+				if (target->isAirborne()) followerState.combatAttachmentOffset = Vector3(0, 0, 0);
 				attachedSrt.pos = targetPosition + followerState.combatAttachmentOffset;
-				attachedSrt.pos.y = m_field->GetHeight2(attachedSrt.pos);
+				attachedSrt.pos.y = m_field->GetHeight2(attachedSrt.pos) + target->groundOffset();
 				const auto attachedSphere = transformBSphere(m_localbsplayer, attachedSrt);
 				// 移動する敵を追う際に壁を突き抜けるなら接続を解除する。
-				if (!TransportNavigation::isClear(
+				if (!target->isAirborne() && (!TransportNavigation::isClear(
 					{ followerSphere.center.x, followerSphere.center.z },
 					{ attachedSphere.center.x, attachedSphere.center.z }, followerSphere.radius, enemyNavigationWalls) ||
 					!TransportNavigation::isClear(
 						{ attachedSphere.center.x, attachedSphere.center.z },
-						{ targetPosition.x, targetPosition.z }, 0.0f, enemyNavigationWalls))
+						{ targetPosition.x, targetPosition.z }, 0.0f, enemyNavigationWalls)))
 				{
 					releaseCombatFollower(followerIndex, true);
 					continue;
@@ -2381,7 +2376,8 @@ void WallScene::update(uint64_t deltatime)
 				const Vector3 facing = targetPosition - followerSrt.pos;
 				followerSrt.rot.y = std::atan2(-facing.x, -facing.z);
 			}
-			followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+			if (followerState.attachedEnemyIndex < 0)
+				followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
 			followerSrt.rot.x = followerSrt.rot.z = 0.0f;
 			follower->setSRT(followerSrt);
 			follower->stopMove();
@@ -2648,7 +2644,7 @@ void WallScene::update(uint64_t deltatime)
 					continue;
 				}
 
-				damageEnemy(bossIndex, static_cast<float>(enemySettings.thrownCarDamage));
+				damageEnemy(bossIndex, static_cast<float>(m_enemies[bossIndex]->settings().thrownCarDamage));
 
 				followerState.hasDamagedBossThisThrow[bossIndex] = true;
 
@@ -2864,7 +2860,7 @@ void WallScene::update(uint64_t deltatime)
 			m_bossEnemyDamageBarHealth[bossIndex] = std::max(
 				static_cast<float>(m_bossEnemyHealth[bossIndex]),
 				m_bossEnemyDamageBarHealth[bossIndex] -
-				enemySettings.damageBarDrainPerSecond *
+				m_enemies[bossIndex]->settings().damageBarDrainPerSecond *
 				bossDeltaSeconds);
 		}
 	}
@@ -3008,8 +3004,6 @@ void WallScene::draw(uint64_t deltatime)
 	}
 
 	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
-	const EnemySettings& enemySettings = enemy::getSettings();
-	const float enemyVisionRange = enemy::getVisionRange();
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
 	const float collectibleConnectionRadius =
@@ -3074,7 +3068,7 @@ void WallScene::draw(uint64_t deltatime)
 
 	// 判定と同じ中心・半径で、地面に沿う視野・攻撃範囲を表示する。
 	auto drawEnemyRangeCircle =
-		[&](const SRT& enemySrt, float range, const Color& edgeColor)
+		[&](const SRT& enemySrt, float range, const Color& edgeColor, const EnemySettings& enemySettings)
 	{
 		const float circleRange = std::max(range, 0.0f);
 		if (circleRange <= 0.0f) return;
@@ -3116,11 +3110,12 @@ void WallScene::draw(uint64_t deltatime)
 			continue;
 		}
 
+		const auto& enemySettings = m_enemies[bossIndex]->settings();
 		const SRT bossSrt = m_enemies[bossIndex]->getSRT();
-		drawEnemyRangeCircle(bossSrt, enemyVisionRange, enemySettings.visionColor);
-		// 赤い内側の円はenemy.cppの攻撃半径と連動する。
-		drawEnemyRangeCircle(bossSrt, enemy::getAttackSettings().range,
-			Color(1.0f, 0.1f, 0.1f, 0.9f));
+		drawEnemyRangeCircle(bossSrt, m_enemies[bossIndex]->visionRange(), enemySettings.visionColor, enemySettings);
+		// 敵クラスごとの視野・攻撃設定をそのまま表示する。
+		drawEnemyRangeCircle(bossSrt, m_enemies[bossIndex]->attackSettings().range,
+			Color(1.0f, 0.1f, 0.1f, 0.9f), enemySettings);
 		Matrix4x4 bossWorldMtx = bossSrt.GetMatrix();
 		Renderer::SetWorldMatrix(&bossWorldMtx);
 
@@ -3629,6 +3624,16 @@ void WallScene::releaseCombatFollower(size_t followerIndex, bool waitingForRecal
 {
 	if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
 	auto& state = m_followerCarStates[followerIndex];
+	if (state.attachedEnemyIndex >= 0 && static_cast<size_t>(state.attachedEnemyIndex) < m_enemies.size())
+	{
+		const auto& target = m_enemies[state.attachedEnemyIndex];
+		if (target && target->isAirborne())
+		{
+			auto grounded = m_followerCars[followerIndex]->getSRT();
+			grounded.pos = target->safeGroundPosition();
+			m_followerCars[followerIndex]->setSRT(grounded);
+		}
+	}
 	state.attachedEnemyIndex = -1;
 	state.attachedBreakableWallSlot = -1;
 	state.attackElapsedMicroseconds = 0;
@@ -3649,7 +3654,7 @@ void WallScene::damageEnemy(size_t bossIndex, float damage)
 {
 	if (bossIndex >= m_enemies.size() || !m_enemies[bossIndex] ||
 		m_bossEnemyHealth[bossIndex] <= 0.0f || damage <= 0.0f) return;
-	const EnemySettings& enemySettings = enemy::getSettings();
+	const auto& enemySettings = m_enemies[bossIndex]->settings();
 	const float previousHealth = m_bossEnemyHealth[bossIndex];
 	m_bossEnemyHealth[bossIndex] = std::max(
 		0.0f,
@@ -3670,7 +3675,11 @@ void WallScene::damageEnemy(size_t bossIndex, float damage)
 		m_enemyChaseRoutes[bossIndex].reset();
 		m_enemies[bossIndex]->setWallAvoidSide(0);
 		m_enemies[bossIndex]->setWallHit(false);
-		m_enemies[bossIndex]->stopMove();
+		const bool defeatedInAir = m_enemies[bossIndex]->isAirborne();
+		m_enemies[bossIndex]->onDefeated();
+		auto defeatedSrt = m_enemies[bossIndex]->getSRT();
+		defeatedSrt.pos.y = m_field->GetHeight2(defeatedSrt.pos);
+		m_enemies[bossIndex]->setSRT(defeatedSrt);
 
 		auto defeatedEnemyCollectible =
 			std::make_unique<CollectibleItem>(
@@ -3688,7 +3697,15 @@ void WallScene::damageEnemy(size_t bossIndex, float damage)
 		m_bossEnemyDamageBarDelay[bossIndex] = 0.0f;
 		for (size_t i = 0; i < m_followerCars.size(); ++i)
 			if (m_followerCars[i] && m_followerCarStates[i].attachedEnemyIndex == static_cast<int>(bossIndex))
+			{
+				if (defeatedInAir)
+				{
+					auto followerSrt = m_followerCars[i]->getSRT();
+					followerSrt.pos = defeatedSrt.pos;
+					m_followerCars[i]->setSRT(followerSrt);
+				}
 				releaseCombatFollower(i, true);
+			}
 	}
 }
 
@@ -3719,7 +3736,7 @@ void WallScene::updateAttachedFollowerAttacks(uint64_t deltaMicroseconds)
 		const bool validWall = targetWall >= 0 && targetWall < BREAKABLE_WALL_COUNT &&
 			m_breakableWallHealth[targetWall] > 0.0f;
 		if (!validEnemy && !validWall) { releaseCombatFollower(i, true); continue; }
-		const float thrownDamage = validEnemy ? static_cast<float>(enemy::getSettings().thrownCarDamage) : 1.0f;
+		const float thrownDamage = validEnemy ? static_cast<float>(m_enemies[targetEnemy]->settings().thrownCarDamage) : 1.0f;
 		const float damage = FollowerAttack::damageForElapsed(deltaMicroseconds, state.attackElapsedMicroseconds,
 			settings.attachedAttackIntervalSeconds, thrownDamage, settings.attachedAttackDamageMultiplier);
 		if (damage <= 0.0f) continue;
@@ -4033,7 +4050,6 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 	m_resultCollectedItemCount = 0;
 	m_gameTimer.reset();
 
-	const EnemySettings& enemySettings = enemy::getSettings();
 	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
@@ -4169,9 +4185,10 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 			m_walls[wcnt]->calcEqation();
 	}
 
-	// 各ステージクラスが指定した通常敵を配置する。
+	// 通常敵とWanderEnemyを共通の戦闘・運搬用配列へ配置する。
 	const auto& enemyStartPositions = stageSettings.enemies;
-	const size_t enemyCount = enemyStartPositions.size();
+	const auto& wanderRoutes = stageSettings.wanderRoutes;
+	const size_t enemyCount = enemyStartPositions.size() + wanderRoutes.size();
 	m_enemies.clear();
 	m_enemies.reserve(enemyCount);
 	m_enemyChaseRoutes.clear();
@@ -4184,10 +4201,26 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 
 	for (size_t bossIndex = 0; bossIndex < enemyCount; ++bossIndex)
 	{
-		std::unique_ptr<enemy> bossEnemy = std::make_unique<enemy>(this);
-		bossEnemy->init();
+		std::unique_ptr<enemy> bossEnemy;
+		Vector3 spawnPosition;
+		if (bossIndex < enemyStartPositions.size())
+		{
+			bossEnemy = std::make_unique<enemy>(this);
+			bossEnemy->init();
+			spawnPosition = enemyStartPositions[bossIndex];
+		}
+		else
+		{
+			const auto& route = wanderRoutes[bossIndex - enemyStartPositions.size()];
+			auto wander = std::make_unique<WanderEnemy>(this);
+			wander->init();
+			wander->setPatrolRoute(route);
+			spawnPosition = route.empty() ? Vector3(0, 0, 0) : route.front();
+			bossEnemy = std::move(wander);
+		}
+		const auto& enemySettings = bossEnemy->settings();
 		SRT bossSrt = bossEnemy->getSRT();
-		bossSrt.pos = enemyStartPositions[bossIndex];
+		bossSrt.pos = spawnPosition;
 		bossSrt.pos.y = m_field->GetHeight2(bossSrt.pos);
 		Vector3 bossToCenter = Vector3(0.0f, 0.0f, 0.0f) - bossSrt.pos;
 		bossToCenter.y = 0.0f;
