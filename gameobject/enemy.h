@@ -52,6 +52,14 @@ class enemy : public gameobject {
 public:
 	// 全方向の円形視界の半径は enemy.cpp の ENEMY_VISION_RANGE で調整する。
 	static float getVisionRange();
+	// 追跡対象の中心からこの距離を超えると追跡を解除する（XZ平面）。
+	static float getChaseReleaseDistance();
+	void setHomePosition(const Vector3& position) { m_homePosition = position; }
+	bool isReturningHome() const { return m_returningHome; }
+	void beginReturnHome();
+	TransportNavigation::Point getReturnHomeMove(uint64_t delta,
+		const GM31::GE::Collision::BoundingSphere& ownSphere,
+		const std::vector<TransportNavigation::Wall>& walls);
 	static const EnemySettings& getSettings();
 	static const EnemyAttackSettings& getAttackSettings();
 	// 戻り値: フォロワーの番号、-1はプレイヤー、-2は未発見。
@@ -127,6 +135,9 @@ public:
 	void updateJump(float groundHeight);
 
 private:
+	Vector3 m_homePosition{0, 0, 0};
+	bool m_returningHome{false};
+	TransportNavigation::Route m_returnRoute;
 	double m_attackElapsedSeconds = 0.0;
 	Vector3 m_move{ 0, 0, 0 };		// 移動量
 	Vector3 m_destrot{ 0, 0, 0 };	// 目標角度
