@@ -7,6 +7,7 @@
 #include "../system/commontypes.h"
 #include "../system/collision.h"
 #include "../system/TransportNavigation.h"
+#include "../system/EnemyNavigation.h"
 
 // 敵の数値は enemy.cpp の ENEMY_SETTINGS / ENEMY_VISION_RANGE で調整する。
 struct EnemySettings
@@ -62,10 +63,26 @@ public:
 		const std::vector<TransportNavigation::Wall>& walls);
 	static const EnemySettings& getSettings();
 	static const EnemyAttackSettings& getAttackSettings();
+	// 派生敵も同じ戦闘・運搬処理を使い、数値と移動だけを差し替える。
+	virtual const EnemySettings& settings() const { return getSettings(); }
+	virtual const EnemyAttackSettings& attackSettings() const { return getAttackSettings(); }
+	virtual float visionRange() const { return getVisionRange(); }
+	virtual float chaseReleaseDistance() const { return getChaseReleaseDistance(); }
+	virtual float movementDistance(uint64_t delta) const { return getChaseMoveDistance(delta); }
+	virtual float groundOffset() const { return 0.0f; }
+	virtual bool isAirborne() const { return false; }
+	virtual Vector3 safeGroundPosition() const { return m_srt.pos; }
+	virtual void onDefeated() { stopMove(); }
+	virtual TransportNavigation::Point navigate(uint64_t delta,
+		const GM31::GE::Collision::BoundingSphere& ownSphere,
+		const GM31::GE::Collision::BoundingSphere* target,
+		const std::vector<TransportNavigation::Wall>& walls,
+		EnemyNavigation::ChaseRoute& chaseRoute);
 	// 戻り値: フォロワーの番号、-1はプレイヤー、-2は未発見。
 	static int selectChaseTarget(int currentTarget, const Vector3& center,
 		const GM31::GE::Collision::BoundingSphere& playerSphere,
-		const std::vector<EnemyFollowerTarget>& followers);
+		const std::vector<EnemyFollowerTarget>& followers,
+		float vision = getVisionRange(), float releaseDistance = getChaseReleaseDistance());
 	// deltaMicrosecondsはゲーム更新と同じマイクロ秒。1回につき最大1台。
 	int updateFollowerAttack(uint64_t deltaMicroseconds, const Vector3& center,
 		const std::vector<EnemyFollowerTarget>& followers,
@@ -133,6 +150,10 @@ public:
 
 	// 1フレーム分のジャンプ処理と着地判定を行う
 	void updateJump(float groundHeight);
+
+protected:
+	const Vector3& homePosition() const { return m_homePosition; }
+	void finishReturnHome() { m_returningHome = false; m_returnRoute.reset(); stopMove(); }
 
 private:
 	Vector3 m_homePosition{0, 0, 0};

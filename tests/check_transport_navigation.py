@@ -7,6 +7,7 @@ import math
 import re
 import subprocess
 import tempfile
+from enemy_test_support import block
 
 root = Path(__file__).resolve().parent.parent
 scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
@@ -45,6 +46,12 @@ def positions(name, source=layouts):
     return result
 
 
+def wander_spawns(floor):
+    source=(root/'gameobject/WanderEnemy.cpp').read_text(encoding='utf-8-sig')
+    routes=block(source, f'const std::vector<std::vector<Vector3>> FLOOR{floor}_ROUTES')
+    points=re.findall(r'\{\s*\{\s*([-0-9.]+),\s*([-0-9.]+),\s*([-0-9.]+)\s*\}',routes)
+    return [f'{{{float(x)}f,{float(z)}f}}' for x,_,z in points]
+
 fixed = walls("FIXED_INTERIOR_WALL_SETTINGS")
 broken = walls("BREAKABLE_WALL_SETTINGS")
 assert len(fixed) == int(re.search(r"FIXED_INTERIOR_WALL_COUNT = (\d+)", header)[1])
@@ -64,7 +71,7 @@ fixture = "\n".join([
     "const std::vector<Wall> mapFixedWalls{ " + ",\n".join(perimeter + fixed) + " };",
     "const std::vector<Wall> mapBreakableWalls{ " + ",\n".join(broken) + " };",
     "const std::vector<Point> mapItems{ " + ",".join(positions("COLLECTIBLE_START_POSITIONS")) + " };",
-    "const std::vector<Point> mapEnemies{ " + ",".join(positions("ENEMY_START_POSITIONS", enemy)) + " };",
+    "const std::vector<Point> mapEnemies{ " + ",".join(positions("ENEMY_START_POSITIONS", enemy) + wander_spawns(3)) + " };",
     f"const Point mapBase{{ {base_x}f, {base_z}f }};",
     f"const Point mapExit{{ {exit_x}f, {exit_z}f }};",
 ])
@@ -85,7 +92,7 @@ fixture += "\n".join([
     "\nconst std::vector<Wall> stage2FixedWalls{ " + ",\n".join(perimeter + walls("STAGE2_FIXED_WALL_SETTINGS")) + " };",
     "const std::vector<Wall> stage2BreakableWalls{ " + ",".join(walls("STAGE2_BREAKABLE_WALL_SETTINGS")) + " };",
     "const std::vector<Point> stage2Items{ " + ",".join(positions("STAGE2_COLLECTIBLE_START_POSITIONS")) + " };",
-    "const std::vector<Point> stage2Enemies{ " + ",".join(positions("STAGE2_ENEMY_START_POSITIONS")) + " };",
+    "const std::vector<Point> stage2Enemies{ " + ",".join(positions("STAGE2_ENEMY_START_POSITIONS") + wander_spawns(2)) + " };",
 ])
 for name, pattern in (("stage2Base", r"2, Vector3\(([^)]+)\)"),
                       ("stage2Exit", r"2, Vector3\([^)]+\), Vector3\(([^)]+)\)")):

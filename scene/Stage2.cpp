@@ -1,4 +1,5 @@
 ﻿#include "Stage2.h"
+#include "../gameobject/WanderEnemy.h"
 
 namespace
 {
@@ -12,7 +13,7 @@ namespace
 		0.35f  // backgroundOpacity: 背景の暗さ（0〜1）
 	};
 
-	// map_4(2).png
+	// map_4(4).png
 	// Xは右、Zは下。
 	// 1マス = 50。
 	// 灰色の破壊壁は中心線に沿って厚さ25。
@@ -198,11 +199,9 @@ namespace
 	// =========================================================
 	const std::vector<Vector3> STAGE2_ENEMY_START_POSITIONS
 	{
-		Vector3(350.0f, 0.0f, -350.0f),
 		Vector3(50.0f, 0.0f, -250.0f),
 		Vector3(-100.0f, 0.0f, -200.0f),
 
-		Vector3(-400.0f, 0.0f, 50.0f),
 
 		Vector3(400.0f, 0.0f, 300.0f),
 		Vector3(300.0f, 0.0f, 400.0f),
@@ -211,7 +210,7 @@ namespace
 
 	// =========================================================
 	// ChaseEnemy
-	// 赤い六角形
+	// 青い六角形（赤い六角形の巡回路はWanderEnemy.cpp）
 	// =========================================================
 	const std::vector<Vector3> STAGE2_CHASE_ENEMY_START_POSITIONS
 	{
@@ -244,4 +243,5 @@ Stage2::Stage2()
 	}
 {
 	m_settings.intro = STAGE2_INTRO_SETTINGS;
+	m_settings.wanderRoutes = WanderEnemy::getPatrolRoutes(2);
 }

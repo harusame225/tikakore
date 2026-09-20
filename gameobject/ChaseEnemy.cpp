@@ -11,7 +11,7 @@ namespace
 	// 初期位置（X, Y, Z）。行を増減すると出現数も変わる。Yは地面に合わせる。
 	const std::vector<Vector3> CHASE_ENEMY_START_POSITIONS
 	{
-		Vector3(0.0f, 0.0f, 400.0f)
+		Vector3(-300.0f, 0.0f, 450.0f)
 	};
 }
 

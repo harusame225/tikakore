@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from enemy_test_support import enemy_logic
 
 root = Path(__file__).resolve().parent.parent
 def read(path):
@@ -29,6 +30,7 @@ def declaration(name):
 engine = r'''
 #pragma once
 #include <cstdint>
+constexpr float PI = 3.14159265358979323846f;
 struct Vector3 {
     float x{}, y{}, z{};
     Vector3() = default;
@@ -57,7 +59,8 @@ protected:
     SRT m_srt;
     IScene* m_ownerscene;
 };
-struct Sphere { Vector3 center{}; float radius{11.1733f}; };
+namespace GM31::GE::Collision { struct BoundingSphere { Vector3 center{}; float radius{11.1733f}; }; }
+using Sphere = GM31::GE::Collision::BoundingSphere;
 '''
 stubs = r'''
 #include <algorithm>
@@ -73,24 +76,15 @@ stubs = r'''
 #include "gameobject/FollowerCar.h"
 #include "system/Timer.h"
 #include "system/EnemyNavigation.h"
+#include "gameobject/WanderEnemy.h"
+#include "gameobject/ChaseEnemy.h"
 #include "scene/Stage1.h"
 #include "scene/Stage2.h"
 #include "scene/Stage3.h"
-constexpr float PI = 3.14159265358979323846f;
 float lengthXZ(Vector3 v) { return std::hypot(v.x, v.z); }
-ENEMY_TYPES
-class enemy : public gameobject {
-public:
-    void setHomePosition(const Vector3&) {}
-    using gameobject::gameobject;
-    static const EnemySettings& getSettings();
-    static const std::vector<Vector3>& getSpawnPositions();
-};
-class ChaseEnemy : public enemy {
-public:
-    using enemy::enemy;
-    static const std::vector<Vector3>& getSpawnPositions();
-};
+Sphere transformBSphere(const Sphere& local,const SRT& srt) {
+    return {srt.pos+local.center*srt.scale.x,local.radius*srt.scale.x};
+}
 PLAYER_TYPES
 class player : public gameobject { public: using gameobject::gameobject; static const PlayerThrowSettings& getThrowSettings(); };
 class wall : public gameobject {
@@ -124,6 +118,17 @@ DECLARATIONS
     Sphere m_localbsplayer{}, m_localbscollectible{};
     Camera m_camera;
     Particles m_collisionParticles;
+    void syncAttachedEnemies(const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
+        for (size_t followerIndex=0;followerIndex<m_followerCars.size();++followerIndex) {
+            auto& follower=m_followerCars[followerIndex];
+            if(!follower) continue;
+            auto& followerState=m_followerCarStates[followerIndex];
+            auto followerSrt=follower->getSRT();
+            const auto followerSphere=transformBSphere(m_localbsplayer,followerSrt);
+ATTACHED_POSE
+            follower->setSRT(followerSrt);
+        }
+    }
     void releaseCombatFollower(size_t,bool);
     void updateAttachedFollowerAttacks(uint64_t);
     void damageEnemy(size_t,float);
@@ -182,6 +187,18 @@ int main() {
             assert(stage2.breakableWalls[i].depth==25 && scene.m_breakableWallHealth[i]==15);
         }
         for (const auto& follower : scene.m_followerCarStates) assert(follower.hasDamagedBossThisThrow.size()==6);
+        for (size_t i=0; i<scene.m_enemies.size(); ++i) {
+            const auto* wander=dynamic_cast<WanderEnemy*>(scene.m_enemies[i].get());
+            assert((wander!=nullptr)==(i>=4));
+            assert(scene.m_bossEnemyHealth[i]==(wander ? 8 : 15));
+        }
+        assert(scene.m_enemies[4]->getSRT().pos.x==350 && scene.m_enemies[4]->getSRT().pos.z==-350);
+        assert(scene.m_enemies[5]->getSRT().pos.x==-400 && scene.m_enemies[5]->getSRT().pos.z==50);
+        scene.damageEnemy(4,7); assert(scene.m_bossEnemyHealth[4]==1);
+        scene.damageEnemy(4,.5f); scene.damageEnemy(4,.5f);
+        assert(scene.m_collectibleItems.back()->getRequiredFollowerCount()==3);
+        assert(scene.m_totalCollectibleItemCount==12 && scene.m_collectibleItems.size()==7);
+        scene.damageEnemy(4,10); assert(scene.m_collectibleItems.size()==7);
         scene.m_followerCars[3].reset();
         assert(scene.startStage(3,true));
         assert(dynamic_cast<Stage3*>(scene.m_stage.get()));
@@ -190,12 +207,62 @@ int main() {
         assert(scene.m_enemies.size()==5 && scene.m_bossEnemyHealth.size()==5);
         assert(scene.m_chaseEnemies.size()==ChaseEnemy::getSpawnPositions().size());
         assert(!scene.m_chaseEnemies.empty());
+        assert(scene.m_chaseEnemies[0]->getSRT().pos.x==-300 && scene.m_chaseEnemies[0]->getSRT().pos.z==450);
+        for (size_t i=0;i<scene.m_enemies.size();++i) {
+            const auto* wander=dynamic_cast<WanderEnemy*>(scene.m_enemies[i].get());
+            assert((wander!=nullptr)==(i>=3));
+            assert(scene.m_bossEnemyHealth[i]==(wander ? 8 : 15));
+        }
+        assert(scene.m_enemies[3]->getSRT().pos.x==-250 && scene.m_enemies[3]->getSRT().pos.z==350);
+        assert(scene.m_enemies[4]->getSRT().pos.x==250 && scene.m_enemies[4]->getSRT().pos.z==200);
         assert(scene.m_playerRespawnPosition.x==-250 && scene.m_playerRespawnPosition.z==-250);
         assert(scene.m_stageExitPosition.x==450 && scene.m_stageExitPosition.z==-450);
         assert(scene.m_gameTimer.getRemainingMilliseconds()==300000);
         for (int i=WallScene::BOUNDARY_WALL_COUNT;i<WallScene::WALLNUM;++i) {
             assert(scene.m_walls[i]->getheight()>0 && scene.m_walls[i]->getwidth()>0);
         }
+    }
+    // Airborne attachments keep damaging, and defeat/recall land on a safe side.
+    for(int mode=0;mode<3;++mode) {
+        assert(scene.startStage(2));
+        auto* wander=dynamic_cast<WanderEnemy*>(scene.m_enemies[4].get());
+        assert(wander);
+        wander->init();wander->setPatrolRoute({{-70,0,0},{70,0,0}});
+        auto pose=wander->getSRT();pose.pos={-70,0,0};wander->setSRT(pose);wander->setHomePosition(pose.pos);
+        const std::vector<TransportNavigation::Wall> walls{{{0,0},0,25,100,100,true}};
+        EnemyNavigation::ChaseRoute unused;
+        for(int i=0;i<2;++i) {
+            scene.m_followerCarStates[i].attachedEnemyIndex=4;
+            auto follower=scene.m_followerCars[i]->getSRT();follower.pos=pose.pos;scene.m_followerCars[i]->setSRT(follower);
+        }
+        bool jumped=false;
+        for(int frame=0;frame<500;++frame) {
+            const auto move=wander->navigate(16667,transformBSphere(scene.m_localbsplayer,wander->getSRT()),nullptr,walls,unused);
+            pose=wander->getSRT();pose.pos.x+=move.x;pose.pos.z+=move.z;pose.pos.y=wander->groundOffset();wander->setSRT(pose);
+            scene.syncAttachedEnemies(walls);
+            assert(scene.m_followerCarStates[0].attachedEnemyIndex==4);
+            assert(scene.m_followerCars[0]->getSRT().pos.y==pose.pos.y);
+            if(wander->isAirborne()) jumped=true;
+            if(wander->isAirborne() && std::abs(pose.pos.x)<5 && mode<2) {
+                scene.updateAttachedFollowerAttacks(700000);
+                assert(scene.m_bossEnemyHealth[4]==7); // Two half-damage attacks remain connected in the air.
+                if(mode==0) {
+                    scene.m_bossEnemyHealth[4]=.5f;
+                    scene.updateAttachedFollowerAttacks(700000);
+                    assert(scene.m_bossEnemyHealth[4]==0 && scene.m_collectibleItems.size()==7);
+                    const auto& cargo=*scene.m_collectibleItems.back();
+                    assert(cargo.getRequiredFollowerCount()==3 && cargo.getSRT().pos.y==0);
+                    assert(TransportNavigation::isClear({cargo.getSRT().pos.x,cargo.getSRT().pos.z},
+                        {cargo.getSRT().pos.x,cargo.getSRT().pos.z},17.88f,walls));
+                } else scene.releaseCombatFollower(0,false);
+                assert(scene.m_followerCarStates[0].attachedEnemyIndex==-1);
+                const auto landed=scene.m_followerCars[0]->getSRT().pos;
+                assert(landed.y==0 && TransportNavigation::isClear({landed.x,landed.z},{landed.x,landed.z},11.1733f,walls));
+                break;
+            }
+            if(jumped && !wander->isAirborne()) { assert(mode==2);break; }
+        }
+        assert(jumped);
     }
     scene.resetGame();
     scene.m_followerCarStates[0].attachedEnemyIndex=0;
@@ -271,11 +338,8 @@ declarations = declaration("BREAKABLE_WALL_COUNT") + "\n" + declarations
 declarations += "\n".join(declaration(n) for n in names if n != "BREAKABLE_WALL_COUNT")
 declarations += "\nusing StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
 configuration = scene[scene.index("namespace {"):scene.index("\n\t// 底面")] + "\n}\n"
-configuration += block(enemy_source, "namespace") + "\n"
-configuration += "\n".join(block(enemy_source, marker) for marker in
-    ("const EnemySettings& enemy::getSettings", "const std::vector<Vector3>& enemy::getSpawnPositions"))
-configuration += "\n" + block(chase_source, "namespace") + "\n"
-configuration += block(chase_source, "const std::vector<Vector3>& ChaseEnemy::getSpawnPositions")
+configuration += enemy_logic() + "\n"
+configuration += "void enemy::update(uint64_t) {}\nvoid enemy::draw(uint64_t) {}\nvoid enemy::dispose() {}\n"
 configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (1,2,3))
 configuration += "\n" + block(scene, "void updateBreakableWallHeight")
 configuration += "\n" + block(read("gameobject/player.cpp"), "namespace")
@@ -287,6 +351,7 @@ methods = "\n".join(block(scene, marker) for marker in
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
 for marker, code in {
+    "ATTACHED_POSE": block(scene[scene.index("if (followerState.attachedEnemyIndex >= 0 || followerState.attachedBreakableWallSlot >= 0)"):], "if (followerState.attachedEnemyIndex >= 0)"),
     "PLAYER_TYPES": block(read("gameobject/player.h"), "struct PlayerThrowSettings")+";",
     "ENEMY_TYPES": block(enemy_header,"struct EnemySettings")+";\n"+block(enemy_header,"struct EnemyAttackSettings")+";",
     "DECLARATIONS": declarations, "CONFIGURATION": configuration, "METHODS": methods
@@ -297,9 +362,9 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
     directory=Path(temporary)
     for folder in ("gameobject","system","scene"): (directory/folder).mkdir()
     (directory/"gameobject/gameobject.h").write_text(engine)
-    for name in ("IScene.h","commontypes.h"):
+    for name in ("IScene.h","commontypes.h","collision.h"):
         (directory/"system"/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
-    for name in ("CollectibleItem.cpp","CollectibleItem.h","FollowerCar.cpp","FollowerCar.h"):
+    for name in ("CollectibleItem.cpp","CollectibleItem.h","FollowerCar.cpp","FollowerCar.h","enemy.h","WanderEnemy.h","WanderEnemy.cpp","ChaseEnemy.h","ChaseEnemy.cpp"):
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
     for name in ("Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FloorIntro.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())
@@ -311,5 +376,5 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         "-Wno-unused-function","-Wno-unused-const-variable","-fsanitize=address,undefined",
         "-fno-omit-frame-pointer","-g","-I",temporary,str(directory/"check.cpp"),
         str(directory/"gameobject/CollectibleItem.cpp"),str(directory/"gameobject/FollowerCar.cpp"),
-        str(directory/"system/Timer.cpp"),"-o",str(executable)],check=True)
+        str(directory/"system/Timer.cpp"),str(directory/"gameobject/WanderEnemy.cpp"),str(directory/"gameobject/ChaseEnemy.cpp"),"-o",str(executable)],check=True)
     subprocess.run([str(executable)],check=True)

@@ -1,6 +1,7 @@
 ﻿#include "Stage3.h"
 #include "../gameobject/enemy.h"
 #include "../gameobject/ChaseEnemy.h"
+#include "../gameobject/WanderEnemy.h"
 
 namespace
 {
@@ -184,4 +185,5 @@ Stage3::Stage3()
     }
 {
 	m_settings.intro = STAGE3_INTRO_SETTINGS;
+	m_settings.wanderRoutes = WanderEnemy::getPatrolRoutes(3);
 }

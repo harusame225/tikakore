@@ -38,7 +38,7 @@ assert delivery.rstrip().endswith("}")
 delivery = delivery.rstrip()[:-1]
 minimum = re.search(r"const int requiredFollowerCount =[^;]+;", scene)[0]
 reset = block(scene, "void WallScene::initializeStage(")
-reset_progress = reset[reset.index("{") + 1:reset.index("\n\tconst EnemySettings&")]
+reset_progress = reset[reset.index("{") + 1:reset.index("\n\tconst GameplayCameraSettings&")]
 reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size\(\)[^;]+;", reset)[0]
 progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
 progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame(")
