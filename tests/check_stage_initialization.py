@@ -129,6 +129,14 @@ ATTACHED_POSE
             follower->setSRT(followerSrt);
         }
     }
+    void moveEnemy(size_t bossIndex,uint64_t delta,const std::vector<TransportNavigation::Wall>& walls) {
+        auto& bossEnemy=m_enemies[bossIndex];
+        auto pose=bossEnemy->getSRT();
+        const auto move=bossEnemy->navigate(delta,transformBSphere(m_localbsplayer,pose),nullptr,walls,m_enemyChaseRoutes[bossIndex]);
+        Vector3 jumpStartPosition;
+JUMP_RELEASE
+        pose.pos.x+=move.x;pose.pos.z+=move.z;pose.pos.y=bossEnemy->groundOffset();bossEnemy->setSRT(pose);
+    }
     void releaseCombatFollower(size_t,bool);
     void updateAttachedFollowerAttacks(uint64_t);
     void damageEnemy(size_t,float);
@@ -222,47 +230,48 @@ int main() {
             assert(scene.m_walls[i]->getheight()>0 && scene.m_walls[i]->getwidth()>0);
         }
     }
-    // Airborne attachments keep damaging, and defeat/recall land on a safe side.
-    for(int mode=0;mode<3;++mode) {
+    // All passengers detach at takeoff, including a jump completed in one frame.
+    for(uint64_t delta:{16667ULL,1000000ULL}) {
         assert(scene.startStage(2));
         auto* wander=dynamic_cast<WanderEnemy*>(scene.m_enemies[4].get());
         assert(wander);
         wander->init();wander->setPatrolRoute({{-70,0,0},{70,0,0}});
         auto pose=wander->getSRT();pose.pos={-70,0,0};wander->setSRT(pose);wander->setHomePosition(pose.pos);
         const std::vector<TransportNavigation::Wall> walls{{{0,0},0,25,100,100,true}};
-        EnemyNavigation::ChaseRoute unused;
+        const auto count=scene.getLivingFollowerCount();
         for(int i=0;i<2;++i) {
             scene.m_followerCarStates[i].attachedEnemyIndex=4;
+            scene.m_followerCarStates[i].attackElapsedMicroseconds=699999;
             auto follower=scene.m_followerCars[i]->getSRT();follower.pos=pose.pos;scene.m_followerCars[i]->setSRT(follower);
         }
-        bool jumped=false;
+        scene.m_followerCarStates[2].attachedEnemyIndex=0;
+        auto other=scene.m_followerCars[2]->getSRT();other.pos=scene.m_enemies[0]->getSRT().pos;scene.m_followerCars[2]->setSRT(other);
+        Vector3 takeoff;
+        bool detached=false;
         for(int frame=0;frame<500;++frame) {
-            const auto move=wander->navigate(16667,transformBSphere(scene.m_localbsplayer,wander->getSRT()),nullptr,walls,unused);
-            pose=wander->getSRT();pose.pos.x+=move.x;pose.pos.z+=move.z;pose.pos.y=wander->groundOffset();wander->setSRT(pose);
+            takeoff=wander->getSRT().pos;
+            scene.moveEnemy(4,delta,walls);
             scene.syncAttachedEnemies(walls);
-            assert(scene.m_followerCarStates[0].attachedEnemyIndex==4);
-            assert(scene.m_followerCars[0]->getSRT().pos.y==pose.pos.y);
-            if(wander->isAirborne()) jumped=true;
-            if(wander->isAirborne() && std::abs(pose.pos.x)<5 && mode<2) {
-                scene.updateAttachedFollowerAttacks(700000);
-                assert(scene.m_bossEnemyHealth[4]==7); // Two half-damage attacks remain connected in the air.
-                if(mode==0) {
-                    scene.m_bossEnemyHealth[4]=.5f;
-                    scene.updateAttachedFollowerAttacks(700000);
-                    assert(scene.m_bossEnemyHealth[4]==0 && scene.m_collectibleItems.size()==7);
-                    const auto& cargo=*scene.m_collectibleItems.back();
-                    assert(cargo.getRequiredFollowerCount()==3 && cargo.getSRT().pos.y==0);
-                    assert(TransportNavigation::isClear({cargo.getSRT().pos.x,cargo.getSRT().pos.z},
-                        {cargo.getSRT().pos.x,cargo.getSRT().pos.z},17.88f,walls));
-                } else scene.releaseCombatFollower(0,false);
-                assert(scene.m_followerCarStates[0].attachedEnemyIndex==-1);
-                const auto landed=scene.m_followerCars[0]->getSRT().pos;
-                assert(landed.y==0 && TransportNavigation::isClear({landed.x,landed.z},{landed.x,landed.z},11.1733f,walls));
-                break;
-            }
-            if(jumped && !wander->isAirborne()) { assert(mode==2);break; }
+            if(scene.m_followerCarStates[0].attachedEnemyIndex<0) {detached=true;break;}
         }
-        assert(jumped);
+        assert(detached && wander->isAirborne()==(delta==16667));
+        Vector3 consumed;assert(!wander->consumeJumpStart(consumed));
+        assert(scene.getLivingFollowerCount()==count);
+        assert(scene.m_followerCarStates[2].attachedEnemyIndex==0);
+        scene.updateAttachedFollowerAttacks(700000);
+        assert(scene.m_bossEnemyHealth[4]==8);
+        for(int frame=0;frame<150;++frame) {
+            for(int i=0;i<2;++i) {
+                const auto& state=scene.m_followerCarStates[i];
+                assert(state.attachedEnemyIndex==-1 && state.attachedBreakableWallSlot==-1);
+                assert(state.isWaitingForRecall && !state.isThrown && state.attackElapsedMicroseconds==0);
+                const auto pos=scene.m_followerCars[i]->getSRT().pos;
+                assert(std::hypot(pos.x-takeoff.x,pos.z-takeoff.z)<.001f && pos.y==0);
+            }
+            scene.moveEnemy(4,16667,walls);scene.syncAttachedEnemies(walls);
+        }
+        scene.recall({takeoff.x,0,takeoff.z},1,false);
+        assert(!scene.m_followerCarStates[0].isWaitingForRecall && !scene.m_followerCarStates[1].isWaitingForRecall);
     }
     scene.resetGame();
     scene.m_followerCarStates[0].attachedEnemyIndex=0;
@@ -351,6 +360,7 @@ methods = "\n".join(block(scene, marker) for marker in
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
 for marker, code in {
+    "JUMP_RELEASE": block(scene,"if (bossEnemy->consumeJumpStart(jumpStartPosition))"),
     "ATTACHED_POSE": block(scene[scene.index("if (followerState.attachedEnemyIndex >= 0 || followerState.attachedBreakableWallSlot >= 0)"):], "if (followerState.attachedEnemyIndex >= 0)"),
     "PLAYER_TYPES": block(read("gameobject/player.h"), "struct PlayerThrowSettings")+";",
     "ENEMY_TYPES": block(enemy_header,"struct EnemySettings")+";\n"+block(enemy_header,"struct EnemyAttackSettings")+";",

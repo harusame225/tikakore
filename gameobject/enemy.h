@@ -71,6 +71,7 @@ public:
 	virtual float movementDistance(uint64_t delta) const { return getChaseMoveDistance(delta); }
 	virtual float groundOffset() const { return 0.0f; }
 	virtual bool isAirborne() const { return false; }
+	virtual bool consumeJumpStart(Vector3&) { return false; }
 	virtual Vector3 safeGroundPosition() const { return m_srt.pos; }
 	virtual void onDefeated() { stopMove(); }
 	virtual TransportNavigation::Point navigate(uint64_t delta,
