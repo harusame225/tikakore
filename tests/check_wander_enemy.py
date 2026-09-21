@@ -115,6 +115,48 @@ void pursuitAndReturn() {
     assert(w.updateFollowerAttack(1,{},{{0,{{20,0,0},5}}},{})==0);
     w.init();assert(!w.isReturningHome() && !w.isAirborne() && w.groundOffset()==0);
 }
+void returnAroundWalls() {
+    for(bool gate:{false,true}) {
+        const std::vector<Wall> walls = gate ? std::vector<Wall>{
+            {{0,0},0,50,180,100,false},{{-90,0},0,25,500,100,true}}
+            : std::vector<Wall>{{{0,0},0,50,180,100,false}};
+        WanderEnemy w(nullptr);spawn(w,{{-180,0,0},{-180,0,150}});
+        auto p=w.getSRT();p.pos={180,0,0};w.setSRT(p);
+        w.beginReturnHome();
+        bool jumped=false,detoured=false;
+        for(int i=0;i<2000 && w.isReturningHome();++i) {
+            tick(w,walls);
+            jumped |= w.isAirborne();detoured |= std::abs(w.getSRT().pos.z)>100;
+            assert(!TransportNavigation::intersects({w.getSRT().pos.x,w.getSRT().pos.z},
+                {w.getSRT().pos.x,w.getSRT().pos.z},walls[0],sphere(w).radius));
+        }
+        assert(!w.isReturningHome() && length(w.getSRT().pos-Vector3(-180,0,0))<.11f);
+        assert(detoured && jumped==gate);
+        tick(w,walls);assert(w.getSRT().pos.z>0); // Resume patrol.
+    }
+    // The narrow gate between the outer boundary and a fixed wall is the short return route.
+    {
+        WanderEnemy w(nullptr);spawn(w,WanderEnemy::getPatrolRoutes(2).front());
+        auto p=w.getSRT();p.pos={100,0,-450};w.setSRT(p);w.beginReturnHome();
+        bool jumped=false;float travelled=0;
+        for(int i=0;i<2000 && w.isReturningHome();++i) {
+            const auto move=tick(w,floor2Walls);travelled+=std::hypot(move.x,move.z);jumped|=w.isAirborne();
+        }
+        assert(!w.isReturningHome() && jumped && travelled<350);
+    }
+    // Actual floors: return from every patrol corner with intact breakable walls.
+    for(int floor:{2,3}) for(const auto& route:WanderEnemy::getPatrolRoutes(floor)) {
+        const auto& walls=floor==2 ? floor2Walls:floor3Walls;
+        for(size_t point=1;point<route.size();++point) {
+            WanderEnemy w(nullptr);spawn(w,route);
+            auto p=w.getSRT();p.pos=route[point];w.setSRT(p);w.beginReturnHome();
+            for(int i=0;i<8000 && w.isReturningHome();++i) tick(w,walls);
+            if(w.isReturningHome()) std::cerr<<"Stuck floor "<<floor<<" point "<<point<<" at "<<w.getSRT().pos.x<<","<<w.getSRT().pos.z<<"\n";
+            assert(!w.isReturningHome() && length(w.getSRT().pos-route.front())<.11f);
+        }
+    }
+    std::cout<<"Wander return: fixed-wall detours, breakable-wall jumps, patrol resume and both real floors passed.\n";
+}
 void jumpEdges() {
     for(float height:{100.0f,230.0f}) {
         std::vector<Wall> walls{{{0,0},PI*.2f,30,130,height,true}};
@@ -165,7 +207,7 @@ int main(int argc,char**) {
         std::cout<<"WanderEnemy independent cpp settings passed.\n";
     } else {
         static_assert(std::is_base_of_v<enemy,WanderEnemy>);
-        pursuitAndReturn();patrols();jumpEdges();
+        pursuitAndReturn();patrols();jumpEdges();returnAroundWalls();
         std::cout<<"WanderEnemy: all four image routes loop twice, pursuit/return, jumps, boundary safety and resets passed.\n";
     }
 }
