@@ -28,7 +28,7 @@ namespace TransportNavigation
 		float depth{};
 		// XZ経路には影響せず、WanderEnemyのジャンプで使う。
 		float height{};
-		bool jumpable{true};
+		bool jumpable{false};
 		bool operator==(const Wall& other) const
 		{
 			return center == other.center && rotationY == other.rotationY &&

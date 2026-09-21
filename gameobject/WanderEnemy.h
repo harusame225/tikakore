@@ -17,6 +17,7 @@ public:
     float movementDistance(uint64_t delta) const override;
     float groundOffset() const override { return m_jumpOffset; }
     bool isAirborne() const override { return m_jumping; }
+    bool consumeJumpStart(Vector3& takeoffPosition) override;
     Vector3 safeGroundPosition() const override;
     void onDefeated() override;
     TransportNavigation::Point navigate(uint64_t delta,
@@ -30,6 +31,7 @@ private:
     size_t m_nextPoint{1};
     bool m_wasChasing{false};
     bool m_jumping{false};
+    bool m_jumpStartPending{false};
     double m_jumpElapsed{};
     float m_jumpOffset{}, m_jumpPeak{};
     Vector3 m_jumpStart{}, m_jumpEnd{};

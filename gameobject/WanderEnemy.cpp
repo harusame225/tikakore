@@ -121,6 +121,7 @@ void WanderEnemy::init()
     m_patrolPoints.clear();
     m_nextPoint = 1;
     m_wasChasing = m_jumping = false;
+    m_jumpStartPending = false;
     m_jumpElapsed = 0;
     m_jumpOffset = m_jumpPeak = 0;
     stopMove();
@@ -140,10 +141,19 @@ Vector3 WanderEnemy::safeGroundPosition() const
         ? m_jumpStart : m_jumpEnd;
 }
 
+bool WanderEnemy::consumeJumpStart(Vector3& takeoffPosition)
+{
+    if (!m_jumpStartPending) return false;
+    m_jumpStartPending = false;
+    takeoffPosition = m_jumpStart;
+    return true;
+}
+
 void WanderEnemy::onDefeated()
 {
     m_srt.pos = safeGroundPosition();
     m_jumping = false;
+    m_jumpStartPending = false;
     m_jumpOffset = 0;
     stopMove();
 }
@@ -223,7 +233,7 @@ TransportNavigation::Point WanderEnemy::stepOrJump(uint64_t delta, Vector3 goal,
     if (TransportNavigation::isClear(start, next, ownSphere.radius, walls))
         return {direction.x * step, direction.z * step};
 
-    // 白線上で最初に着地できる場所を探す。外周壁は飛び越えない。
+    // 白線上で最初に着地できる場所を探す。壊せる壁だけ飛び越える。
     const float maximum = std::min(distance, std::max(WANDER_MAX_JUMP_DISTANCE, 0.0f));
     const float stride = std::max(WANDER_LANDING_SEARCH_STEP, 0.1f);
     const float clearance = std::max(WANDER_JUMP_CLEARANCE, 0.0f);
@@ -246,6 +256,8 @@ TransportNavigation::Point WanderEnemy::stepOrJump(uint64_t delta, Vector3 goal,
             m_jumpPeak = std::max(WANDER_JUMP_HEIGHT, wallHeight + ownSphere.radius + clearance);
             m_jumpElapsed = 0;
             m_jumping = true;
+            // 同一フレームで着地しても離陸地点で接続を解除できるよう保持する。
+            m_jumpStartPending = true;
             return advanceJump(delta);
         }
         if (length >= maximum) break;

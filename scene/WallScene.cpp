@@ -1316,6 +1316,8 @@ void WallScene::update(uint64_t deltatime)
 
 	// 壁データを作る
 	std::vector<WallData> walldatas{};
+	std::vector<bool> wallJumpable;
+	wallJumpable.reserve(WALLNUM);
 	walldatas.reserve(WALLNUM);
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
@@ -1338,6 +1340,7 @@ void WallScene::update(uint64_t deltatime)
 		wd.rot = m_walls[wcnt]->getSRT().rot;
 		wd.pwallobj = m_walls[wcnt].get();
 		walldatas.push_back(wd);
+		wallJumpable.push_back(breakableWallSlot >= 0);
 	}
 
 	// プレイヤー更新前の状態
@@ -1483,7 +1486,7 @@ void WallScene::update(uint64_t deltatime)
 		enemyNavigationWalls.push_back({
 			{ wallData.pos.x, wallData.pos.z },
 			wallData.rot.y, wallData.width, wallData.depth, wallData.height,
-			wallIndex >= BOUNDARY_WALL_COUNT }); // 外周4枚はジャンプ不可。
+			wallJumpable[wallIndex] }); // 除外済みの壁データと同じ順序。壊せる壁のみ。
 	}
 
 	// ChaseEnemyは発見状態に関係なく、常にプレイヤーの境界球へ追跡する。
@@ -1600,6 +1603,21 @@ void WallScene::update(uint64_t deltatime)
 		const TransportNavigation::Point routeMove = bossEnemy->navigate(
 			deltatime, beforeBossSphere, hasChaseTarget ? &chaseTargetSphere : nullptr,
 			enemyNavigationWalls, m_enemyChaseRoutes[bossIndex]);
+		Vector3 jumpStartPosition;
+		if (bossEnemy->consumeJumpStart(jumpStartPosition))
+		{
+			// 接続車は離陸地点で呼び戻し待ちにし、継続攻撃も解除する。
+			for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+			{
+				if (!m_followerCars[followerIndex] ||
+					m_followerCarStates[followerIndex].attachedEnemyIndex != static_cast<int>(bossIndex)) continue;
+				releaseCombatFollower(followerIndex, true);
+				auto waitingSrt = m_followerCars[followerIndex]->getSRT();
+				waitingSrt.pos = jumpStartPosition;
+				waitingSrt.pos.y = m_field->GetHeight2(waitingSrt.pos);
+				m_followerCars[followerIndex]->setSRT(waitingSrt);
+			}
+		}
 		const Vector3 bossMove(routeMove.x, 0.0f, routeMove.z);
 
 		// 壁角の経由地点まで進む。見た目の回転を移動へ戻さず、左右の揺れを防ぐ。

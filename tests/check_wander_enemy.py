@@ -13,13 +13,14 @@ engine = next(ast.literal_eval(n.value) for n in module.body if isinstance(n,ast
               and any(isinstance(t,ast.Name) and t.id=='engine' for t in n.targets))
 def map_walls(floor):
     source=(root/f'scene/Stage{floor}.cpp').read_text(encoding='utf-8-sig')
-    source=block(source,'const std::vector<FixedWallSettings>') + block(source,'const std::vector<BreakableWallSettings>')
+    sources=[(block(source,'const std::vector<FixedWallSettings>'),'false'), (block(source,'const std::vector<BreakableWallSettings>'),'true')]
     result=['{{0,-500},0,1004,2,100,false}', '{{0,500},0,1004,2,100,false}',
             '{{-500,0},PI*.5f,1004,2,100,false}', '{{500,0},PI*.5f,1004,2,100,false}']
     pattern=r'Vector3\(([^)]+)\),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^,}]+)'
-    for pos,rot,width,height,depth in re.findall(pattern,source):
-        x,_,z=pos.split(',')
-        result.append('{{'+x+','+z+'},'+','.join([rot,width,depth,height,'true'])+'}')
+    for source,jumpable in sources:
+        for pos,rot,width,height,depth in re.findall(pattern,source):
+            x,_,z=pos.split(',')
+            result.append('{{'+x+','+z+'},'+','.join([rot,width,depth,height,jumpable])+'}')
     return 'const std::vector<Wall> floor'+str(floor)+'Walls{'+','.join(result)+'};'
 
 harness=r'''
@@ -140,6 +141,15 @@ void jumpEdges() {
     const std::vector<Wall> boundary{{{0,0},0,2,1000,100,false}};
     for(int i=0;i<300;++i) { tick(w,boundary);assert(!w.isAirborne()); }
     assert(w.getSRT().pos.x<0);
+    // An interior fixed wall and a fixed wall behind a breakable gate both forbid jumping.
+    for(const std::vector<Wall>& walls : std::vector<std::vector<Wall>>{
+        {{{0,0},0,50,150,100,false}},
+        {{{-30,0},0,25,150,100,true},{{0,0},0,25,150,100,false}}}) {
+        spawn(w,{{-100,0,0},{100,0,0}});
+        for(int i=0;i<300;++i) { tick(w,walls);assert(!w.isAirborne()); }
+        assert(w.getSRT().pos.x<0);
+        Vector3 takeoff;assert(!w.consumeJumpStart(takeoff));
+    }
     w.setPatrolRoute({});tick(w,{}); // Empty route is safe.
 }
 int main(int argc,char**) {
