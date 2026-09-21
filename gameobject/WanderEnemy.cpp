@@ -24,6 +24,68 @@ namespace
     constexpr float WANDER_JUMP_ASCENT_RATIO = 0.25f;
     constexpr float WANDER_JUMP_DESCENT_START = 0.75f;
 
+    // 固定壁を避ける可視グラフ。破壊壁は辺を遮らないが、経由地点には選ばない。
+    // 固定壁の角が破壊壁に埋まる配置でも、安全な着地点を結んで帰還できる。
+    std::vector<TransportNavigation::Point> planHomePath(
+        TransportNavigation::Point start, TransportNavigation::Point home, float radius,
+        const std::vector<TransportNavigation::Wall>& walls)
+    {
+        using namespace TransportNavigation;
+        std::vector<Wall> fixedWalls;
+        for (const auto& wall : walls)
+            if (!wall.jumpable) fixedWalls.push_back(wall);
+        if (!isClear(start, start, radius, walls) || !isClear(home, home, radius, walls)) return {};
+        if (isClear(start, home, radius, fixedWalls)) return {home};
+        std::vector<Point> points{start, home};
+        const float margin = radius + std::max(WANDER_JUMP_CLEARANCE, 0.0f) + WANDER_WAYPOINT_TOLERANCE;
+        for (const auto& wall : walls)
+        {
+            const float halfWidth = std::abs(wall.width) * 0.5f + margin;
+            const float halfDepth = std::abs(wall.depth) * 0.5f + margin;
+            // 壁の両端に加え、外周・固定壁に挟まれた破壊壁を越える入口と出口も候補にする。
+            const Point localPoints[] = {{-halfWidth,-halfDepth},{-halfWidth,halfDepth},
+                {halfWidth,-halfDepth},{halfWidth,halfDepth},
+                {-halfWidth,0},{halfWidth,0},{0,-halfDepth},{0,halfDepth}};
+            for (const Point local : localPoints)
+            {
+                const Point point = toWorld(local, wall);
+                if (isClear(point, point, margin - WANDER_WAYPOINT_TOLERANCE, walls)) points.push_back(point);
+            }
+        }
+        const size_t count = points.size();
+        std::vector<float> costs(count, std::numeric_limits<float>::max());
+        std::vector<size_t> previous(count, count);
+        std::vector<bool> visited(count, false);
+        costs[0] = 0;
+        for (size_t iteration = 0; iteration < count; ++iteration)
+        {
+            size_t current = count;
+            for (size_t i = 0; i < count; ++i)
+                if (!visited[i] && costs[i] < std::numeric_limits<float>::max() &&
+                    (current == count || costs[i] < costs[current])) current = i;
+            if (current == count) return {};
+            if (current == 1) break;
+            visited[current] = true;
+            for (size_t next = 0; next < count; ++next)
+            {
+                const float cost = costs[current] + distance(points[current], points[next]);
+                if (!visited[next] && cost < costs[next] && isClear(points[current], points[next], radius, fixedWalls))
+                {
+                    costs[next] = cost;
+                    previous[next] = current;
+                }
+            }
+        }
+        std::vector<Point> path;
+        for (size_t i = 1; i != 0; i = previous[i])
+        {
+            if (i >= count) return {};
+            path.push_back(points[i]);
+        }
+        std::reverse(path.begin(), path.end());
+        return path;
+    }
+
     // 各列の先頭が赤い六角形の初期位置。末尾から先頭へ戻る閉じた巡回路。
     // 地下2階: map_4(4).png。2体が同じ白線を別の位置から一周する。
     const std::vector<std::vector<Vector3>> FLOOR2_ROUTES
@@ -120,6 +182,9 @@ void WanderEnemy::init()
     m_srt.scale = Vector3(scale, scale, scale);
     m_patrolPoints.clear();
     m_nextPoint = 1;
+    m_homePath.clear();
+    m_homeWalls.clear();
+    m_homePathPlanned = false;
     m_wasChasing = m_jumping = false;
     m_jumpStartPending = false;
     m_jumpElapsed = 0;
@@ -164,13 +229,14 @@ TransportNavigation::Point WanderEnemy::navigate(uint64_t delta,
     const std::vector<TransportNavigation::Wall>& walls,
     EnemyNavigation::ChaseRoute& chaseRoute)
 {
-    (void)chaseRoute; // 巡回・追跡とも直進し、途中の壁はジャンプする。
+    (void)chaseRoute; // 帰還経路は巡回・追跡用と分けて保持する。
     if (target) m_wasChasing = true;
     else if (m_wasChasing)
     {
         m_wasChasing = false;
         m_nextPoint = m_patrolPoints.size() > 1 ? 1 : 0;
         beginReturnHome();
+        m_homePathPlanned = false;
     }
     if (m_jumping) return advanceJump(delta);
     if (isReturningHome())
@@ -179,9 +245,30 @@ TransportNavigation::Point WanderEnemy::navigate(uint64_t delta,
         if (std::hypot(offset.x, offset.z) <= WANDER_WAYPOINT_TOLERANCE)
         {
             finishReturnHome();
+            m_homePath.clear();
+            m_homePathPlanned = false;
             return {offset.x, offset.z};
         }
-        return stepOrJump(delta, homePosition(), ownSphere, walls);
+        const TransportNavigation::Point start{ownSphere.center.x, ownSphere.center.z};
+        const TransportNavigation::Point home{homePosition().x, homePosition().z};
+        if (!m_homePathPlanned || walls != m_homeWalls)
+        {
+            m_homePath = planHomePath(start, home, ownSphere.radius, walls);
+            m_homeWalls = walls;
+            m_homePathPlanned = true;
+        }
+        while (!m_homePath.empty() &&
+            TransportNavigation::distance(start, m_homePath.front()) <= WANDER_WAYPOINT_TOLERANCE)
+            m_homePath.erase(m_homePath.begin());
+        if (m_homePath.empty()) return {};
+        const auto waypoint = m_homePath.front();
+        const auto move = stepOrJump(delta, {waypoint.x, m_srt.pos.y, waypoint.z}, ownSphere, walls);
+        if (move.x != 0 || move.z != 0 || m_jumping || movementDistance(delta) <= 0) return move;
+
+        // 曲がり角が破壊壁の中など、安全な着地点がない区間だけ地上経路へ切り替える。
+        m_homePath = TransportNavigation::Route::plan(start, home, ownSphere.radius, walls);
+        if (m_homePath.empty()) m_homePathPlanned = false;
+        return {};
     }
     if (target)
     {

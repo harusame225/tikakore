@@ -29,6 +29,9 @@ public:
 private:
     std::vector<Vector3> m_patrolPoints;
     size_t m_nextPoint{1};
+    std::vector<TransportNavigation::Point> m_homePath;
+    std::vector<TransportNavigation::Wall> m_homeWalls;
+    bool m_homePathPlanned{false};
     bool m_wasChasing{false};
     bool m_jumping{false};
     bool m_jumpStartPending{false};
