@@ -81,6 +81,7 @@ stubs = r'''
 #include "scene/Stage1.h"
 #include "scene/Stage2.h"
 #include "scene/Stage3.h"
+#include "scene/Stage4.h"
 float lengthXZ(Vector3 v) { return std::hypot(v.x, v.z); }
 Sphere transformBSphere(const Sphere& local,const SRT& srt) {
     return {srt.pos+local.center*srt.scale.x,local.radius*srt.scale.x};
@@ -147,6 +148,7 @@ JUMP_RELEASE
     void initializeStage1();
     void initializeStage2();
     void initializeStage3();
+    void initializeStage4();
     void initializeStage(std::unique_ptr<Stage>);
     bool startStage(int, bool carryFollowers = false);
     size_t getLivingFollowerCount() const;
@@ -184,15 +186,27 @@ int main() {
         scene.m_followerCars[11].reset();
         assert(scene.startStage(2,true));
         assert(dynamic_cast<Stage2*>(scene.m_stage.get()));
-        assert(scene.m_stageNumber==2 && scene.m_totalCollectibleItemCount==12);
+        assert(scene.m_stageNumber==2 && scene.m_totalCollectibleItemCount==4);
+        assert(scene.m_enemies.empty() && scene.m_collectibleItems.size()==4 && scene.m_chaseEnemies.size()==1);
+        assert(scene.m_chaseEnemies[0]->getSRT().pos.x==450 && scene.m_chaseEnemies[0]->getSRT().pos.z==-50);
+        assert(scene.getLivingFollowerCount()==18 && scene.m_gameTimer.getRemainingMilliseconds()==300000);
+        assert(scene.m_playerRespawnPosition.x==0 && scene.m_playerRespawnPosition.z==400);
+        assert(scene.m_stageExitPosition.x==0 && scene.m_stageExitPosition.z==-450);
+        const auto& stage2=scene.m_stage->getSettings();
+        assert(stage2.fixedWalls.size()==24 && stage2.breakableWalls.size()==9 && stage2.wanderRoutes.empty());
+        for(const auto& wall:stage2.breakableWalls) assert(wall.depth==25 && wall.durability==15);
+        for(const auto& state:scene.m_followerCarStates) assert(state.hasDamagedBossThisThrow.empty());
+        assert(scene.startStage(3,true));
+        assert(dynamic_cast<Stage3*>(scene.m_stage.get()));
+        assert(scene.m_stageNumber==3 && scene.m_totalCollectibleItemCount==12);
         assert(scene.m_enemies.size()==6 && scene.m_collectibleItems.size()==6 && scene.m_chaseEnemies.size()==1);
         assert(scene.getLivingFollowerCount()==18 && scene.m_gameTimer.getRemainingMilliseconds()==300000);
         assert(scene.m_playerRespawnPosition.x==0 && scene.m_playerRespawnPosition.z==50);
         assert(scene.m_stageExitPosition.x==-50 && scene.m_stageExitPosition.z==-450);
-        const auto& stage2 = scene.m_stage->getSettings();
-        assert(stage2.fixedWalls.size()==24 && stage2.breakableWalls.size()==8);
-        for (size_t i=0;i<stage2.breakableWalls.size();++i) {
-            assert(stage2.breakableWalls[i].depth==25 && scene.m_breakableWallHealth[i]==15);
+        const auto& stage3 = scene.m_stage->getSettings();
+        assert(stage3.fixedWalls.size()==24 && stage3.breakableWalls.size()==8);
+        for (size_t i=0;i<stage3.breakableWalls.size();++i) {
+            assert(stage3.breakableWalls[i].depth==25 && scene.m_breakableWallHealth[i]==15);
         }
         for (const auto& follower : scene.m_followerCarStates) assert(follower.hasDamagedBossThisThrow.size()==6);
         for (size_t i=0; i<scene.m_enemies.size(); ++i) {
@@ -208,10 +222,10 @@ int main() {
         assert(scene.m_totalCollectibleItemCount==12 && scene.m_collectibleItems.size()==7);
         scene.damageEnemy(4,10); assert(scene.m_collectibleItems.size()==7);
         scene.m_followerCars[3].reset();
-        assert(scene.startStage(3,true));
-        assert(dynamic_cast<Stage3*>(scene.m_stage.get()));
+        assert(scene.startStage(4,true));
+        assert(dynamic_cast<Stage4*>(scene.m_stage.get()));
         assert(scene.getLivingFollowerCount()==17 && scene.m_followerCars.size()==17);
-        assert(scene.m_stageNumber==3 && scene.m_totalCollectibleItemCount==12);
+        assert(scene.m_stageNumber==4 && scene.m_totalCollectibleItemCount==12);
         assert(scene.m_enemies.size()==5 && scene.m_bossEnemyHealth.size()==5);
         assert(scene.m_chaseEnemies.size()==ChaseEnemy::getSpawnPositions().size());
         assert(!scene.m_chaseEnemies.empty());
@@ -232,7 +246,7 @@ int main() {
     }
     // All passengers detach at takeoff, including a jump completed in one frame.
     for(uint64_t delta:{16667ULL,1000000ULL}) {
-        assert(scene.startStage(2));
+        assert(scene.startStage(3));
         auto* wander=dynamic_cast<WanderEnemy*>(scene.m_enemies[4].get());
         assert(wander);
         wander->init();wander->setPatrolRoute({{-70,0,0},{70,0,0}});
@@ -316,7 +330,7 @@ int main() {
     assert(scene.m_breakableWallHealth[0]==0 && wall.getheight()==0);
     assert(scene.m_followerCarStates[4].attachedBreakableWallSlot==-1);
     scene.m_followerCarStates[5].attachedEnemyIndex=0;
-    scene.startStage(2,true);
+    scene.startStage(3,true);
     for (const auto& state:scene.m_followerCarStates) {
         assert(state.attachedEnemyIndex==-1 && state.attachedBreakableWallSlot==-1);
         assert(state.attackElapsedMicroseconds==0);
@@ -325,7 +339,7 @@ int main() {
     assert(FollowerAttack::damageForElapsed(1000000,remainder,.25f,2,.25f)==2);
     assert(remainder==0);
     std::cout << "Attached attack integration passed.\n";
-    std::cout << "Stage initializers passed: stage 1 map, no ChaseEnemy, sparse walls, carry-over, stage 3 and restart.\n";
+    std::cout << "Stage initializers passed: all four floors, new stage 2 with four items and one ChaseEnemy, carry-over and restart.\n";
 }
 '''
 names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COUNT",
@@ -349,12 +363,12 @@ declarations += "\nusing StageInitializer = void (WallScene::*)();\n" + declarat
 configuration = scene[scene.index("namespace {"):scene.index("\n\t// 底面")] + "\n}\n"
 configuration += enemy_logic() + "\n"
 configuration += "void enemy::update(uint64_t) {}\nvoid enemy::draw(uint64_t) {}\nvoid enemy::dispose() {}\n"
-configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (1,2,3))
+configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (1,2,3,4))
 configuration += "\n" + block(scene, "void updateBreakableWallHeight")
 configuration += "\n" + block(read("gameobject/player.cpp"), "namespace")
 configuration += "\n" + block(read("gameobject/player.cpp"), "const PlayerThrowSettings& player::getThrowSettings")
 methods = "\n".join(block(scene, marker) for marker in
-    ("void WallScene::resetGame()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()",
+    ("void WallScene::resetGame()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()",
      "void WallScene::initializeStage(", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
@@ -378,7 +392,7 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
     for name in ("Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FloorIntro.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())
-    for name in ("Stage.h","Stage1.h","Stage2.h","Stage3.h"):
+    for name in ("Stage.h","Stage1.h","Stage2.h","Stage3.h","Stage4.h"):
         (directory/"scene"/name).write_bytes((root/"scene"/name).read_bytes())
     (directory/"check.cpp").write_text(stubs)
     executable=directory/"check"

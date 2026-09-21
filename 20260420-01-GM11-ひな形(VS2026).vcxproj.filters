@@ -252,6 +252,9 @@
     <ClInclude Include="scene\Stage3.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
+    <ClInclude Include="scene\Stage4.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
     <ClInclude Include="fpscontrol.h">
       <Filter>ソース ファイル</Filter>
     </ClInclude>
@@ -441,6 +444,9 @@
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
     <ClCompile Include="scene\Stage3.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\Stage4.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
     <ClCompile Include="gameobject\player.cpp">

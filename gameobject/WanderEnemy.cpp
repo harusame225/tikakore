@@ -87,8 +87,8 @@ namespace
     }
 
     // 各列の先頭が赤い六角形の初期位置。末尾から先頭へ戻る閉じた巡回路。
-    // 地下2階: map_4(4).png。2体が同じ白線を別の位置から一周する。
-    const std::vector<std::vector<Vector3>> FLOOR2_ROUTES
+    // 地下3階: map_4(4).png。2体が同じ白線を別の位置から一周する。
+    const std::vector<std::vector<Vector3>> FLOOR3_ROUTES
     {
         {
             {350,0,-350}, {350,0,-450}, {100,0,-450}, {100,0,-250},
@@ -101,8 +101,8 @@ namespace
             {-350,0,-50}, {-400,0,-50}
         }
     };
-    // 地下3階: map_2(5).png。この画像は上側が+Z。
-    const std::vector<std::vector<Vector3>> FLOOR3_ROUTES
+    // 地下4階: map_2(5).png。この画像は上側が+Z。
+    const std::vector<std::vector<Vector3>> FLOOR4_ROUTES
     {
         {
             {-250,0,350}, {-450,0,350}, {-450,0,100}, {-350,0,100},
@@ -120,8 +120,8 @@ namespace
 const std::vector<std::vector<Vector3>>& WanderEnemy::getPatrolRoutes(int floor)
 {
     static const std::vector<std::vector<Vector3>> empty;
-    if (floor == 2) return FLOOR2_ROUTES;
     if (floor == 3) return FLOOR3_ROUTES;
+    if (floor == 4) return FLOOR4_ROUTES;
     return empty;
 }
 

@@ -55,8 +55,8 @@ Point tick(WanderEnemy& w,const std::vector<Wall>& walls,const Sphere* target=nu
 }
 void patrols() {
     int totalJumps=0;
-    for(int floor:{2,3}) {
-        const auto& walls=floor==2 ? floor2Walls : floor3Walls;
+    for(int floor:{3,4}) {
+        const auto& walls=floor==3 ? floor3Walls : floor4Walls;
         const auto& routes=WanderEnemy::getPatrolRoutes(floor);
         assert(routes.size()==2);
         for(const auto& route:routes) {
@@ -136,17 +136,17 @@ void returnAroundWalls() {
     }
     // The narrow gate between the outer boundary and a fixed wall is the short return route.
     {
-        WanderEnemy w(nullptr);spawn(w,WanderEnemy::getPatrolRoutes(2).front());
+        WanderEnemy w(nullptr);spawn(w,WanderEnemy::getPatrolRoutes(3).front());
         auto p=w.getSRT();p.pos={100,0,-450};w.setSRT(p);w.beginReturnHome();
         bool jumped=false;float travelled=0;
         for(int i=0;i<2000 && w.isReturningHome();++i) {
-            const auto move=tick(w,floor2Walls);travelled+=std::hypot(move.x,move.z);jumped|=w.isAirborne();
+            const auto move=tick(w,floor3Walls);travelled+=std::hypot(move.x,move.z);jumped|=w.isAirborne();
         }
         assert(!w.isReturningHome() && jumped && travelled<350);
     }
     // Actual floors: return from every patrol corner with intact breakable walls.
-    for(int floor:{2,3}) for(const auto& route:WanderEnemy::getPatrolRoutes(floor)) {
-        const auto& walls=floor==2 ? floor2Walls:floor3Walls;
+    for(int floor:{3,4}) for(const auto& route:WanderEnemy::getPatrolRoutes(floor)) {
+        const auto& walls=floor==3 ? floor3Walls:floor4Walls;
         for(size_t point=1;point<route.size();++point) {
             WanderEnemy w(nullptr);spawn(w,route);
             auto p=w.getSRT();p.pos=route[point];w.setSRT(p);w.beginReturnHome();
@@ -212,7 +212,7 @@ int main(int argc,char**) {
     }
 }
 '''
-harness=harness.replace('ENEMY_CODE',enemy_logic()).replace('MAPS',map_walls(2)+'\n'+map_walls(3))
+harness=harness.replace('ENEMY_CODE',enemy_logic()).replace('MAPS',map_walls(3)+'\n'+map_walls(4))
 for project in root.glob('*.vcxproj*'):
     entries=[n.attrib.get('Include') for n in ET.parse(project).iter()]
     assert entries.count('gameobject\\WanderEnemy.cpp')==1 and entries.count('gameobject\\WanderEnemy.h')==1

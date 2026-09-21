@@ -66,19 +66,34 @@ namespace
 int main()
 {
     {
-        assert(stage2FixedWalls.size()==28 && stage2BreakableWalls.size()==8);
-        assert(stage2Items.size()==6 && stage2Enemies.size()==6);
-        for (const auto& wall:stage2BreakableWalls) assert(wall.depth==25);
-        for (float radius:{25.0f,40.0f}) {
-            for (auto point:stage2Items) { Route r; walk(r,point,stage2Base,radius,0.5f,stage2FixedWalls); }
-            for (auto point:stage2Enemies) { Route r; walk(r,point,stage2Base,radius,0.5f,stage2FixedWalls); }
-        }
+        assert(stage2FixedWalls.size()==28 && stage2BreakableWalls.size()==9 && stage2Items.size()==4);
         auto closed=stage2FixedWalls;
         closed.insert(closed.end(),stage2BreakableWalls.begin(),stage2BreakableWalls.end());
+        for(float radius:{25.0f,40.0f}) for(auto item:stage2Items) {
+            Route route;walk(route,item,stage2Base,radius,.5f,closed);
+        }
+        Route goal;
+        assert(distance({},goal.nextMove(stage2Base,stage2Exit,12,.5f,closed))==0);
+        walk(goal,stage2Base,stage2Exit,12,.5f,stage2FixedWalls);
+        // Only the central gate needs to be opened to reach the exit.
+        closed.erase(closed.begin()+stage2FixedWalls.size()+2);
+        Route opened;walk(opened,stage2Base,stage2Exit,12,.5f,closed);
+    }
+
+    {
+        assert(stage3FixedWalls.size()==28 && stage3BreakableWalls.size()==8);
+        assert(stage3Items.size()==6 && stage3Enemies.size()==6);
+        for (const auto& wall:stage3BreakableWalls) assert(wall.depth==25);
+        for (float radius:{25.0f,40.0f}) {
+            for (auto point:stage3Items) { Route r; walk(r,point,stage3Base,radius,0.5f,stage3FixedWalls); }
+            for (auto point:stage3Enemies) { Route r; walk(r,point,stage3Base,radius,0.5f,stage3FixedWalls); }
+        }
+        auto closed=stage3FixedWalls;
+        closed.insert(closed.end(),stage3BreakableWalls.begin(),stage3BreakableWalls.end());
         Route goal;
         for(int frame=0;frame<60;++frame)
-            assert(distance({},goal.nextMove(stage2Base,stage2Exit,12,0.5f,closed))==0);
-        walk(goal,stage2Base,stage2Exit,12,0.5f,stage2FixedWalls);
+            assert(distance({},goal.nextMove(stage3Base,stage3Exit,12,0.5f,closed))==0);
+        walk(goal,stage3Base,stage3Exit,12,0.5f,stage3FixedWalls);
     }
     {
         assert(stage1FixedWalls.size() == 16 && stage1BreakableWalls.size() == 1);

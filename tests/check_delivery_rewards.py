@@ -51,7 +51,7 @@ result_input = block(update, "if (m_isResult)")
 title_input = block(update, "if (m_isTitle)")
 game_input = update[update.index("\tm_gameTimer.updateMicroseconds(deltatime);"):
                     update.index("\n\t// Cキーを押した瞬間")]
-game_input = block(update, "if (m_floorIntro.isActive())") + "\n" + block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
+game_input = block(update, "if (!ImGui::GetIO().WantCaptureKeyboard)") + "\n" + block(update, "if (m_floorIntro.isActive())") + "\n" + block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
 # Run the same completion check that follows this frame's delivery/reward updates.
 finish_update = re.search(r"\n\t(tryFinishGame\(\);)\n}$", update)[1]
 reset_growth = "\n".join(re.search(name + r"\.clear\(\);", reset)[0] for name in
@@ -107,10 +107,14 @@ struct Application { static int GetWidth(){return 1280;} static int GetHeight(){
 struct D2D1_RECT_F { float left,top,right,bottom; };
 namespace D2D1 { D2D1_RECT_F RectF(float l,float t,float r,float b){return {l,t,r,b};} }
 CONFIRM_BUTTON_RECT
+namespace ImGui { struct IO {bool WantCaptureKeyboard{};}; IO& GetIO(){static IO io;return io;} }
+constexpr int DIK_1=2;
 constexpr int DIK_RETURN = 28;
 constexpr int DIK_N = 49;
 struct CInputManager {
     bool down{}, triggered{}, cancel{};
+    int digitDown{}, digitTriggered{};
+    void setDigit(int digit) {digitTriggered = digit!=digitDown ? digit:0;digitDown=digit;}
     bool mouseDown{}, mouseTriggered{};
     int mouseX{}, mouseY{};
     static constexpr int MOUSE_LEFT=0;
@@ -120,11 +124,12 @@ struct CInputManager {
     int GetMouseY() const {return mouseY;}
     static CInputManager& GetInstance() { static CInputManager input; return input; }
     void setEnter(bool pressed) { triggered = pressed && !down; down = pressed; }
-    bool IsKeyTriggered(int key) const { return (key == DIK_RETURN && triggered) || (key == DIK_N && cancel); }
+    bool IsKeyTriggered(int key) const { return (key == DIK_RETURN && triggered) || (key == DIK_N && cancel) || (digitTriggered>=1 && digitTriggered<=4 && key==DIK_1+digitTriggered-1); }
 };
 const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
-const Vector3 STAGE2_EXIT_POSITION(-50,0,-450);
-const Vector3 STAGE3_EXIT_POSITION(450,0,-450);
+const Vector3 STAGE2_EXIT_POSITION(0,0,-450);
+const Vector3 STAGE3_EXIT_POSITION(-50,0,-450);
+const Vector3 STAGE4_EXIT_POSITION(450,0,-450);
 struct StageSettings { int number; Vector3 exitPosition; float exitRadius; FloorIntroSettings intro{}; };
 struct Stage { StageSettings settings; const StageSettings& getSettings() const { return settings; } };
 struct WallScene : IScene {
@@ -143,10 +148,11 @@ DECLARATIONS
     bool tryFinishGame(bool requestedByPlayer = false);
     void respondToStageExitConfirmation(bool);
     void resetGame();
-    void initializeStage3() { resetProgress(7, 5, 3); }
+    void initializeStage4() { resetProgress(7, 5, 4); }
     // Rendering is stubbed; actual lifecycle methods and per-stage object counts are exercised.
     void initializeStage1() { resetProgress(1, 1, 1); }
-    void initializeStage2() { resetProgress(6, 6, 2); }
+    void initializeStage2() { resetProgress(4, 0, 2); }
+    void initializeStage3() { resetProgress(6, 6, 3); }
     void updateControls(uint64_t deltatime) {
 RESULT_INPUT
 TITLE_INPUT
@@ -159,8 +165,8 @@ RESULT_TITLE
     void checkAfterGameplay() {
 FINISH_UPDATE
     }
-    void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 3) {
-        auto stage = std::make_unique<Stage>(Stage{{stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : (stageNumber == 2 ? STAGE2_EXIT_POSITION : STAGE3_EXIT_POSITION), 32}});
+    void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 4) {
+        auto stage = std::make_unique<Stage>(Stage{{stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : (stageNumber == 2 ? STAGE2_EXIT_POSITION : (stageNumber == 3 ? STAGE3_EXIT_POSITION : STAGE4_EXIT_POSITION)), 32}});
 RESET_PROGRESS
         m_collectibleItems.clear();
         m_enemies.clear();
@@ -264,7 +270,6 @@ int main() {
     const int normalRequired = CollectibleItem::getSettings().requiredFollowerCount;
     const int enemyRequired = ENEMY_REQUIRED;
     const size_t fullMapFollowers = 20 + 7 * normalRequired + 5 * enemyRequired;
-    const size_t stage1Followers = 20 + normalRequired + enemyRequired;
     WallScene scene;
     scene.m_enemies.resize(5);
     scene.resetFollowers();
@@ -388,115 +393,86 @@ int main() {
     const auto resultCount = scene.m_resultCollectedItemCount;
     assert(scene.tryFinishGame() && scene.m_resultCollectedItemCount == resultCount);
 
-    // Production registry traverses 1 -> 2 -> 3, preserving living count at both goals.
+    // All four floors: collection unlocks the goal; only floor 4 finishes the run.
     WallScene nextStage;
-    assert(!nextStage.startStage(0) && !nextStage.startStage(4));
-    for (const int casualties : {0, 9}) {
-        nextStage.resetGame();
-        assert(nextStage.m_stageNumber == 1 && nextStage.m_isTitle);
-        assert(nextStage.getLivingFollowerCount() == 20 && nextStage.m_totalCollectibleItemCount == 2);
+    assert(!nextStage.startStage(0) && !nextStage.startStage(5));
+    auto& controls=CInputManager::GetInstance();
+    const size_t itemCounts[]{1,4,6,7}, enemyCounts[]{1,0,6,5};
+    for(const int casualties:{0,2}) {
+        nextStage.resetGame();assert(nextStage.m_isTitle);
         assert(nextStage.startStage(1));
-        assert(nextStage.m_floorIntro.isActive());
-        nextStage.updateControls(2200000);
-        assert(!nextStage.m_floorIntro.isActive());
-        assert(nextStage.m_gameTimer.getRemainingMilliseconds() == 300000);
-        auto pose = nextStage.m_player->getSRT(); pose.pos = nextStage.m_stageExitPosition;
-        nextStage.m_player->setSRT(pose);
-        assert(!nextStage.tryFinishGame()); // Contact before collection is locked.
-        pose.pos = nextStage.m_playerRespawnPosition; nextStage.m_player->setSRT(pose);
-        nextStage.m_gameTimer.updateMicroseconds(45000000);
-        auto& star = *nextStage.m_collectibleItems.front();
-        attachMinimum(star);
-        nextStage.deliver(star, {-100,0,0});
-        assert(nextStage.getLivingFollowerCount() == size_t(20 + normalRequired) && !nextStage.isStageExitUnlocked());
-        nextStage.m_enemies[0].reset(); nextStage.addCargo(enemyRequired);
-        auto& defeated = *nextStage.m_collectibleItems.back();
-        attachMinimum(defeated, 1);
-        nextStage.deliver(defeated, {-100,0,0});
-        assert(nextStage.getLivingFollowerCount() == stage1Followers && nextStage.getDeliveredItemCount() == 2);
-        assert(nextStage.m_gameTimer.getRemainingMilliseconds() == 275000);
-        assert(nextStage.isStageExitUnlocked() && !nextStage.tryFinishGame());
-        for (int i = 0; i < casualties; ++i) nextStage.m_followerCars[i * 2].reset();
-        pose.pos = nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
-        assert(nextStage.tryFinishGame());
-        assert(nextStage.m_exitConfirmationOpen && nextStage.m_stageNumber==1);
-        auto& confirmationInput=CInputManager::GetInstance();
-        confirmationInput.setEnter(false);
-        const auto remaining=nextStage.m_gameTimer.getRemainingMilliseconds();
-        nextStage.updateControls(5000000);
-        assert(nextStage.m_gameTimer.getRemainingMilliseconds()==remaining);
-        assert(nextStage.m_stageNumber==1);
-        // Clicking outside either choice must keep the paused confirmation open.
-        confirmationInput.setMouse(true,10,10);
-        nextStage.updateControls(1000000);
-        assert(nextStage.m_exitConfirmationOpen && nextStage.m_stageNumber==1);
-        assert(nextStage.m_gameTimer.getRemainingMilliseconds()==remaining);
-        confirmationInput.setMouse(true,640,480); // Held outside press cannot choose.
-        nextStage.updateControls(1000000);
-        assert(nextStage.m_exitConfirmationOpen);
-        confirmationInput.setMouse(false,640,480);
-        if (casualties==0) confirmationInput.setMouse(true,640,480); // Click Back.
-        else confirmationInput.cancel=true; // Keyboard N stays supported.
-        nextStage.updateControls(1000000);
-        confirmationInput.cancel=false;
-        confirmationInput.setMouse(false,640,480);
-        assert(!nextStage.m_exitConfirmationOpen && nextStage.m_stageNumber==1);
-        assert(!nextStage.tryFinishGame()); // No repeated prompt while inside.
-        pose.pos=nextStage.m_playerRespawnPosition; nextStage.m_player->setSRT(pose);
-        assert(!nextStage.tryFinishGame());
-        pose.pos=nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
-        assert(nextStage.tryFinishGame() && nextStage.m_exitConfirmationOpen);
-        confirmationInput.setEnter(true);
-        nextStage.updateControls(1000000);
-        confirmationInput.setEnter(true);
-        nextStage.updateControls(0); // Held confirmation Enter must not end new floor.
-        confirmationInput.setEnter(false);
-        assert(nextStage.m_stageNumber == 2 && !nextStage.m_isTitle && !nextStage.m_isResult);
-        assert(nextStage.getLivingFollowerCount() == stage1Followers - casualties);
-        assert(nextStage.m_followerCars.size() == nextStage.getLivingFollowerCount());
-        assert(nextStage.m_totalCollectibleItemCount == 12 && nextStage.getDeliveredItemCount() == 0);
-        assert(nextStage.m_gameTimer.getRemainingMilliseconds() == 300000);
-        assert(!nextStage.tryFinishGame());
-        for (const auto& state : nextStage.m_followerCarStates) {
-            assert(!state.isThrown && !state.isWaitingForRecall && state.attachedCollectibleIndex == -1);
-            assert(state.hasDamagedBossThisThrow.size() == 6);
+        size_t living=20;
+        for(int floor=1;floor<=4;++floor) {
+            assert(nextStage.m_stageNumber==floor && !nextStage.m_isResult);
+            assert(nextStage.getLivingFollowerCount()==living);
+            assert(nextStage.getDeliveredItemCount()==0);
+            assert(nextStage.m_totalCollectibleItemCount==itemCounts[floor-1]+enemyCounts[floor-1]);
+            assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000);
+            assert(nextStage.m_floorIntro.isActive());
+            controls.setEnter(false);nextStage.updateControls(2200000);
+            assert(!nextStage.m_floorIntro.isActive());
+            auto pose=nextStage.m_player->getSRT();pose.pos=nextStage.m_stageExitPosition;nextStage.m_player->setSRT(pose);
+            assert(!nextStage.tryFinishGame());
+            pose.pos=nextStage.m_playerRespawnPosition;nextStage.m_player->setSRT(pose);
+            for(size_t i=0;i<itemCounts[floor-1];++i) {
+                auto& cargo=*nextStage.m_collectibleItems[i];attachMinimum(cargo);nextStage.deliver(cargo,{-100,0,0});
+            }
+            for(size_t i=0;i<enemyCounts[floor-1];++i) {
+                nextStage.m_enemies[i].reset();nextStage.addCargo(enemyRequired);
+                auto& cargo=*nextStage.m_collectibleItems.back();attachMinimum(cargo);nextStage.deliver(cargo,{-100,0,0});
+            }
+            living+=itemCounts[floor-1]*normalRequired+enemyCounts[floor-1]*enemyRequired;
+            assert(nextStage.getLivingFollowerCount()==living && nextStage.isStageExitUnlocked());
+            assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000+
+                (itemCounts[floor-1]+enemyCounts[floor-1])*bonusMilliseconds);
+            assert(!nextStage.tryFinishGame()); // Collection alone never advances a floor.
+            for(int i=0;i<casualties;++i) nextStage.m_followerCars[i*2].reset();
+            living-=casualties;
+            pose.pos=nextStage.m_stageExitPosition;nextStage.m_player->setSRT(pose);
+            assert(nextStage.tryFinishGame());
+            if(floor==4) {assert(nextStage.m_isClear && nextStage.m_isResult);break;}
+            assert(nextStage.m_exitConfirmationOpen && !nextStage.m_isResult);
+            const auto remaining=nextStage.m_gameTimer.getRemainingMilliseconds();
+            controls.setMouse(true,10,10);nextStage.updateControls(1000000);
+            assert(nextStage.m_exitConfirmationOpen && nextStage.m_gameTimer.getRemainingMilliseconds()==remaining);
+            controls.setMouse(false,640,480);
+            if(casualties==0) controls.setMouse(true,640,480); else controls.cancel=true;
+            nextStage.updateControls(1000000);controls.cancel=false;controls.setMouse(false,640,480);
+            assert(!nextStage.m_exitConfirmationOpen && nextStage.m_stageNumber==floor);
+            assert(!nextStage.tryFinishGame());
+            pose.pos=nextStage.m_playerRespawnPosition;nextStage.m_player->setSRT(pose);nextStage.tryFinishGame();
+            pose.pos=nextStage.m_stageExitPosition;nextStage.m_player->setSRT(pose);assert(nextStage.tryFinishGame());
+            if(casualties==0) controls.setMouse(true,640,360); else controls.setEnter(true);
+            nextStage.updateControls(1000000);
+            controls.setMouse(false,640,360);controls.setEnter(casualties!=0);
+            nextStage.updateControls(0); // Holding confirmation cannot end the new floor.
+            controls.setEnter(false);
+            assert(nextStage.m_stageNumber==floor+1 && nextStage.getLivingFollowerCount()==living);
+            assert(!nextStage.m_exitConfirmationOpen && !nextStage.m_exitConfirmationDismissed);
         }
-        assert(nextStage.m_floorIntro.isActive());
-        nextStage.updateControls(2200000);
-        assert(!nextStage.m_floorIntro.isActive());
-        assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000);
-        // Stage 2 also stays locked until both placed items and enemy cargo are delivered.
-        pose = nextStage.m_player->getSRT(); pose.pos = nextStage.m_stageExitPosition;
-        nextStage.m_player->setSRT(pose);
-        assert(!nextStage.tryFinishGame() && nextStage.m_stageNumber==2);
-        pose.pos = nextStage.m_playerRespawnPosition; nextStage.m_player->setSRT(pose);
-        for (size_t i=0;i<6;++i) {
-            auto& item=*nextStage.m_collectibleItems[i];
-            attachMinimum(item,1); nextStage.deliver(item,{-100,0,0});
-        }
-        assert(!nextStage.isStageExitUnlocked() && nextStage.getDeliveredItemCount()==6);
-        for (size_t i=0;i<6;++i) {
-            nextStage.m_enemies[i].reset(); nextStage.addCargo(enemyRequired);
-            auto& item=*nextStage.m_collectibleItems.back();
-            attachMinimum(item,1); nextStage.deliver(item,{-100,0,0});
-        }
-        assert(nextStage.isStageExitUnlocked() && !nextStage.tryFinishGame());
-        assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000+12*bonusMilliseconds);
-        const size_t stage2Followers=stage1Followers-casualties+6*(normalRequired+enemyRequired);
-        assert(nextStage.getLivingFollowerCount()==stage2Followers);
-        nextStage.m_followerCars[0].reset(); // A new casualty in stage 2 is not resurrected.
-        pose.pos=nextStage.m_stageExitPosition; nextStage.m_player->setSRT(pose);
-        assert(nextStage.tryFinishGame() && nextStage.m_stageNumber==2 && nextStage.m_exitConfirmationOpen);
-        confirmationInput.setMouse(true,640,360); // Click Proceed.
-        nextStage.updateControls(1000000);
-        confirmationInput.setMouse(false,640,360);
-        assert(nextStage.m_stageNumber==3 && !nextStage.m_isResult);
-        assert(nextStage.m_floorIntro.isActive());
-        assert(!nextStage.m_exitConfirmationOpen && !nextStage.m_exitConfirmationDismissed);
-        assert(nextStage.getLivingFollowerCount()==stage2Followers-1);
-        assert(nextStage.getDeliveredItemCount()==0 && nextStage.m_totalCollectibleItemCount==12);
-        assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000);
     }
+    // Debug digits are edge-triggered, reset stage state, and are ignored by title/result/UI input.
+    nextStage.resetGame();controls.setDigit(3);nextStage.updateControls(0);
+    assert(nextStage.m_isTitle && nextStage.m_stageNumber==1);
+    controls.setDigit(0);nextStage.startStage(1);
+    for(int digit:{4,2,3,1,2}) {
+        nextStage.m_exitConfirmationOpen=true;
+        nextStage.m_followerCars[0].reset();nextStage.m_gameTimer.updateMicroseconds(10000000);
+        controls.setDigit(digit);nextStage.updateControls(0);
+        assert(nextStage.m_stageNumber==digit && nextStage.m_floorIntro.isActive());
+        assert(nextStage.getLivingFollowerCount()==20 && nextStage.getDeliveredItemCount()==0);
+        assert(!nextStage.m_exitConfirmationOpen && nextStage.m_gameTimer.getRemainingMilliseconds()==300000);
+        controls.setDigit(digit);nextStage.updateControls(2200000);
+        assert(!nextStage.m_floorIntro.isActive()); // Held digit does not restart introduction.
+        controls.setDigit(0);
+    }
+    ImGui::GetIO().WantCaptureKeyboard=true;controls.setDigit(4);nextStage.updateControls(0);
+    assert(nextStage.m_stageNumber==2);
+    ImGui::GetIO().WantCaptureKeyboard=false;controls.setDigit(0);controls.setDigit(5);nextStage.updateControls(0);
+    assert(nextStage.m_stageNumber==2);
+    controls.setDigit(0);nextStage.m_isResult=true;controls.setDigit(1);nextStage.updateControls(0);
+    assert(nextStage.m_stageNumber==2 && nextStage.m_isResult);
+    controls.setDigit(0);
     nextStage.resetGame();
     assert(nextStage.m_stageNumber == 1 && nextStage.getLivingFollowerCount() == 20);
     assert(nextStage.m_totalCollectibleItemCount == 2 && nextStage.getDeliveredItemCount() == 0);

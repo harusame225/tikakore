@@ -80,6 +80,7 @@ private:
 	void initializeStage1();
 	void initializeStage2();
 	void initializeStage3();
+	void initializeStage4();
 	void initializeStage(std::unique_ptr<Stage> stage);
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
@@ -87,15 +88,16 @@ private:
 	void drawStageExit();
 	void drawFloorIntro();
 	void respondToStageExitConfirmation(bool proceed);
-	// ステージ1→2→3の順に進む。
+	// ステージ1→2→3→4の順に進む。
 	static constexpr int START_STAGE_NUMBER = 1;
-	static constexpr int FINAL_STAGE_NUMBER = 3;
+	static constexpr int FINAL_STAGE_NUMBER = 4;
 	using StageInitializer = void (WallScene::*)();
 	std::array<StageInitializer, FINAL_STAGE_NUMBER> m_stageInitializers
 	{
 		&WallScene::initializeStage1,
 		&WallScene::initializeStage2,
-		&WallScene::initializeStage3
+		&WallScene::initializeStage3,
+		&WallScene::initializeStage4
 	};
 	std::unique_ptr<Stage> m_stage;
 	int m_stageNumber{ START_STAGE_NUMBER };
