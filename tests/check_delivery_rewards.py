@@ -549,6 +549,34 @@ int main() {
     scene.m_gameTimer.updateMicroseconds(scene.m_gameTimer.getRemainingMilliseconds() * 1000);
     assert(scene.tryFinishGame() && !scene.m_isClear);
 
+    // A fresh left click skips each phase on every floor without advancing gameplay that frame.
+    {
+        auto& skipInput=CInputManager::GetInstance();
+        skipInput.setEnter(false);skipInput.setDigit(0);
+        for(int floor=1;floor<=4;++floor) for(uint64_t elapsed:{0ULL,800000ULL,1800000ULL}) {
+            skipInput.setMouse(true,100,100); // Button already held when entering the floor.
+            scene.startStage(floor);
+            skipInput.setMouse(true,100,100);
+            scene.updateControls(elapsed);
+            assert(scene.m_floorIntro.isActive()); // Holding never auto-skips a new introduction.
+            skipInput.setMouse(false,100,100);
+            skipInput.setMouse(true,100,100);
+            scene.updateControls(500000);
+            assert(!scene.m_floorIntro.isActive() && scene.m_floorIntro.opacity()==0);
+            assert(!scene.m_isResult && !scene.m_isTitle && scene.m_gameTimer.getRemainingMilliseconds()==300000);
+            skipInput.setMouse(true,100,100);
+            scene.updateControls(1000000);
+            assert(scene.m_gameTimer.getRemainingMilliseconds()==299000);
+            skipInput.setMouse(false,100,100);
+        }
+        // Entering the first floor from the title uses the same skip behavior.
+        scene.resetGame();skipInput.setEnter(true);scene.updateControls(0);skipInput.setEnter(false);
+        assert(scene.m_floorIntro.isActive());
+        skipInput.setMouse(true,100,100);scene.updateControls(16667);
+        assert(!scene.m_floorIntro.isActive() && !scene.m_isResult);
+        skipInput.setMouse(false,100,100);
+    }
+
     // Run the real title/result guards and gameplay completion block with edge-triggered Enter.
     scene.resetGame();
     auto& input = CInputManager::GetInstance();
