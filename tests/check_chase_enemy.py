@@ -256,25 +256,25 @@ reset = block(scene, "void WallScene::initializeStage(")
 reset_followers = reset[reset.index("\tconst SRT initialPlayerSrt"):].rstrip()[:-1]
 reset_chase = reset[reset.index("\tm_chaseEnemies.clear();"):reset.index("\n\t// 各マップの黄色い星")]
 assert reset_chase and "std::make_unique<ChaseEnemy>" in reset_chase
-chase_loop = scene[scene.index("\tconst auto chasePlayerSphere ="):scene.index("\n\t// 発見前は停止")]
+chase_loop = re.search(r"const auto chasePlayerSphere =[^;]+;", scene)[0] + "\n" + block(scene,"for (auto& chaseEnemy : m_chaseEnemies)")
 methods = "\n".join(block(scene, marker) for marker in ("void WallScene::spawnFollowerCars",
     "size_t WallScene::getLivingFollowerCount", "void WallScene::removeFollower(",
     "bool WallScene::removeFollowerTouchingChaseEnemy"))
 from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
 
-stage3 = (root / "scene/Stage3.cpp").read_text(encoding="utf-8-sig")
+stage4 = (root / "scene/Stage4.cpp").read_text(encoding="utf-8-sig")
 # Real fixed-wall geometry; breakable gates have been opened for this route check.
-settings = block(stage3, "const std::vector<FixedWallSettings>")
+settings = block(stage4, "const std::vector<FixedWallSettings>")
 map_walls = []
 for pos, yaw, width, height, depth in re.findall(r"Vector3\(([^)]+)\),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^,}]+)", settings):
     x, _, z = pos.split(",")
     map_walls.append(f"{{{{{x},{z}}},{yaw},{width},{depth}}}")
 map_walls.extend(("{{0,-500},0,1004,2}", "{{0,500},0,1004,2}",
                   "{{-500,0},PI*0.5f,1004,2}", "{{500,0},PI*0.5f,1004,2}"))
-base = re.search(r"3, Vector3\(([^)]+)\)", stage3)[1].split(",")
+base = re.search(r"4, Vector3\(([^)]+)\)", stage4)[1].split(",")
 map_code = "const std::vector<TransportNavigation::Wall> mapWalls{" + ",".join(map_walls) + "};\n"
-broken_settings = block(stage3, "const std::vector<BreakableWallSettings>")
+broken_settings = block(stage4, "const std::vector<BreakableWallSettings>")
 broken_walls = []
 for pos, yaw, width, height, depth in re.findall(r"Vector3\(([^)]+)\),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^,}]+)", broken_settings):
     x, _, z = pos.split(",")

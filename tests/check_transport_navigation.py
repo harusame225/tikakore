@@ -13,10 +13,11 @@ root = Path(__file__).resolve().parent.parent
 scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
 header = (root / "scene/WallScene.h").read_text(encoding="utf-8-sig")
 enemy = (root / "gameobject/enemy.cpp").read_text(encoding="utf-8-sig")
-stage3 = (root / "scene/Stage3.cpp").read_text(encoding="utf-8-sig")
+stage4 = (root / "scene/Stage4.cpp").read_text(encoding="utf-8-sig")
 stage1 = (root / "scene/Stage1.cpp").read_text(encoding="utf-8-sig")
+stage3 = (root / "scene/Stage3.cpp").read_text(encoding="utf-8-sig")
 stage2 = (root / "scene/Stage2.cpp").read_text(encoding="utf-8-sig")
-layouts = stage3 + "\n" + stage1 + "\n" + stage2
+layouts = stage4 + "\n" + stage1 + "\n" + stage3 + "\n" + stage2
 
 
 def number(text):
@@ -65,13 +66,13 @@ perimeter = [
     f"{{ {{ {-width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
     f"{{ {{ {width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
 ]
-base_x, _, base_z = map(number, re.search(r"3, Vector3\(([^)]+)\)", stage3)[1].split(","))
-exit_x, _, exit_z = map(number, re.search(r"3, Vector3\([^)]+\), Vector3\(([^)]+)\)", stage3)[1].split(","))
+base_x, _, base_z = map(number, re.search(r"4, Vector3\(([^)]+)\)", stage4)[1].split(","))
+exit_x, _, exit_z = map(number, re.search(r"4, Vector3\([^)]+\), Vector3\(([^)]+)\)", stage4)[1].split(","))
 fixture = "\n".join([
     "const std::vector<Wall> mapFixedWalls{ " + ",\n".join(perimeter + fixed) + " };",
     "const std::vector<Wall> mapBreakableWalls{ " + ",\n".join(broken) + " };",
     "const std::vector<Point> mapItems{ " + ",".join(positions("COLLECTIBLE_START_POSITIONS")) + " };",
-    "const std::vector<Point> mapEnemies{ " + ",".join(positions("ENEMY_START_POSITIONS", enemy) + wander_spawns(3)) + " };",
+    "const std::vector<Point> mapEnemies{ " + ",".join(positions("ENEMY_START_POSITIONS", enemy) + wander_spawns(4)) + " };",
     f"const Point mapBase{{ {base_x}f, {base_z}f }};",
     f"const Point mapExit{{ {exit_x}f, {exit_z}f }};",
 ])
@@ -89,15 +90,22 @@ for name, pattern in (("stage1Base", r"1, Vector3\(([^)]+)\)"),
     fixture += f"\nconst Point {name}{{ {x}f, {z}f }};"
 
 fixture += "\n".join([
+    "\nconst std::vector<Wall> stage3FixedWalls{ " + ",\n".join(perimeter + walls("STAGE3_FIXED_WALL_SETTINGS")) + " };",
+    "const std::vector<Wall> stage3BreakableWalls{ " + ",".join(walls("STAGE3_BREAKABLE_WALL_SETTINGS")) + " };",
+    "const std::vector<Point> stage3Items{ " + ",".join(positions("STAGE3_COLLECTIBLE_START_POSITIONS")) + " };",
+    "const std::vector<Point> stage3Enemies{ " + ",".join(positions("STAGE3_ENEMY_START_POSITIONS") + wander_spawns(3)) + " };",
+])
+for name, pattern in (("stage3Base", r"3, Vector3\(([^)]+)\)"),
+                      ("stage3Exit", r"3, Vector3\([^)]+\), Vector3\(([^)]+)\)")):
+    x, _, z = map(number, re.search(pattern, re.sub(r"\s+", " ", re.sub(r"//[^\n]*", "", stage3)))[1].split(","))
+    fixture += f"\nconst Point {name}{{ {x}f, {z}f }};"
+
+fixture += "\n".join([
     "\nconst std::vector<Wall> stage2FixedWalls{ " + ",\n".join(perimeter + walls("STAGE2_FIXED_WALL_SETTINGS")) + " };",
     "const std::vector<Wall> stage2BreakableWalls{ " + ",".join(walls("STAGE2_BREAKABLE_WALL_SETTINGS")) + " };",
     "const std::vector<Point> stage2Items{ " + ",".join(positions("STAGE2_COLLECTIBLE_START_POSITIONS")) + " };",
-    "const std::vector<Point> stage2Enemies{ " + ",".join(positions("STAGE2_ENEMY_START_POSITIONS") + wander_spawns(2)) + " };",
+    "const Point stage2Base{0,400}; const Point stage2Exit{0,-450};",
 ])
-for name, pattern in (("stage2Base", r"2, Vector3\(([^)]+)\)"),
-                      ("stage2Exit", r"2, Vector3\([^)]+\), Vector3\(([^)]+)\)")):
-    x, _, z = map(number, re.search(pattern, re.sub(r"\s+", " ", re.sub(r"//[^\n]*", "", stage2)))[1].split(","))
-    fixture += f"\nconst Point {name}{{ {x}f, {z}f }};"
 
 with tempfile.TemporaryDirectory(prefix="transport-check-") as temporary:
     directory = Path(temporary)

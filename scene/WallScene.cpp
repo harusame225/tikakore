@@ -12,6 +12,7 @@
 #include "Stage2.h"
 #include "../system/FollowerAttack.h"
 #include "Stage3.h"
+#include "Stage4.h"
 #include "../gameobject/WanderEnemy.h"
 #include	"../system/CShader.h"
 #include	"../system/MeshManager.h"
@@ -1252,6 +1253,19 @@ void WallScene::update(uint64_t deltatime)
 
 		// タイトル中はゲームを更新しない
 		return;
+	}
+
+	// デバッグ移動。1〜4で各階を初期状態から開始（タイトル・リザルトでは無効）。
+	if (!ImGui::GetIO().WantCaptureKeyboard)
+	{
+		for (int stageNumber = 1; stageNumber <= FINAL_STAGE_NUMBER; ++stageNumber)
+		{
+			if (CInputManager::GetInstance().IsKeyTriggered(DIK_1 + stageNumber - 1))
+			{
+				startStage(stageNumber);
+				return;
+			}
+		}
 	}
 
 	// 開始演出だけ更新し、タイマー・移動・戦闘・入力による終了を停止する。
@@ -4048,6 +4062,11 @@ void WallScene::initializeStage2()
 void WallScene::initializeStage3()
 {
 	initializeStage(std::make_unique<Stage3>());
+}
+
+void WallScene::initializeStage4()
+{
+	initializeStage(std::make_unique<Stage4>());
 }
 
 // 配置はステージ別、タイマー・運搬・戦闘・隊列の初期化は共通。
