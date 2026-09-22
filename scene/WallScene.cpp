@@ -1271,7 +1271,15 @@ void WallScene::update(uint64_t deltatime)
 	// 開始演出だけ更新し、タイマー・移動・戦闘・入力による終了を停止する。
 	if (m_floorIntro.isActive())
 	{
-		m_floorIntro.updateMicroseconds(deltatime);
+		if (CInputManager::GetInstance().IsMouseTriggered(CInputManager::MOUSE_LEFT))
+		{
+			m_floorIntro.reset();
+		}
+		else
+		{
+			m_floorIntro.updateMicroseconds(deltatime);
+		}
+		// スキップに使ったクリックを投擲などのゲーム操作へ渡さない。
 		return;
 	}
 
