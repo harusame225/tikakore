@@ -56,7 +56,7 @@ namespace
 	const std::vector<BreakableWallSettings> STAGE1_BREAKABLE_WALL_SETTINGS
 	{
 		{ Vector3(150.0f, 0.0f, -175.0f), 0.0f,
-			100.0f, 100.0f, 25.0f, 15, 5,
+			100.0f, 100.0f, 25.0f, 30, 10,
 			Color(0.55f, 0.55f, 0.55f, 1.0f) }
 	};
 

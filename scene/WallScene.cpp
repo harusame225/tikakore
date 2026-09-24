@@ -3040,9 +3040,9 @@ void WallScene::draw(uint64_t deltatime)
 				const auto rect = getExitConfirmationButtonRect(width, height, proceed);
 				const bool hovered = containsExitConfirmationButton(rect,
 					static_cast<float>(input.GetMouseX()), static_cast<float>(input.GetMouseY()));
-				const std::string label = proceed ? "進む（ENTER）" : "戻る（N）";
+				const std::string label = proceed ?  "進む（ENTER）" : "戻る（N）";
 				m_resultTextRenderer->DrawString(
-					hovered ? "▶【" + label + "】◀" : "【" + label + "】",
+					hovered ? ">【" + label + "】<" : "【" + label + "】",
 					rect, D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 			}
 		}
