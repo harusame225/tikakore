@@ -3759,9 +3759,21 @@ void WallScene::updateAttachedFollowerAttacks(uint64_t deltaMicroseconds)
 			m_breakableWallHealth[targetWall] > 0.0f;
 		if (!validEnemy && !validWall) { releaseCombatFollower(i, true); continue; }
 		const float thrownDamage = validEnemy ? static_cast<float>(m_enemies[targetEnemy]->settings().thrownCarDamage) : 1.0f;
+		uint64_t attackHits = 0;
 		const float damage = FollowerAttack::damageForElapsed(deltaMicroseconds, state.attackElapsedMicroseconds,
-			settings.attachedAttackIntervalSeconds, thrownDamage, settings.attachedAttackDamageMultiplier);
+			settings.attachedAttackIntervalSeconds, thrownDamage, settings.attachedAttackDamageMultiplier, &attackHits);
 		if (damage <= 0.0f) continue;
+		// 車体の対象側の端から火花を出す。破壊・撃破で接続が解除される前に位置を取得する。
+		const auto followerSphere = transformBSphere(m_localbsplayer, m_followerCars[i]->getSRT());
+		const Vector3 targetPosition = validEnemy ? m_enemies[targetEnemy]->getSRT().pos :
+		    m_walls[BREAKABLE_WALL_FIRST_INDEX + targetWall]->getSRT().pos;
+		Vector3 outward = followerSphere.center - targetPosition;
+		outward.y = 0.0f;
+		const float length = std::sqrt(outward.x * outward.x + outward.z * outward.z);
+		outward = length > 0.0001f ? outward * (1.0f / length) : Vector3(1, 0, 0);
+		Vector3 sparkPosition = followerSphere.center - outward * followerSphere.radius;
+		sparkPosition.y += followerSphere.radius * 0.25f;
+		m_collisionParticles.EmitAttachedAttack(sparkPosition, outward, attackHits);
 		if (validEnemy) damageEnemy(static_cast<size_t>(targetEnemy), damage);
 		else damageBreakableWall(static_cast<size_t>(targetWall), damage);
 	}
