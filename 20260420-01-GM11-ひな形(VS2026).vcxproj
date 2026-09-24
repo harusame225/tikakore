@@ -173,6 +173,7 @@
     <ClInclude Include="system\camera.h" />
     <ClInclude Include="system\Timer.h" />
     <ClInclude Include="system\FloorIntro.h" />
+    <ClInclude Include="system\DeliveryRewardNotice.h" />
     <ClInclude Include="system\CAnimationData.h" />
     <ClInclude Include="system\CAnimationMesh.h" />
     <ClInclude Include="system\CAnimationMeshBlender.h" />

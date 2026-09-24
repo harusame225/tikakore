@@ -51,6 +51,9 @@
     <ClInclude Include="system\FloorIntro.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\DeliveryRewardNotice.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\Timer.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>

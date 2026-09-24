@@ -1308,6 +1308,7 @@ void WallScene::update(uint64_t deltatime)
 
 	// 制限時間はゲーム中だけ進める。Enterを押した瞬間もリザルトへ切り替える。
 	m_gameTimer.updateMicroseconds(deltatime);
+	m_deliveryRewardNotice.updateMicroseconds(deltatime);
 	if (tryFinishGame(CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN)))
 	{
 		return;
@@ -2299,6 +2300,7 @@ void WallScene::update(uint64_t deltatime)
 		}
 
 		// 納品が成立した1回だけ、Timer.cppで設定した秒数を追加する。
+		const auto timerBeforeReward = m_gameTimer.getRemainingMilliseconds();
 		m_gameTimer.addSeconds(Timer::getSettings().deliveryBonusSeconds);
 
 		for (const size_t followerIndex :
@@ -2332,8 +2334,11 @@ void WallScene::update(uint64_t deltatime)
 
 		// 納品が成立したフレームだけ、必要最低台数分の新しい車を自陣へ追加する。
 		// 接続台数には依存しない。運搬に使った車は上で解放し、そのまま残す。
+		const auto followersBeforeReward = m_followerCars.size();
 		spawnFollowerCars(requiredFollowerCount,
 			m_playerRespawnPosition, collectibleSrt.rot, true);
+		m_deliveryRewardNotice.add(m_followerCars.size() - followersBeforeReward,
+			(m_gameTimer.getRemainingMilliseconds() - timerBeforeReward) / 1000);
 	}
 
 	// 投擲中・待機中・収集アイテムへ接続中の車を隊列から除外する。
@@ -3019,6 +3024,7 @@ void WallScene::draw(uint64_t deltatime)
 		drawTimer();
 		drawCollectionProgress();
 		drawFollowerCount();
+		drawDeliveryRewards();
 		if (m_resultTextRenderer)
 		{
 			const float width = static_cast<float>(Application::GetWidth());
@@ -3594,6 +3600,7 @@ void WallScene::draw(uint64_t deltatime)
 	drawTimer();
 	drawCollectionProgress();
 	drawFollowerCount();
+	drawDeliveryRewards();
 	drawFloorIntro();
 }
 
@@ -3850,6 +3857,44 @@ void WallScene::drawFollowerCount()
 		D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 }
 
+void WallScene::drawDeliveryRewards()
+{
+    const float opacity = m_deliveryRewardNotice.opacity();
+    if (opacity <= 0.0f) return;
+    const auto& settings = Timer::getSettings();
+    const float width = static_cast<float>(Application::GetWidth());
+    const float height = static_cast<float>(Application::GetHeight());
+    const float fontSize = std::max(settings.fontSize, 1.0f);
+    const float gap = fontSize * 0.25f;
+    if (m_timerTextRenderer && m_timerRewardTextRenderer && m_deliveryRewardNotice.seconds() > 0)
+    {
+        DWRITE_TEXT_METRICS metrics{};
+        if (SUCCEEDED(m_timerTextRenderer->MeasureString(m_gameTimer.getDisplayText(),
+            width - settings.left * 2.0f, fontSize * 2.0f, metrics)))
+        {
+            // 中央揃えのタイマーの実際の文字幅から、右端を求める。
+            const float left = settings.left + metrics.left + metrics.width + gap;
+            m_timerRewardTextRenderer->DrawStringFaded(
+                "+" + std::to_string(m_deliveryRewardNotice.seconds()),
+                D2D1::RectF(left, settings.top, width - settings.left, settings.top + fontSize * 2.0f), opacity);
+        }
+    }
+    if (m_followerCountTextRenderer && m_followerRewardTextRenderer && m_deliveryRewardNotice.followers() > 0)
+    {
+        DWRITE_TEXT_METRICS metrics{};
+        if (SUCCEEDED(m_followerCountTextRenderer->MeasureString(
+            "車: " + std::to_string(getLivingFollowerCount()), width - settings.left * 2.0f,
+            height - settings.top * 2.0f, metrics)))
+        {
+            // 右下の総数より一行上。同じ右端に揃える。
+            const float bottom = settings.top + metrics.top - gap;
+            m_followerRewardTextRenderer->DrawStringFaded(
+                "+" + std::to_string(m_deliveryRewardNotice.followers()),
+                D2D1::RectF(settings.left, settings.top, width - settings.left, bottom), opacity);
+        }
+    }
+}
+
 void WallScene::drawCollectionProgress()
 {
 	if (!m_collectionProgressTextRenderer) return;
@@ -3930,6 +3975,13 @@ void WallScene::init()
 	{
 		m_followerCountTextRenderer.reset();
 	}
+
+	FontData timerRewardFont = timerFont;
+	timerRewardFont.textAlignment = DWRITE_TEXT_ALIGNMENT_LEADING;
+	m_timerRewardTextRenderer = std::make_unique<DirectWrite>(timerRewardFont);
+	if (FAILED(m_timerRewardTextRenderer->Init(Renderer::GetSwapChain()))) m_timerRewardTextRenderer.reset();
+	m_followerRewardTextRenderer = std::make_unique<DirectWrite>(followerCountFont);
+	if (FAILED(m_followerRewardTextRenderer->Init(Renderer::GetSwapChain()))) m_followerRewardTextRenderer.reset();
 
 	FontData resultFont = collectibleFont;
 	resultFont.fontSize = 48.0f;
@@ -4055,6 +4107,7 @@ void WallScene::resetGame()
 	m_isTitle = true;
 	m_floorIntro.reset();
 	m_gameTimer.reset();
+	m_deliveryRewardNotice.reset();
 }
 
 void WallScene::initializeStage1()
@@ -4094,6 +4147,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 	m_totalCollectibleItemCount = 0;
 	m_resultCollectedItemCount = 0;
 	m_gameTimer.reset();
+	m_deliveryRewardNotice.reset();
 
 	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
 	const FollowerCarSettings& followerSettings =
@@ -4422,6 +4476,9 @@ void WallScene::spawnFollowerCars(int count, const Vector3& center,
 void WallScene::dispose()
 {
 	m_floorIntro.reset();
+	m_deliveryRewardNotice.reset();
+	m_timerRewardTextRenderer.reset();
+	m_followerRewardTextRenderer.reset();
 	m_floorIntroTextRenderer.reset();
 	if (m_collectionProgressTextRenderer)
 	{

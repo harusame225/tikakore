@@ -100,6 +100,7 @@ harness = r'''
 #include "gameobject/CollectibleItem.h"
 #include "gameobject/FollowerCar.h"
 #include "system/Timer.h"
+#include "system/DeliveryRewardNotice.h"
 #include "system/FloorIntro.h"
 struct enemy {};
 struct field { float GetHeight2(Vector3) const { return 7.0f; } };
@@ -222,6 +223,9 @@ void completeDelivery(WallScene& scene, int required, int attached) {
         scene.m_followerCarStates[i].attachedCollectibleIndex = 0;
         scene.m_followerCarStates[i].isWaitingForRecall = false;
     }
+    const auto noticeFollowersBefore=scene.m_deliveryRewardNotice.followers();
+    const auto noticeSecondsBefore=scene.m_deliveryRewardNotice.seconds();
+    const auto timerBefore=scene.m_gameTimer.getRemainingMilliseconds();
     const size_t reward = static_cast<size_t>(item.getRequiredFollowerCount());
     assert(item.isTransporting());
     scene.deliver(item, {});
@@ -260,6 +264,10 @@ void completeDelivery(WallScene& scene, int required, int attached) {
     }
     for (int frame = 0; frame < 120; ++frame) scene.deliver(item, {});
     assert(scene.m_followerCars.size() == before + reward); // Reward only once.
+    assert(scene.m_deliveryRewardNotice.followers()==noticeFollowersBefore+reward);
+    assert(scene.m_deliveryRewardNotice.seconds()==noticeSecondsBefore+
+        (scene.m_gameTimer.getRemainingMilliseconds()-timerBefore)/1000);
+    assert(scene.m_deliveryRewardNotice.opacity()==1);
 }
 
 void attachMinimum(CollectibleItem& item, int extra = 0) {
@@ -328,6 +336,16 @@ int main() {
     for (int i = 0; i < 5; ++i) completeDelivery(scene, enemyRequired, enemyRequired + 1);
     assert(scene.m_followerCars.size() == fullMapFollowers);
     matchingSizes(scene);
+    // Fade and gameplay resumption use the real scene update path; floor changes clear notices.
+    scene.startStage(2);scene.m_floorIntro.reset();
+    scene.m_deliveryRewardNotice.add(3,10);
+    scene.updateControls(1250000);
+    assert(scene.m_deliveryRewardNotice.opacity()==.5f);
+    scene.updateControls(750000);
+    assert(scene.m_deliveryRewardNotice.opacity()==0);
+    scene.m_deliveryRewardNotice.add(3,10);scene.startStage(3);
+    assert(scene.m_deliveryRewardNotice.opacity()==0);
+
     // The denominator includes future cargo from enemies from the start.
     scene.resetProgress(7, 5);
     assert(scene.m_totalCollectibleItemCount == 12 && scene.getDeliveredItemCount() == 0);
@@ -337,6 +355,7 @@ int main() {
     scene.m_gameTimer.updateMicroseconds(1000000);
     const auto beforeDeliveries = scene.m_gameTimer.getRemainingMilliseconds();
     const auto bonusMilliseconds = Timer::getSettings().deliveryBonusSeconds * 1000;
+    assert(scene.m_deliveryRewardNotice.opacity()==0);
     auto lockedPose = scene.m_player->getSRT();
     lockedPose.pos = scene.m_stageExitPosition;
     scene.m_player->setSRT(lockedPose);
@@ -363,6 +382,8 @@ int main() {
         scene.deliver(item, {}); // Repeated frames must not increment progress again.
         assert(scene.getDeliveredItemCount() == i + 1);
         assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries + (i + 1) * bonusMilliseconds);
+        assert(scene.m_deliveryRewardNotice.seconds()==(i+1)*Timer::getSettings().deliveryBonusSeconds);
+        assert(scene.m_deliveryRewardNotice.followers()==(i+1)*normalRequired);
     }
     assert(scene.getDeliveredItemCount() == 7 && !scene.tryFinishGame());
     for (int i = 0; i < 5; ++i) {
@@ -648,7 +669,7 @@ for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
      "m_stage", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_followerCars", "m_enemies",
-     "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_floorIntro",
+     "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
 state_declarations += "\n" + block(header, "struct FollowerCarState") + ";\n"
@@ -670,7 +691,7 @@ with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("CollectibleItem.cpp", "CollectibleItem.h", "FollowerCar.cpp", "FollowerCar.h"):
         (directory / "gameobject" / name).write_bytes((root / "gameobject" / name).read_bytes())
-    for name in ("Timer.cpp", "Timer.h", "FloorIntro.h"):
+    for name in ("DeliveryRewardNotice.h", "Timer.cpp", "Timer.h", "FloorIntro.h"):
         (directory / "system" / name).write_bytes((root / "system" / name).read_bytes())
     source = directory / "check.cpp"
     source.write_text(harness)

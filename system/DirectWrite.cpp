@@ -423,6 +423,31 @@ HRESULT DirectWrite::DrawString(
     return m_renderTarget->EndDraw();
 }
 
+HRESULT DirectWrite::MeasureString(const std::string& textUtf8, float width, float height,
+    DWRITE_TEXT_METRICS& metrics)
+{
+    if (!m_dwriteFactory || !m_textFormat) return E_FAIL;
+    const std::wstring text = NormalizeText(Utf8OrAcpToWide(textUtf8));
+    ComPtr<IDWriteTextLayout> layout;
+    const HRESULT hr = m_dwriteFactory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()),
+        m_textFormat.Get(), std::max(width, 1.0f), std::max(height, 1.0f), layout.GetAddressOf());
+    return FAILED(hr) ? hr : layout->GetMetrics(&metrics);
+}
+
+HRESULT DirectWrite::DrawStringFaded(const std::string& textUtf8, D2D1_RECT_F rect, float opacity)
+{
+    if (!m_textBrush || !m_shadowBrush) return E_FAIL;
+    const float previousTextOpacity = m_textBrush->GetOpacity();
+    const float previousShadowOpacity = m_shadowBrush->GetOpacity();
+    const float alpha = std::clamp(opacity, 0.0f, 1.0f);
+    m_textBrush->SetOpacity(previousTextOpacity * alpha);
+    m_shadowBrush->SetOpacity(previousShadowOpacity * alpha);
+    const HRESULT hr = DrawString(textUtf8, rect, D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+    m_textBrush->SetOpacity(previousTextOpacity);
+    m_shadowBrush->SetOpacity(previousShadowOpacity);
+    return hr;
+}
+
 HRESULT DirectWrite::DrawFadedOverlay(const std::string& textUtf8,
     D2D1_RECT_F rect, float textOpacity, float backgroundOpacity)
 {

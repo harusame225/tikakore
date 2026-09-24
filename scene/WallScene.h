@@ -13,6 +13,7 @@
 #include "../system/CSprite.h"
 #include "../system/DirectWrite.h"
 #include "../system/Timer.h"
+#include "../system/DeliveryRewardNotice.h"
 #include "../gameobject/player.h"
 #include "../gameobject/field.h"
 #include "../gameobject/wall.h"
@@ -63,6 +64,7 @@ public:
 private:
 	void drawTimer();
 	void drawFollowerCount();
+	void drawDeliveryRewards();
 	size_t getLivingFollowerCount() const;
 	void removeFollower(size_t followerIndex);
 	void releaseCombatFollower(size_t followerIndex, bool waitingForRecall);
@@ -114,11 +116,14 @@ private:
 	bool m_isResult{ false };
 	bool m_isClear{ false };
 	Timer m_gameTimer;
+	DeliveryRewardNotice m_deliveryRewardNotice;
 	FloorIntro m_floorIntro;
 	float m_floorIntroFontSize{0.0f};
 	size_t m_totalCollectibleItemCount{};
 	size_t m_resultCollectedItemCount{};
 	std::unique_ptr<DirectWrite> m_timerTextRenderer;
+	std::unique_ptr<DirectWrite> m_timerRewardTextRenderer;
+	std::unique_ptr<DirectWrite> m_followerRewardTextRenderer;
 	std::unique_ptr<DirectWrite> m_followerCountTextRenderer;
 	std::unique_ptr<DirectWrite> m_collectionProgressTextRenderer;
 	std::unique_ptr<DirectWrite> m_resultTextRenderer;
