@@ -112,7 +112,15 @@ struct Camera {
     void Init() {}
     void FollowPlayer(Vector3,float,bool,float,bool) {}
 };
-struct Particles { void Clear() {} };
+struct Particles {
+    uint64_t hits{};
+    void Clear() { hits=0; }
+    void EmitAttachedAttack(const Vector3& p,const Vector3& direction,uint64_t count) {
+        assert(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z));
+        assert(std::isfinite(direction.x) && std::isfinite(direction.z));
+        assert(count>0);hits+=count;
+    }
+};
 struct WallScene : IScene {
 DECLARATIONS
     std::unique_ptr<player> m_player;
@@ -294,9 +302,9 @@ int main() {
     scene.damageEnemy(0,1);
     assert(scene.m_bossEnemyHealth[0]==14);
     scene.updateAttachedFollowerAttacks(699999);
-    assert(scene.m_bossEnemyHealth[0]==14);
+    assert(scene.m_bossEnemyHealth[0]==14 && scene.m_collisionParticles.hits==0);
     scene.updateAttachedFollowerAttacks(1);
-    assert(scene.m_bossEnemyHealth[0]==13); // Two independent half-damage hits.
+    assert(scene.m_bossEnemyHealth[0]==13 && scene.m_collisionParticles.hits==2); // Two independent half-damage hits.
     const auto attackPosition=scene.m_followerCars[0]->getSRT().pos;
     scene.recall(attackPosition,0.01f,false);
     assert(scene.m_followerCarStates[0].attachedEnemyIndex==0);
@@ -305,10 +313,10 @@ int main() {
     assert(!scene.m_followerCarStates[0].isWaitingForRecall);
     assert(scene.m_followerCarStates[0].attackElapsedMicroseconds==0);
     scene.updateAttachedFollowerAttacks(700000);
-    assert(scene.m_bossEnemyHealth[0]==12.5f);
+    assert(scene.m_bossEnemyHealth[0]==12.5f && scene.m_collisionParticles.hits==3);
     scene.removeFollower(1);
     scene.updateAttachedFollowerAttacks(700000);
-    assert(scene.m_bossEnemyHealth[0]==12.5f);
+    assert(scene.m_bossEnemyHealth[0]==12.5f && scene.m_collisionParticles.hits==3);
     scene.m_followerCarStates[2].attachedEnemyIndex=0;
     scene.m_followerCarStates[3].attachedEnemyIndex=0;
     scene.m_bossEnemyHealth[0]=0.5f;
@@ -318,30 +326,36 @@ int main() {
     assert(scene.m_followerCarStates[2].attachedEnemyIndex==-1);
     assert(scene.m_followerCarStates[3].isWaitingForRecall);
     scene.updateAttachedFollowerAttacks(700000);
-    assert(scene.m_collectibleItems.size()==items+1);
+    assert(scene.m_collectibleItems.size()==items+1 && scene.m_collisionParticles.hits==4);
     scene.m_followerCarStates[4].attachedBreakableWallSlot=0;
     const float initialWallHealth=scene.m_breakableWallHealth[0];
     scene.damageBreakableWall(0,4);
     scene.updateAttachedFollowerAttacks(700000);
-    assert(scene.m_breakableWallHealth[0]==initialWallHealth-4.5f);
+    assert(scene.m_breakableWallHealth[0]==initialWallHealth-4.5f && scene.m_collisionParticles.hits==5);
     auto& wall=*scene.m_walls[WallScene::BREAKABLE_WALL_FIRST_INDEX];
     const float fullHeight=wall.getheight();
     scene.updateAttachedFollowerAttacks(700000);
-    assert(scene.m_breakableWallHealth[0]==initialWallHealth-5);
+    assert(scene.m_breakableWallHealth[0]==initialWallHealth-5 && scene.m_collisionParticles.hits==6);
     scene.updateAttachedFollowerAttacks(static_cast<uint64_t>(scene.m_stage->getSettings().breakableWalls[0].hitsPerHeightStage)*2*700000);
     assert(wall.getheight()<fullHeight);
     scene.updateAttachedFollowerAttacks(static_cast<uint64_t>(scene.m_breakableWallHealth[0]*2)*700000);
     assert(scene.m_breakableWallHealth[0]==0 && wall.getheight()==0);
     assert(scene.m_followerCarStates[4].attachedBreakableWallSlot==-1);
+    const auto hitsAfterDestruction=scene.m_collisionParticles.hits;
+    scene.updateAttachedFollowerAttacks(700000);
+    assert(scene.m_collisionParticles.hits==hitsAfterDestruction);
     scene.m_followerCarStates[5].attachedEnemyIndex=0;
     scene.startStage(3,true);
     for (const auto& state:scene.m_followerCarStates) {
         assert(state.attachedEnemyIndex==-1 && state.attachedBreakableWallSlot==-1);
         assert(state.attackElapsedMicroseconds==0);
     }
-    uint64_t remainder=0;
-    assert(FollowerAttack::damageForElapsed(1000000,remainder,.25f,2,.25f)==2);
-    assert(remainder==0);
+    assert(scene.m_collisionParticles.hits==0);
+    uint64_t remainder=0, hits=0;
+    assert(FollowerAttack::damageForElapsed(1000000,remainder,.25f,2,.25f,&hits)==2);
+    assert(remainder==0 && hits==4);
+    assert(FollowerAttack::damageForElapsed(0,remainder,.25f,2,.25f,&hits)==0 && hits==0);
+    assert(FollowerAttack::damageForElapsed(1000000,remainder,.25f,0,.25f,&hits)==0 && hits==0);
     std::cout << "Attached attack integration passed.\n";
     std::cout << "Stage initializers passed: all four floors, new stage 2 with four items and one ChaseEnemy, carry-over and restart.\n";
 }

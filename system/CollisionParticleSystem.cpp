@@ -10,6 +10,11 @@ namespace
 {
 	constexpr float GRAVITY = 70.0f;
 	constexpr float MAX_DELTA_SECONDS = 0.05f;
+	// 接続攻撃の火花。衝突時（28粒）より少数・小さめ・短時間にする。
+	constexpr int ATTACK_PARTICLES_PER_HIT = 6;
+	constexpr float ATTACK_SPEED_SCALE = 0.45f;
+	constexpr float ATTACK_LIFE_SCALE = 0.5f;
+	constexpr float ATTACK_SIZE_SCALE = 0.5f;
 
 	float randomRange(
 		std::mt19937& random,
@@ -40,10 +45,25 @@ void CollisionParticleSystem::Emit(
 	const Vector3& position,
 	const Vector3& impactDirection)
 {
+	EmitBurst(position, impactDirection, PARTICLES_PER_HIT, 1.0f, 1.0f, 1.0f);
+}
+
+void CollisionParticleSystem::EmitAttachedAttack(
+    const Vector3& position, const Vector3& impactDirection, uint64_t hits)
+{
+    // 低FPSでまとめて攻撃しても、固定プールを超える無駄な生成を避ける。
+    const int count = static_cast<int>(std::min<uint64_t>(hits,
+        PARTICLE_MAX / ATTACK_PARTICLES_PER_HIT)) * ATTACK_PARTICLES_PER_HIT;
+    EmitBurst(position, impactDirection, count, ATTACK_SPEED_SCALE, ATTACK_LIFE_SCALE, ATTACK_SIZE_SCALE);
+}
+
+void CollisionParticleSystem::EmitBurst(const Vector3& position, const Vector3& impactDirection,
+    int count, float speedScale, float lifeScale, float sizeScale)
+{
 	Vector3 impact = normalizeOrUp(impactDirection);
 
 	for (int particleIndex = 0;
-		particleIndex < PARTICLES_PER_HIT;
+		particleIndex < count;
 		++particleIndex)
 	{
 		Particle& particle = m_particles[m_nextParticle];
@@ -61,10 +81,10 @@ void CollisionParticleSystem::Emit(
 
 		particle.position = position;
 		particle.velocity =
-			direction * randomRange(m_random, 45.0f, 100.0f);
-		particle.life = randomRange(m_random, 0.35f, 0.85f);
+			direction * (randomRange(m_random, 45.0f, 100.0f) * speedScale);
+		particle.life = randomRange(m_random, 0.35f, 0.85f) * lifeScale;
 		particle.initialLife = particle.life;
-		particle.size = randomRange(m_random, 1.5f, 4.0f);
+		particle.size = randomRange(m_random, 1.5f, 4.0f) * sizeScale;
 		particle.active = true;
 	}
 }

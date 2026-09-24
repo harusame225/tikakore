@@ -13,11 +13,15 @@ class CollisionParticleSystem
 {
 public:
 	void Emit(const Vector3& position, const Vector3& impactDirection);
+	// 接続攻撃専用の小さな火花。通常衝突の設定は変更しない。
+	void EmitAttachedAttack(const Vector3& position, const Vector3& impactDirection, uint64_t hits = 1);
 	void Update(uint64_t deltaMicroseconds);
 	void Draw() const;
 	void Clear();
 
 private:
+	void EmitBurst(const Vector3& position, const Vector3& impactDirection,
+		int count, float speedScale, float lifeScale, float sizeScale);
 	struct Particle
 	{
 		Vector3 position{ 0.0f, 0.0f, 0.0f };
