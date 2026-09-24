@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-// 時間・HUDの文字サイズ・画面端からの余白は Timer.cpp で調整する。
+// 時間・HUDの文字サイズ・余白・増加テキストの位置は Timer.cpp で調整する。
 struct TimerSettings
 {
 	uint64_t durationMilliseconds;
@@ -11,6 +11,10 @@ struct TimerSettings
 	float left;
 	float top;
 	uint64_t deliveryBonusSeconds;
+	float timerRewardOffsetX;
+	float timerRewardOffsetY;
+	float followerRewardOffsetX;
+	float followerRewardOffsetY;
 };
 
 // 描画には依存しないカウントダウン。ゲーム更新と同じマイクロ秒を受け取る。

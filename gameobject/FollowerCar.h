@@ -4,6 +4,7 @@
 #include "gameobject.h"
 #include "../system/IScene.h"
 #include "../system/commontypes.h"
+#include "../system/EnemyNavigation.h"
 
 // フォロワーの追従パラメータ。投擲ガイドと投擲は player.cpp で調整する。
 // 実際の数値は FollowerCar.cpp の FOLLOWER_CAR_SETTINGS で設定する。
@@ -27,6 +28,10 @@ public:
 	{
 	}
 
+	// 可視グラフ＋Dijkstra。移動量だけを返し、座標の適用はWallSceneが行う。
+	Vector3 calculateFollowMove(const Vector3& formationTarget, const Vector3& playerPosition,
+		float navigationRadius, float frameScale, const std::vector<TransportNavigation::Wall>& walls);
+
 	void update(uint64_t delta) override;
 	void draw(uint64_t delta) override;
 	void init() override;
@@ -45,6 +50,7 @@ public:
 	void stopMove()
 	{
 		m_move = Vector3(0, 0, 0);
+		m_followRoute.reset();
 	}
 
 	void setWallHit(bool hit)
@@ -58,6 +64,7 @@ public:
 	}
 
 private:
+	EnemyNavigation::ChaseRoute m_followRoute;
 	Vector3 m_move{ 0, 0, 0 };
 	bool m_wallHit{ false };
 };

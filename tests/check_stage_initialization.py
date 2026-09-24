@@ -195,7 +195,7 @@ int main() {
         assert(scene.m_stageExitPosition.x==0 && scene.m_stageExitPosition.z==-450);
         const auto& stage2=scene.m_stage->getSettings();
         assert(stage2.fixedWalls.size()==24 && stage2.breakableWalls.size()==9 && stage2.wanderRoutes.empty());
-        for(const auto& wall:stage2.breakableWalls) assert(wall.depth==25 && wall.durability==15);
+        for(const auto& wall:stage2.breakableWalls) assert(wall.depth==25 && wall.durability==30);
         for(const auto& state:scene.m_followerCarStates) assert(state.hasDamagedBossThisThrow.empty());
         assert(scene.startStage(3,true));
         assert(dynamic_cast<Stage3*>(scene.m_stage.get()));
@@ -207,7 +207,7 @@ int main() {
         const auto& stage3 = scene.m_stage->getSettings();
         assert(stage3.fixedWalls.size()==24 && stage3.breakableWalls.size()==8);
         for (size_t i=0;i<stage3.breakableWalls.size();++i) {
-            assert(stage3.breakableWalls[i].depth==25 && scene.m_breakableWallHealth[i]==15);
+            assert(stage3.breakableWalls[i].depth==25 && scene.m_breakableWallHealth[i]==stage3.breakableWalls[i].durability);
         }
         for (const auto& follower : scene.m_followerCarStates) assert(follower.hasDamagedBossThisThrow.size()==6);
         for (size_t i=0; i<scene.m_enemies.size(); ++i) {
@@ -320,14 +320,17 @@ int main() {
     scene.updateAttachedFollowerAttacks(700000);
     assert(scene.m_collectibleItems.size()==items+1);
     scene.m_followerCarStates[4].attachedBreakableWallSlot=0;
+    const float initialWallHealth=scene.m_breakableWallHealth[0];
     scene.damageBreakableWall(0,4);
     scene.updateAttachedFollowerAttacks(700000);
-    assert(scene.m_breakableWallHealth[0]==10.5f);
+    assert(scene.m_breakableWallHealth[0]==initialWallHealth-4.5f);
     auto& wall=*scene.m_walls[WallScene::BREAKABLE_WALL_FIRST_INDEX];
     const float fullHeight=wall.getheight();
     scene.updateAttachedFollowerAttacks(700000);
-    assert(scene.m_breakableWallHealth[0]==10 && wall.getheight()<fullHeight);
-    scene.updateAttachedFollowerAttacks(14000000);
+    assert(scene.m_breakableWallHealth[0]==initialWallHealth-5);
+    scene.updateAttachedFollowerAttacks(static_cast<uint64_t>(scene.m_stage->getSettings().breakableWalls[0].hitsPerHeightStage)*2*700000);
+    assert(wall.getheight()<fullHeight);
+    scene.updateAttachedFollowerAttacks(static_cast<uint64_t>(scene.m_breakableWallHealth[0]*2)*700000);
     assert(scene.m_breakableWallHealth[0]==0 && wall.getheight()==0);
     assert(scene.m_followerCarStates[4].attachedBreakableWallSlot==-1);
     scene.m_followerCarStates[5].attachedEnemyIndex=0;
