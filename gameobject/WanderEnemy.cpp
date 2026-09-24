@@ -9,7 +9,7 @@ namespace
     constexpr int WANDER_REQUIRED_FOLLOWERS = 3;
     constexpr float WANDER_SPEED_MULTIPLIER = 1.0f;
     constexpr float WANDER_SIZE_MULTIPLIER = 0.8f;
-    constexpr float WANDER_VISION_MULTIPLIER = 1.0f;
+    constexpr float WANDER_VISION_MULTIPLIER = 0.8f;
     constexpr float WANDER_CHASE_RELEASE_DISTANCE = 200.0f;
     constexpr float WANDER_ATTACK_INTERVAL_SECONDS = 1.5f;
     constexpr float WANDER_ATTACK_RANGE_MULTIPLIER = 0.4f;

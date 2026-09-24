@@ -8,6 +8,8 @@ namespace
 	// 通常敵に対する大きさ。ここを変えると見た目・当たり判定・経路幅に反映する。
 	constexpr float CHASE_ENEMY_SIZE_MULTIPLIER = 1.7f;
 
+	constexpr float CHASE_ENEMY_SPEED_MULTIPLIER = 0.5f;
+
 	// 初期位置（X, Y, Z）。行を増減すると出現数も変わる。Yは地面に合わせる。
 	const std::vector<Vector3> CHASE_ENEMY_START_POSITIONS
 	{
@@ -54,7 +56,7 @@ void ChaseEnemy::chasePlayer(uint64_t delta,
 		{ ownSphere.center.x, ownSphere.center.z },
 		{ playerSphere.center.x, playerSphere.center.z },
 		ownSphere.radius, playerSphere.radius,
-		enemy::getChaseMoveDistance(delta), walls);
+		enemy::getChaseMoveDistance(delta)* CHASE_ENEMY_SPEED_MULTIPLIER, walls);
 	setMove(Vector3(move.x, 0.0f, move.z));
 	m_srt.pos.x += move.x;
 	m_srt.pos.z += move.z;
