@@ -691,7 +691,7 @@ with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("CollectibleItem.cpp", "CollectibleItem.h", "FollowerCar.cpp", "FollowerCar.h"):
         (directory / "gameobject" / name).write_bytes((root / "gameobject" / name).read_bytes())
-    for name in ("DeliveryRewardNotice.h", "Timer.cpp", "Timer.h", "FloorIntro.h"):
+    for name in ("DeliveryRewardNotice.h", "Timer.cpp", "Timer.h", "FloorIntro.h", "EnemyNavigation.h", "TransportNavigation.h"):
         (directory / "system" / name).write_bytes((root / "system" / name).read_bytes())
     source = directory / "check.cpp"
     source.write_text(harness)

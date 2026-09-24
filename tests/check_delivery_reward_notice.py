@@ -16,11 +16,11 @@ struct D2D1_RECT_F {float left,top,right,bottom;};
 struct DWRITE_TEXT_METRICS {float left{},top{},width{},height{};};
 namespace D2D1 {D2D1_RECT_F RectF(float l,float t,float r,float b){return {l,t,r,b};}}
 bool SUCCEEDED(int hr){return hr>=0;}
-struct TimerSettings {float fontSize{48},left{24},top{24};};
-struct Timer {
-    static const TimerSettings& getSettings(){static TimerSettings s;return s;}
-    std::string getDisplayText()const{return "05:10";}
-};
+#include "Timer.h"
+TimerSettings testSettings{300000,48,24,24,10,0,0,0,0};
+const TimerSettings& Timer::getSettings(){return testSettings;}
+Timer::Timer(uint64_t){}
+std::string Timer::getDisplayText()const{return "05:10";}
 struct Application {
     inline static float width{1280},height{720};
     static float GetWidth(){return width;}static float GetHeight(){return height;}
@@ -70,6 +70,23 @@ int main() {
         assert(timer.calls==2 && cars.calls==2);
         s.m_deliveryRewardNotice.add(2,0);s.drawDeliveryRewards();
         assert(timer.calls==2 && cars.calls==3 && cars.text=="+2");
+    }
+    // Independent X/Y offsets translate the whole layout without resizing it.
+    for(float direction:{-1.0f,1.0f}) {
+        WallScene s;s.m_followerCountTextRenderer->bottomRight=true;
+        s.m_deliveryRewardNotice.add(3,10);s.drawDeliveryRewards();
+        const auto timerBase=s.m_timerRewardTextRenderer->rect;
+        const auto carsBase=s.m_followerRewardTextRenderer->rect;
+        testSettings.timerRewardOffsetX=30*direction;testSettings.timerRewardOffsetY=-20*direction;
+        testSettings.followerRewardOffsetX=-40*direction;testSettings.followerRewardOffsetY=15*direction;
+        s.drawDeliveryRewards();
+        const auto timer=s.m_timerRewardTextRenderer->rect,cars=s.m_followerRewardTextRenderer->rect;
+        assert(timer.left==timerBase.left+30*direction && timer.right==timerBase.right+30*direction);
+        assert(timer.top==timerBase.top-20*direction && timer.bottom==timerBase.bottom-20*direction);
+        assert(cars.left==carsBase.left-40*direction && cars.right==carsBase.right-40*direction);
+        assert(cars.top==carsBase.top+15*direction && cars.bottom==carsBase.bottom+15*direction);
+        testSettings.timerRewardOffsetX=testSettings.timerRewardOffsetY=0;
+        testSettings.followerRewardOffsetX=testSettings.followerRewardOffsetY=0;
     }
     std::cout<<"Delivery reward notice: accumulation, fade, expiry, zero/reset and HUD positions passed.\n";
 }

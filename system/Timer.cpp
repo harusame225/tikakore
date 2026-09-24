@@ -10,7 +10,12 @@ namespace
 		48.0f,			// fontSize: タイマーとフォロワー総数の文字の大きさ
 		24.0f,			// left: 左右の余白（タイマーは中央揃え、総数は右揃え）
 		24.0f,			// top: タイマーの上余白・フォロワー総数の下余白
-		10				// deliveryBonusSeconds: 運搬物1個の納品で増える秒数
+		10,				// deliveryBonusSeconds: 運搬物1個の納品で増える秒数
+		// 増加テキストの基準位置からの移動量（ピクセル）。X: ＋で右／－で左、Y: ＋で下／－で上。
+		0.0f,			// timerRewardOffsetX: タイマー増加テキストの左右（基準: タイマーの右隣）
+		0.0f,			// timerRewardOffsetY: タイマー増加テキストの上下
+		0.0f,			// followerRewardOffsetX: 台数増加テキストの左右（基準: 総台数の上）
+		0.0f			// followerRewardOffsetY: 台数増加テキストの上下
 	};
 }
 

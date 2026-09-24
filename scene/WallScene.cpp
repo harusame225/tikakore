@@ -2773,39 +2773,14 @@ void WallScene::update(uint64_t deltatime)
 		Vector3 targetDirection =
 			targetPosition - followerSrt.pos;
 		targetDirection.y = 0.0f;
-		const float targetDistance =
-			lengthXZ(targetDirection);
-
-		Vector3 followerMove(0, 0, 0);
-		if (targetDistance > 1.0f)
+		// モデル原点からの中心ずれも含め、旋回しても車体が壁へ入らない半径を使う。
+		const float navigationRadius = (m_localbsplayer.radius + lengthXZ(m_localbsplayer.center)) *
+			followerSettings.followerScale;
+		Vector3 followerMove = follower->calculateFollowMove(targetPosition, currentPlayerPosition,
+			navigationRadius, frameScale, transportWalls);
+		if (lengthXZ(followerMove) > 0.0001f)
 		{
-			const Vector3 followDirection =
-				normalizeXZ(targetDirection);
-			const float currentFollowSpeed = std::min(
-				followerSettings.followMaxSpeed,
-				followerSettings.followSpeed +
-				targetDistance * followerSettings.followCatchUpRate);
-			const float moveDistance = std::min(
-				targetDistance,
-				currentFollowSpeed * frameScale);
-
-			followerMove =
-				followDirection * moveDistance;
-
-			// 敵も同じ共有処理を使い、壁が前方にある間だけ左右へ回り込む。
-			const float lookAheadDistance = std::max(
-				moveDistance * 8.0f,
-				followerSphere.radius * 2.5f);
-			const int defaultAvoidSide =
-				(followerIndex % 2 == 0) ? 1 : -1;
-			followerMove = calculateFollowerStyleAvoidMove(
-				walldatas,
-				followerSphere.radius,
-				followerSphere.center,
-				followerMove,
-				lookAheadDistance,
-				defaultAvoidSide,
-				m_followerAvoidSides[followerIndex]);
+			const Vector3 followDirection = normalizeXZ(targetDirection);
 
 			// 回避しきれず実際に壁へ触れる場合も、接触した瞬間に火花を出す。
 			std::vector<WallCollision> followerWallCollisions =
@@ -3876,7 +3851,9 @@ void WallScene::drawDeliveryRewards()
             const float left = settings.left + metrics.left + metrics.width + gap;
             m_timerRewardTextRenderer->DrawStringFaded(
                 "+" + std::to_string(m_deliveryRewardNotice.seconds()),
-                D2D1::RectF(left, settings.top, width - settings.left, settings.top + fontSize * 2.0f), opacity);
+                D2D1::RectF(left + settings.timerRewardOffsetX, settings.top + settings.timerRewardOffsetY,
+                    width - settings.left + settings.timerRewardOffsetX,
+                    settings.top + fontSize * 2.0f + settings.timerRewardOffsetY), opacity);
         }
     }
     if (m_followerCountTextRenderer && m_followerRewardTextRenderer && m_deliveryRewardNotice.followers() > 0)
@@ -3890,7 +3867,9 @@ void WallScene::drawDeliveryRewards()
             const float bottom = settings.top + metrics.top - gap;
             m_followerRewardTextRenderer->DrawStringFaded(
                 "+" + std::to_string(m_deliveryRewardNotice.followers()),
-                D2D1::RectF(settings.left, settings.top, width - settings.left, bottom), opacity);
+                D2D1::RectF(settings.left + settings.followerRewardOffsetX, settings.top + settings.followerRewardOffsetY,
+                    width - settings.left + settings.followerRewardOffsetX,
+                    bottom + settings.followerRewardOffsetY), opacity);
         }
     }
 }

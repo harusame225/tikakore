@@ -118,3 +118,30 @@ with tempfile.TemporaryDirectory(prefix="transport-check-") as temporary:
             "-o", str(executable),
         ], check=True)
         subprocess.run([str(executable)], check=True)
+
+    # Compile the actual follower class with only the engine base stubbed.
+    (directory/'gameobject').mkdir(); (directory/'system').mkdir()
+    (directory/'gameobject/gameobject.h').write_text('''
+#pragma once
+#include <cstdint>
+struct Vector3 { float x{},y{},z{}; Vector3()=default; Vector3(float a,float b,float c):x(a),y(b),z(c){} };
+struct SRT { Vector3 pos{},rot{},scale{1,1,1}; };
+struct IScene {};
+struct gameobject {
+    explicit gameobject(IScene*) {} virtual ~gameobject()=default;
+    virtual void init(){} virtual void update(uint64_t){} virtual void draw(uint64_t){} virtual void dispose(){}
+    SRT getSRT()const{return m_srt;} void setSRT(const SRT& s){m_srt=s;}
+    SRT m_srt;
+};
+''')
+    for name in ('IScene.h','commontypes.h'):
+        (directory/'system'/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
+    for name in ('EnemyNavigation.h','TransportNavigation.h'):
+        (directory/'system'/name).write_bytes((root/'system'/name).read_bytes())
+    for name in ('FollowerCar.h','FollowerCar.cpp'):
+        (directory/'gameobject'/name).write_bytes((root/'gameobject'/name).read_bytes())
+    executable=directory/'follower_navigation_tests'
+    subprocess.run(['g++','-std=c++17','-O2','-Wall','-Wextra','-Werror','-Wno-unused-parameter',
+        '-I',temporary,str(root/'tests/follower_navigation_tests.cpp'),str(directory/'gameobject/FollowerCar.cpp'),
+        '-o',str(executable)],check=True)
+    subprocess.run([str(executable)],check=True)

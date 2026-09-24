@@ -30,7 +30,7 @@ namespace EnemyNavigation
 		}
 
 		Point nextMove(Point start, Point target, float radius, float targetRadius,
-			float maximumDistance, const std::vector<Wall>& walls)
+			float maximumDistance, const std::vector<Wall>& walls, float arrivalDistance = -1.0f)
 		{
 			if (maximumDistance <= 0.0f) return {};
 			radius = std::max(radius, 0.0f);
@@ -51,7 +51,8 @@ namespace EnemyNavigation
 				return recovery.nextMove(start, target, radius, maximumDistance, walls);
 			}
 
-			const float stopDistance = radius + targetRadius;
+			// 敵は接触位置、フォロワーの隊列追従は指定位置で停止する。
+			const float stopDistance = arrivalDistance < 0.0f ? radius + targetRadius : arrivalDistance;
 			const float targetDistance = distance(start, target);
 			const bool targetOnSameSide = isClear(start, target, 0.0f, walls);
 			if (targetOnSameSide && targetDistance <= stopDistance + 0.0001f)
