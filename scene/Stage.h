@@ -38,6 +38,8 @@ struct StageSettings
     std::vector<Vector3> chaseEnemies;
     FloorIntroSettings intro{};
     std::vector<std::vector<Vector3>> wanderRoutes{};
+    // 青い六角形。敵の数とは別に、再出現先の候補を指定する。
+    std::vector<Vector3> chaseRespawnPositions{};
 };
 
 class Stage

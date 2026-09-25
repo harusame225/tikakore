@@ -175,6 +175,16 @@ namespace
 		Vector3(-450.0f, 0.0f, 450.0f),
 		Vector3(450.0f, 0.0f, 450.0f)
 	};
+    // 添付マップの青い六角形。階ごとのランダム再出現位置。
+    const std::vector<Vector3> STAGE4_CHASE_RESPAWN_POSITIONS
+    {
+        Vector3(-300.0f, 0.0f, 450.0f),
+        Vector3(300.0f, 0.0f, 400.0f),
+        Vector3(100.0f, 0.0f, 250.0f),
+        Vector3(100.0f, 0.0f, 100.0f),
+        Vector3(300.0f, 0.0f, -450.0f),
+    };
+
 }
 
 Stage4::Stage4()
@@ -185,5 +195,6 @@ Stage4::Stage4()
     }
 {
 	m_settings.intro = STAGE4_INTRO_SETTINGS;
+    m_settings.chaseRespawnPositions = STAGE4_CHASE_RESPAWN_POSITIONS;
 	m_settings.wanderRoutes = WanderEnemy::getPatrolRoutes(4);
 }

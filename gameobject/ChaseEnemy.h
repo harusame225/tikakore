@@ -1,13 +1,37 @@
 #pragma once
 
+#include <array>
+#include <random>
 #include "enemy.h"
 #include "../system/EnemyNavigation.h"
 
-// 常にプレイヤーを追う、体力と運搬アイテム化を持たない敵。
+// 時間と演出の調整値は ChaseEnemy.cpp にまとめる。
+struct ChaseEnemyCycleSettings
+{
+    std::array<uint64_t, 3> chaseSeconds;
+    uint64_t hiddenMinMilliseconds;
+    uint64_t hiddenMaxMilliseconds;
+    uint64_t ascendMilliseconds;
+    uint64_t descendMilliseconds;
+    float flightHeight;
+};
+
+// 地上ではプレイヤーを追い、飛び去って別のマークへ戻る不死の敵。
 class ChaseEnemy final : public enemy
 {
 public:
-	explicit ChaseEnemy(IScene* scene) : enemy(scene) {}
+	explicit ChaseEnemy(IScene* scene, uint32_t seed = std::random_device{}())
+        : enemy(scene), m_random(seed) {}
+
+    enum class Phase { Chasing, Ascending, Hidden, Descending };
+    static const ChaseEnemyCycleSettings& getCycleSettings();
+    void setRespawnPositions(const std::vector<Vector3>& positions);
+    void advanceCycle(uint64_t deltaMicroseconds);
+    Phase getPhase() const { return m_phase; }
+    bool isVisible() const { return m_phase != Phase::Hidden; }
+    bool canTouchFollowers() const { return m_phase == Phase::Chasing; }
+    float groundOffset() const override { return m_flightOffset; }
+    bool isAirborne() const override { return m_phase == Phase::Ascending || m_phase == Phase::Descending; }
 
 	static float getSizeMultiplier();
 	static const std::vector<Vector3>& getSpawnPositions();
@@ -27,5 +51,12 @@ public:
 		const std::vector<TransportNavigation::Wall>& walls);
 
 private:
+    void enterPhase(Phase phase);
+    std::mt19937 m_random;
+    std::vector<Vector3> m_respawnPositions;
+    Phase m_phase{Phase::Chasing};
+    uint64_t m_phaseElapsedMicroseconds{};
+    uint64_t m_phaseDurationMicroseconds{};
+    float m_flightOffset{};
 	EnemyNavigation::ChaseRoute m_chaseRoute;
 };

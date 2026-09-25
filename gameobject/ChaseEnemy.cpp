@@ -10,11 +10,98 @@ namespace
 
 	constexpr float CHASE_ENEMY_SPEED_MULTIPLIER = 0.7f;
 
+    const ChaseEnemyCycleSettings CHASE_ENEMY_CYCLE_SETTINGS
+    {
+        { 10, 15, 20 }, // chaseSeconds: 出現ごとに選ぶ追跡時間（秒）
+        5000,          // hiddenMinMilliseconds: 消えてから再出現までの最短待機（ミリ秒）
+        10000,         // hiddenMaxMilliseconds: 最長待機（ミリ秒）
+        800,           // ascendMilliseconds: 飛び去る時間（ミリ秒）
+        1000,          // descendMilliseconds: 落下する時間（ミリ秒）
+        400.0f         // flightHeight: 飛び去る高さ・落下開始の高さ（地面から）
+    };
+
+    uint64_t millisecondsToMicroseconds(uint64_t milliseconds)
+    {
+        return std::clamp<uint64_t>(milliseconds, 1, 86400000) * 1000;
+    }
+
 	// 初期位置（X, Y, Z）。行を増減すると出現数も変わる。Yは地面に合わせる。
 	const std::vector<Vector3> CHASE_ENEMY_START_POSITIONS
 	{
 		Vector3(-300.0f, 0.0f, 450.0f)
 	};
+}
+
+const ChaseEnemyCycleSettings& ChaseEnemy::getCycleSettings()
+{
+    return CHASE_ENEMY_CYCLE_SETTINGS;
+}
+
+void ChaseEnemy::setRespawnPositions(const std::vector<Vector3>& positions)
+{
+    // マーク未設定の階では現在の初期位置へ戻る。
+    m_respawnPositions = positions.empty() ? std::vector<Vector3>{m_srt.pos} : positions;
+}
+
+void ChaseEnemy::enterPhase(Phase phase)
+{
+    const auto& settings = getCycleSettings();
+    m_phase = phase;
+    m_phaseElapsedMicroseconds = 0;
+    m_chaseRoute.reset();
+    stopMove();
+    switch (phase)
+    {
+    case Phase::Chasing:
+        m_flightOffset = 0.0f;
+        m_phaseDurationMicroseconds = std::clamp<uint64_t>(settings.chaseSeconds[
+            std::uniform_int_distribution<size_t>(0, settings.chaseSeconds.size() - 1)(m_random)], 1, 86400) * 1000000;
+        break;
+    case Phase::Ascending:
+        m_flightOffset = 0.0f;
+        m_phaseDurationMicroseconds = millisecondsToMicroseconds(settings.ascendMilliseconds);
+        break;
+    case Phase::Hidden:
+        m_flightOffset = 0.0f;
+        m_phaseDurationMicroseconds = std::uniform_int_distribution<uint64_t>(
+            millisecondsToMicroseconds(std::min(settings.hiddenMinMilliseconds, settings.hiddenMaxMilliseconds)),
+            millisecondsToMicroseconds(std::max(settings.hiddenMinMilliseconds, settings.hiddenMaxMilliseconds)))(m_random);
+        break;
+    case Phase::Descending:
+        if (!m_respawnPositions.empty())
+            m_srt.pos = m_respawnPositions[std::uniform_int_distribution<size_t>(0, m_respawnPositions.size() - 1)(m_random)];
+        m_flightOffset = std::max(settings.flightHeight, 0.0f);
+        m_phaseDurationMicroseconds = millisecondsToMicroseconds(settings.descendMilliseconds);
+        break;
+    }
+}
+
+void ChaseEnemy::advanceCycle(uint64_t deltaMicroseconds)
+{
+    if (m_phaseDurationMicroseconds == 0) enterPhase(Phase::Chasing);
+    // 端数を次の状態へ渡し、フレームレートで追跡・待機時間を変えない。
+    while (deltaMicroseconds > 0)
+    {
+        const uint64_t elapsed = std::min(deltaMicroseconds,
+            m_phaseDurationMicroseconds - m_phaseElapsedMicroseconds);
+        m_phaseElapsedMicroseconds += elapsed;
+        deltaMicroseconds -= elapsed;
+        const float progress = static_cast<float>(m_phaseElapsedMicroseconds) /
+            static_cast<float>(m_phaseDurationMicroseconds);
+        const float height = std::max(getCycleSettings().flightHeight, 0.0f);
+        if (m_phase == Phase::Ascending) m_flightOffset = height * progress * progress;
+        if (m_phase == Phase::Descending) m_flightOffset = height * (1.0f - progress * progress);
+        if (m_phaseElapsedMicroseconds == m_phaseDurationMicroseconds)
+        {
+            switch (m_phase)
+            {
+            case Phase::Chasing: enterPhase(Phase::Ascending); break;
+            case Phase::Ascending: enterPhase(Phase::Hidden); break;
+            case Phase::Hidden: enterPhase(Phase::Descending); break;
+            case Phase::Descending: enterPhase(Phase::Chasing); break;
+            }
+        }
+    }
 }
 
 float ChaseEnemy::getSizeMultiplier()
@@ -37,6 +124,8 @@ void ChaseEnemy::init()
 	setWallHit(false);
 	setWallAvoidSide(0);
 	setJumpAvoidEnemy(false);
+    m_respawnPositions.clear();
+    enterPhase(Phase::Chasing);
 }
 
 void ChaseEnemy::update(uint64_t delta)
@@ -51,6 +140,7 @@ void ChaseEnemy::chasePlayer(uint64_t delta,
 	const GM31::GE::Collision::BoundingSphere& playerSphere,
 	const std::vector<TransportNavigation::Wall>& walls)
 {
+    if (!canTouchFollowers()) { stopMove(); return; }
 	// 発見判定やフォロワーの位置を使わず、毎回プレイヤーを目的地にする。
 	const auto move = m_chaseRoute.nextMove(
 		{ ownSphere.center.x, ownSphere.center.z },
