@@ -165,6 +165,28 @@ JUMP_RELEASE
 };
 CONFIGURATION
 METHODS
+
+void checkRespawnMarks(WallScene& scene,const std::vector<Vector3>& expected) {
+    const auto& config=scene.m_stage->getSettings();
+    assert(config.chaseRespawnPositions.size()==expected.size() && scene.m_chaseEnemies.size()==1);
+    std::vector<TransportNavigation::Wall> walls;
+    for(const auto& w:config.fixedWalls)walls.push_back({{w.position.x,w.position.z},w.rotationY,w.width,w.depth});
+    for(const auto& w:config.breakableWalls)walls.push_back({{w.position.x,w.position.z},w.rotationY,w.width,w.depth});
+    const auto radius=transformBSphere(scene.m_localbsplayer,scene.m_chaseEnemies[0]->getSRT()).radius;
+    for(size_t i=0;i<expected.size();++i) {
+        const auto p=config.chaseRespawnPositions[i];
+        assert(p.x==expected[i].x && p.z==expected[i].z);
+        assert(TransportNavigation::isClear({p.x,p.z},{p.x,p.z},radius,walls));
+        assert(std::abs(p.x)+radius<499 && std::abs(p.z)+radius<499);
+    }
+    auto& chase=*scene.m_chaseEnemies[0];
+    assert(chase.getPhase()==ChaseEnemy::Phase::Chasing && chase.groundOffset()==0);
+    for(int i=0;i<50 && chase.getPhase()!=ChaseEnemy::Phase::Descending;++i)chase.advanceCycle(1000000);
+    assert(chase.getPhase()==ChaseEnemy::Phase::Descending && !chase.canTouchFollowers());
+    bool found=false;
+    for(const auto p:expected)if(p.x==chase.getSRT().pos.x && p.z==chase.getSRT().pos.z)found=true;
+    assert(found);
+}
 int main() {
     WallScene scene;
     for (int cycle=0; cycle<3; ++cycle) {
@@ -203,6 +225,7 @@ int main() {
         assert(scene.m_stageExitPosition.x==0 && scene.m_stageExitPosition.z==-450);
         const auto& stage2=scene.m_stage->getSettings();
         assert(stage2.fixedWalls.size()==24 && stage2.breakableWalls.size()==9 && stage2.wanderRoutes.empty());
+        checkRespawnMarks(scene,{{450,0,-50},{-100,0,-300},{-450,0,150}});
         for(const auto& wall:stage2.breakableWalls) assert(wall.depth==25 && wall.durability==30);
         for(const auto& state:scene.m_followerCarStates) assert(state.hasDamagedBossThisThrow.empty());
         assert(scene.startStage(3,true));
@@ -214,6 +237,7 @@ int main() {
         assert(scene.m_stageExitPosition.x==-50 && scene.m_stageExitPosition.z==-450);
         const auto& stage3 = scene.m_stage->getSettings();
         assert(stage3.fixedWalls.size()==24 && stage3.breakableWalls.size()==8);
+        checkRespawnMarks(scene,{{450,0,450},{-450,0,-350},{450,0,-50},{-450,0,450}});
         for (size_t i=0;i<stage3.breakableWalls.size();++i) {
             assert(stage3.breakableWalls[i].depth==25 && scene.m_breakableWallHealth[i]==stage3.breakableWalls[i].durability);
         }
@@ -239,6 +263,7 @@ int main() {
         assert(scene.m_chaseEnemies.size()==ChaseEnemy::getSpawnPositions().size());
         assert(!scene.m_chaseEnemies.empty());
         assert(scene.m_chaseEnemies[0]->getSRT().pos.x==-300 && scene.m_chaseEnemies[0]->getSRT().pos.z==450);
+        checkRespawnMarks(scene,{{-300,0,450},{300,0,400},{100,0,250},{100,0,100},{300,0,-450}});
         for (size_t i=0;i<scene.m_enemies.size();++i) {
             const auto* wander=dynamic_cast<WanderEnemy*>(scene.m_enemies[i].get());
             assert((wander!=nullptr)==(i>=3));

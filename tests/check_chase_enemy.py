@@ -99,7 +99,7 @@ DECLARATIONS
 RESET_FOLLOWERS
     }
     void resetChaseEnemies(int m_stageNumber = 3) {
-        struct { std::vector<Vector3> chaseEnemies; } stageSettings{m_stageNumber == 1 ? std::vector<Vector3>{} : ChaseEnemy::getSpawnPositions()};
+        struct { std::vector<Vector3> chaseEnemies; std::vector<Vector3> chaseRespawnPositions{}; } stageSettings{m_stageNumber == 1 ? std::vector<Vector3>{} : ChaseEnemy::getSpawnPositions()};
 RESET_CHASE
     }
     void advanceChase(uint64_t deltatime, const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
@@ -108,6 +108,7 @@ CHASE_LOOP
 };
 SCENE_METHODS
 MAP_WALLS
+CHASE_TUNING
 
 bool near(float a, float b) { return std::abs(a-b) < 0.0002f; }
 void pursuit() {
@@ -122,7 +123,7 @@ void pursuit() {
     for (uint64_t dt : {0, 1, 16, 33, 1000}) {
         const auto before = chase.getSRT();
         chase.chasePlayer(dt, transformBSphere(local, before), player, {});
-        assert(near(chase.getSRT().pos.x - before.pos.x, enemy::getChaseMoveDistance(dt)));
+        assert(near(chase.getSRT().pos.x - before.pos.x, enemy::getChaseMoveDistance(dt) * CHASE_SPEED_MULTIPLIER));
     }
     const float before = chase.getSRT().pos.x;
     chase.chasePlayer(16, transformBSphere(local, chase.getSRT()), {{-1000,0,0},11}, {});
@@ -238,10 +239,74 @@ void casualties() {
     assert(near(scene.m_chaseEnemies[0]->getSRT().pos.z, ChaseEnemy::getSpawnPositions()[0].z));
 }
 
+
+void appearanceCycle() {
+    using Phase=ChaseEnemy::Phase;
+    const auto& settings=ChaseEnemy::getCycleSettings();
+    assert((settings.chaseSeconds==std::array<uint64_t,3>{10,15,20}));
+    assert(settings.hiddenMinMilliseconds==5000 && settings.hiddenMaxMilliseconds==10000);
+    const std::vector<Vector3> marks{{-100,0,0},{100,0,0},{0,0,100}};
+    std::array<bool,3> seenDuration{},seenSpawn{};
+    ChaseEnemy chase(nullptr,42);chase.init();chase.setRespawnPositions(marks);
+    for(int cycle=0;cycle<100;++cycle) {
+        assert(chase.getPhase()==Phase::Chasing && chase.canTouchFollowers() && chase.isVisible());
+        assert(chase.groundOffset()==0);
+        uint64_t chaseSeconds=0;
+        while(chase.getPhase()==Phase::Chasing && chaseSeconds<=20){chase.advanceCycle(1000000);++chaseSeconds;}
+        assert(chaseSeconds==10 || chaseSeconds==15 || chaseSeconds==20);
+        seenDuration[(chaseSeconds-10)/5]=true;
+        assert(chase.getPhase()==Phase::Ascending && !chase.canTouchFollowers() && chase.isVisible());
+        const auto pose=chase.getSRT();
+        chase.chasePlayer(16667,transformBSphere({{},11.1733f},pose),{{500,0,500},11},{});
+        assert(chase.getSRT().pos.x==pose.pos.x && chase.getSRT().pos.z==pose.pos.z);
+        const auto rise=settings.ascendMilliseconds*1000;
+        chase.advanceCycle(rise/2);
+        const float risingHeight=chase.groundOffset();assert(risingHeight>0 && risingHeight<settings.flightHeight);
+        chase.advanceCycle(0);assert(chase.groundOffset()==risingHeight);
+        chase.advanceCycle(rise-rise/2-1);assert(chase.groundOffset()>risingHeight && chase.isVisible());
+        chase.advanceCycle(1);assert(chase.getPhase()==Phase::Hidden && !chase.isVisible() && !chase.canTouchFollowers());
+        chase.advanceCycle(4999999);assert(chase.getPhase()==Phase::Hidden);
+        uint64_t waiting=4999999;
+        while(chase.getPhase()==Phase::Hidden && waiting<10099999){chase.advanceCycle(100000);waiting+=100000;}
+        assert(chase.getPhase()==Phase::Descending && waiting>=5000000 && waiting<10100000);
+        assert(chase.isVisible() && !chase.canTouchFollowers() && chase.groundOffset()>0);
+        bool matched=false;
+        for(size_t i=0;i<marks.size();++i)if(chase.getSRT().pos.x==marks[i].x && chase.getSRT().pos.z==marks[i].z){seenSpawn[i]=true;matched=true;}
+        assert(matched);
+        float previous=chase.groundOffset();
+        for(int i=0;i<1000 && chase.getPhase()==Phase::Descending;++i){
+            chase.advanceCycle(1000);assert(chase.groundOffset()<=previous);previous=chase.groundOffset();
+        }
+        assert(chase.getPhase()==Phase::Chasing && chase.canTouchFollowers() && chase.groundOffset()==0);
+        chase.init();chase.setRespawnPositions(marks); // Also exercises floor/retry reset with a continuing RNG stream.
+    }
+    for(bool v:seenDuration)assert(v);
+    for(bool v:seenSpawn)assert(v);
+    // Large deltas crossing phase boundaries match many small deltas, including spawn selection.
+    ChaseEnemy large(nullptr,123),small(nullptr,123);large.init();small.init();
+    large.setRespawnPositions(marks);small.setRespawnPositions(marks);
+    large.advanceCycle(73456789);
+    for(int i=0;i<7345;++i)small.advanceCycle(10000);
+    small.advanceCycle(6789);
+    assert(large.getPhase()==small.getPhase() && near(large.groundOffset(),small.groundOffset()));
+    assert(large.getSRT().pos.x==small.getSRT().pos.x && large.getSRT().pos.z==small.getSRT().pos.z);
+    // The real scene must not consume followers during flight or across a teleport.
+    WallScene scene;scene.resetFollowers();scene.resetChaseEnemies();
+    auto& enemy=*scene.m_chaseEnemies[0];enemy.init();enemy.setRespawnPositions({{200,0,0}});
+    for(auto& car:scene.m_followerCars){auto srt=car->getSRT();srt.pos={100,0,0};car->setSRT(srt);}
+    while(enemy.canTouchFollowers())enemy.advanceCycle(1000000);
+    assert(!scene.removeFollowerTouchingChaseEnemy(0,{{-80,0,0},4},{{80,0,0},4},{}));
+    scene.advanceChase(settings.ascendMilliseconds*1000,{});
+    assert(enemy.getPhase()==Phase::Hidden && scene.getLivingFollowerCount()==20);
+    for(int i=0;i<120 && enemy.getPhase()!=Phase::Chasing;++i)scene.advanceChase(100000,{});
+    assert(enemy.getPhase()==Phase::Chasing && scene.getLivingFollowerCount()==20);
+    assert(enemy.getSRT().pos.x>190); // A teleport must never sweep through x=100.
+}
+
 int main() {
-    pursuit(); contacts(); casualties();
+    pursuit(); contacts(); casualties(); appearanceCycle();
     std::cout << "ChaseEnemy checks passed: inheritance, size/speed, global player pursuit, map routes, "
-        "swept contacts, casualties, transport stop/resume, stable IDs, growth and reset\n";
+        "swept contacts, casualties, transport stop/resume, stable IDs, growth, reset and timed reappearance\n";
 }
 '''
 
@@ -283,7 +348,8 @@ map_code += "const std::vector<TransportNavigation::Wall> mapClosedWalls{" + ","
 map_code += f"const TransportNavigation::Point mapBase{{{base[0]},{base[2]}}};"
 for marker, code in {"DECLARATIONS": declarations, "ENEMY_CODE": enemy_code, "SCENE_METHODS": methods,
                      "RESET_FOLLOWERS": reset_followers, "RESET_CHASE": reset_chase,
-                     "CHASE_LOOP": chase_loop, "MAP_WALLS": map_code}.items():
+                     "CHASE_LOOP": chase_loop, "MAP_WALLS": map_code,
+                     "CHASE_TUNING": "constexpr float CHASE_SPEED_MULTIPLIER = " + re.search(r"CHASE_ENEMY_SPEED_MULTIPLIER = ([^;]+)", (root/'gameobject/ChaseEnemy.cpp').read_text())[1] + ";"}.items():
     harness = harness.replace("\n" + marker + "\n", "\n" + code + "\n")
 
 # Project registration and the actual completion total must exclude the immortal enemy.

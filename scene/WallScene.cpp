@@ -1512,11 +1512,17 @@ void WallScene::update(uint64_t deltatime)
 			wallJumpable[wallIndex] }); // 除外済みの壁データと同じ順序。壊せる壁のみ。
 	}
 
-	// ChaseEnemyは発見状態に関係なく、常にプレイヤーの境界球へ追跡する。
+	// ChaseEnemyは地上で追跡し、時間で上昇・非表示・再出現・落下を繰り返す。
 	// 通常敵が標的を読む前に接触車を消し、消えた標的への参照を残さない。
 	const auto chasePlayerSphere = transformBSphere(m_localbsplayer, m_player->getSRT());
 	for (auto& chaseEnemy : m_chaseEnemies)
 	{
+        chaseEnemy->advanceCycle(deltatime);
+        SRT cycleSrt = chaseEnemy->getSRT();
+        cycleSrt.pos.y = m_field->GetHeight2(cycleSrt.pos) + chaseEnemy->groundOffset();
+        chaseEnemy->setSRT(cycleSrt);
+        // 再出現前後の地点を結んで接触判定しない。着地後の位置を移動の始点にする。
+        if (!chaseEnemy->canTouchFollowers()) continue;
 		const auto beforeSphere = transformBSphere(m_localbsplayer, chaseEnemy->getSRT());
 		chaseEnemy->chasePlayer(deltatime, beforeSphere, chasePlayerSphere, enemyNavigationWalls);
 		SRT chaseSrt = chaseEnemy->getSRT();
@@ -3223,6 +3229,7 @@ void WallScene::draw(uint64_t deltatime)
 	// ChaseEnemyは青い車モデルで描く。体力バー・視界サークルは持たない。
 	for (const auto& chaseEnemy : m_chaseEnemies)
 	{
+        if (!chaseEnemy->isVisible()) continue;
 		Matrix4x4 world = chaseEnemy->getSRT().GetMatrix();
 		Renderer::SetWorldMatrix(&world);
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
@@ -3821,6 +3828,7 @@ bool WallScene::removeFollowerTouchingChaseEnemy(size_t followerIndex,
 	if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return false;
 	for (const auto& chaseEnemy : m_chaseEnemies)
 	{
+        if (!chaseEnemy->canTouchFollowers()) continue;
 		const auto chaseSphere = transformBSphere(m_localbsplayer, chaseEnemy->getSRT());
 		if (ChaseEnemy::touchesFollower(before, after, chaseSphere, walls))
 		{
@@ -4341,6 +4349,8 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 		chaseSrt.pos = spawnPosition;
 		chaseSrt.pos.y = m_field->GetHeight2(chaseSrt.pos);
 		chaseEnemy->setSRT(chaseSrt);
+        chaseEnemy->setRespawnPositions(stageSettings.chaseRespawnPositions.empty()
+            ? stageSettings.chaseEnemies : stageSettings.chaseRespawnPositions);
 		m_chaseEnemies.push_back(std::move(chaseEnemy));
 	}
 

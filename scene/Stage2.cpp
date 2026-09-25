@@ -88,11 +88,19 @@ namespace
         Vector3(0.0f, 0.0f, 100.0f)
     };
     const std::vector<Vector3> STAGE2_ENEMY_START_POSITIONS{};
-    // 画像の赤い六角形は指定によりChaseEnemyとして配置。
+    // 初回のChaseEnemyを1体配置。再出現候補は下の配列で指定。
     const std::vector<Vector3> STAGE2_CHASE_ENEMY_START_POSITIONS
     {
         Vector3(450.0f, 0.0f, -50.0f)
     };
+    // 添付マップの青い六角形。階ごとのランダム再出現位置。
+    const std::vector<Vector3> STAGE2_CHASE_RESPAWN_POSITIONS
+    {
+        Vector3(450.0f, 0.0f, -50.0f),
+        Vector3(-100.0f, 0.0f, -300.0f),
+        Vector3(-450.0f, 0.0f, 150.0f),
+    };
+
 }
 
 Stage2::Stage2()
@@ -104,4 +112,5 @@ Stage2::Stage2()
     }
 {
     m_settings.intro = STAGE2_INTRO_SETTINGS;
+    m_settings.chaseRespawnPositions = STAGE2_CHASE_RESPAWN_POSITIONS;
 }
