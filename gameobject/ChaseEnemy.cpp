@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -68,6 +69,7 @@ void ChaseEnemy::enterPhase(Phase phase)
             millisecondsToMicroseconds(std::max(settings.hiddenMinMilliseconds, settings.hiddenMaxMilliseconds)))(m_random);
         break;
     case Phase::Descending:
+        m_appearanceElapsedMicroseconds = 0;
         if (!m_respawnPositions.empty())
             m_srt.pos = m_respawnPositions[std::uniform_int_distribution<size_t>(0, m_respawnPositions.size() - 1)(m_random)];
         m_flightOffset = std::max(settings.flightHeight, 0.0f);
@@ -84,6 +86,9 @@ void ChaseEnemy::advanceCycle(uint64_t deltaMicroseconds)
     {
         const uint64_t elapsed = std::min(deltaMicroseconds,
             m_phaseDurationMicroseconds - m_phaseElapsedMicroseconds);
+        // 状態をまたぐフレームでも、実際の出現時点から点滅時間を計る。
+        m_appearanceElapsedMicroseconds += std::min(elapsed,
+            (std::numeric_limits<uint64_t>::max)() - m_appearanceElapsedMicroseconds);
         m_phaseElapsedMicroseconds += elapsed;
         deltaMicroseconds -= elapsed;
         const float progress = static_cast<float>(m_phaseElapsedMicroseconds) /
@@ -102,6 +107,13 @@ void ChaseEnemy::advanceCycle(uint64_t deltaMicroseconds)
             }
         }
     }
+}
+
+bool ChaseEnemy::isAppearanceLightDim(uint64_t intervalMicroseconds) const
+{
+    if (intervalMicroseconds == 0 || !isVisible()) return false;
+    const uint64_t step = m_appearanceElapsedMicroseconds / intervalMicroseconds;
+    return step < 4 && step % 2 == 0;
 }
 
 float ChaseEnemy::getSizeMultiplier()
@@ -125,6 +137,7 @@ void ChaseEnemy::init()
 	setWallAvoidSide(0);
 	setJumpAvoidEnemy(false);
     m_respawnPositions.clear();
+    m_appearanceElapsedMicroseconds = 0;
     enterPhase(Phase::Chasing);
 }
 

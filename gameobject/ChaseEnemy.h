@@ -27,6 +27,8 @@ public:
     static const ChaseEnemyCycleSettings& getCycleSettings();
     void setRespawnPositions(const std::vector<Vector3>& positions);
     void advanceCycle(uint64_t deltaMicroseconds);
+    // 出現から「暗い→通常」を2回。0を指定すると点滅しない。
+    bool isAppearanceLightDim(uint64_t intervalMicroseconds) const;
     Phase getPhase() const { return m_phase; }
     bool isVisible() const { return m_phase != Phase::Hidden; }
     bool canTouchFollowers() const { return m_phase == Phase::Chasing; }
@@ -58,5 +60,6 @@ private:
     uint64_t m_phaseElapsedMicroseconds{};
     uint64_t m_phaseDurationMicroseconds{};
     float m_flightOffset{};
+    uint64_t m_appearanceElapsedMicroseconds{};
 	EnemyNavigation::ChaseRoute m_chaseRoute;
 };

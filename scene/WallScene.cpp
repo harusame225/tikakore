@@ -112,8 +112,7 @@ namespace {
 		Color backgroundColor;
 	};
 
-	// 薄暗いシーンの固定ライト設定。明るさや色はここで調整する。
-	// 時間を使った点滅処理は行わない。
+	// 通常時の薄暗いライト設定。明るさや色はここで調整する。
 	const SceneLightingSettings SCENE_LIGHTING_SETTINGS
 	{
 		Vector4(0.35f, -1.0f, 0.25f, 0.0f),	// ライトの向き
@@ -121,6 +120,29 @@ namespace {
 		Color(0.10f, 0.11f, 0.14f, 1.0f),		// 環境光の色と強さ
 		Color(0.015f, 0.020f, 0.035f, 1.0f)	// 背景色
 	};
+
+    // ChaseEnemy出現時の点滅。暗い→通常→暗い→通常の2回。
+    constexpr uint64_t CHASE_APPEARANCE_BLINK_INTERVAL_US = 100000; // 1区間0.1秒
+    constexpr float CHASE_APPEARANCE_DIM_BRIGHTNESS = 0.15f; // 通常の15%の明るさ
+
+    void applySceneLighting(bool dim)
+    {
+        const float brightness = dim
+            ? std::clamp(CHASE_APPEARANCE_DIM_BRIGHTNESS, 0.0f, 1.0f) : 1.0f;
+        const auto scaleColor = [brightness](const Color& color)
+        {
+            return Color(color.R() * brightness, color.G() * brightness,
+                color.B() * brightness, color.A());
+        };
+        LIGHT light{};
+        // Enable=falseではライティング自体が無効になるので、光量を下げる。
+        light.Enable = true;
+        light.Direction = SCENE_LIGHTING_SETTINGS.direction;
+        light.Direction.Normalize();
+        light.Diffuse = scaleColor(SCENE_LIGHTING_SETTINGS.diffuseColor);
+        light.Ambient = scaleColor(SCENE_LIGHTING_SETTINGS.ambientColor);
+        Renderer::SetLight(light);
+    }
 
 	struct FloorGridSettings
 	{
@@ -2977,6 +2999,14 @@ void WallScene::respondToStageExitConfirmation(bool proceed)
 
 void WallScene::draw(uint64_t deltatime)
 {
+    // タイトル・開始演出・リザルトでは通常光に戻す。点滅の時計はゲーム更新と共に止まる。
+    const bool dim = !m_isTitle && !m_isResult && !m_floorIntro.isActive() &&
+        !m_exitConfirmationOpen && std::any_of(m_chaseEnemies.begin(), m_chaseEnemies.end(),
+            [](const auto& chaseEnemy)
+            {
+                return chaseEnemy->isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US);
+            });
+    applySceneLighting(dim);
 	// 全回収・フォロワー全滅・時間切れ・Enterによる終了のリザルトを表示する。
 	if (m_isResult)
 	{
@@ -3911,14 +3941,7 @@ void WallScene::drawCollectionProgress()
 
 void WallScene::init()
 {
-	// 固定ライトと暗い背景を設定する。毎フレーム値を変えないため点滅しない。
-	LIGHT sceneLight{};
-	sceneLight.Enable = true;
-	sceneLight.Direction = SCENE_LIGHTING_SETTINGS.direction;
-	sceneLight.Direction.Normalize();
-	sceneLight.Diffuse = SCENE_LIGHTING_SETTINGS.diffuseColor;
-	sceneLight.Ambient = SCENE_LIGHTING_SETTINGS.ambientColor;
-	Renderer::SetLight(sceneLight);
+	applySceneLighting(false);
 	Renderer::SetClearColor(SCENE_LIGHTING_SETTINGS.backgroundColor);
 
 	// ウィンドウ全体を覆うタイトル画像を作成する。

@@ -40,7 +40,21 @@ struct Vector3 {
     Vector3 operator-(Vector3 v) const { return {x-v.x, y-v.y, z-v.z}; }
     Vector3 operator*(float k) const { return {x*k, y*k, z*k}; }
 };
-struct Color { Color(float,float,float,float) {} };
+struct Color {
+    float r{},g{},b{},a{};
+    Color()=default;
+    Color(float r,float g,float b,float a):r(r),g(g),b(b),a(a){}
+    float R()const{return r;} float G()const{return g;}
+    float B()const{return b;} float A()const{return a;}
+};
+struct Vector4 {
+    float x{},y{},z{},w{};
+    Vector4()=default;
+    Vector4(float x,float y,float z,float w):x(x),y(y),z(z),w(w){}
+    void Normalize(){float l=std::sqrt(x*x+y*y+z*z+w*w);x/=l;y/=l;z/=l;w/=l;}
+};
+struct LIGHT { bool Enable{}; Vector4 Direction; Color Diffuse,Ambient; };
+struct Renderer { inline static LIGHT light; static void SetLight(LIGHT value){light=value;} };
 struct SRT { Vector3 pos{}, rot{}, scale{1,1,1}; };
 struct IScene {};
 class gameobject {
@@ -76,6 +90,7 @@ harness = r'''
 #include "gameobject/ChaseEnemy.h"
 #include "gameobject/FollowerCar.h"
 #include "gameobject/CollectibleItem.h"
+LIGHTING_CODE
 ENEMY_CODE
 // Only the legacy render/update vtable entries are stubbed; pursuit uses the real class.
 void enemy::update(uint64_t) {}
@@ -240,6 +255,29 @@ void casualties() {
 }
 
 
+void appearanceLighting() {
+    ChaseEnemy chase(nullptr,42);chase.init();
+    const uint64_t interval=CHASE_APPEARANCE_BLINK_INTERVAL_US;
+    assert(interval>0);
+    for(int step=0;step<6;++step){
+        const bool expected=step<4 && step%2==0;
+        assert(chase.isAppearanceLightDim(interval)==expected);
+        applySceneLighting(chase.isAppearanceLightDim(interval));
+        const float brightness=expected?CHASE_APPEARANCE_DIM_BRIGHTNESS:1.0f;
+        assert(Renderer::light.Enable);
+        assert(near(Renderer::light.Diffuse.R(),SCENE_LIGHTING_SETTINGS.diffuseColor.R()*brightness));
+        assert(near(Renderer::light.Ambient.B(),SCENE_LIGHTING_SETTINGS.ambientColor.B()*brightness));
+        assert(Renderer::light.Diffuse.A()==1 && Renderer::light.Ambient.A()==1);
+        chase.advanceCycle(interval-1);
+        assert(chase.isAppearanceLightDim(interval)==expected);
+        chase.advanceCycle(1);
+    }
+    assert(!chase.isAppearanceLightDim(0));
+    chase.init();assert(chase.isAppearanceLightDim(interval));
+    chase.advanceCycle(0);assert(chase.isAppearanceLightDim(interval));
+    applySceneLighting(false);assert(Renderer::light.Diffuse.R()==SCENE_LIGHTING_SETTINGS.diffuseColor.R());
+}
+
 void appearanceCycle() {
     using Phase=ChaseEnemy::Phase;
     const auto& settings=ChaseEnemy::getCycleSettings();
@@ -256,6 +294,7 @@ void appearanceCycle() {
         assert(chaseSeconds==10 || chaseSeconds==15 || chaseSeconds==20);
         seenDuration[(chaseSeconds-10)/5]=true;
         assert(chase.getPhase()==Phase::Ascending && !chase.canTouchFollowers() && chase.isVisible());
+        assert(!chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
         const auto pose=chase.getSRT();
         chase.chasePlayer(16667,transformBSphere({{},11.1733f},pose),{{500,0,500},11},{});
         assert(chase.getSRT().pos.x==pose.pos.x && chase.getSRT().pos.z==pose.pos.z);
@@ -269,6 +308,7 @@ void appearanceCycle() {
         uint64_t waiting=4999999;
         while(chase.getPhase()==Phase::Hidden && waiting<10099999){chase.advanceCycle(100000);waiting+=100000;}
         assert(chase.getPhase()==Phase::Descending && waiting>=5000000 && waiting<10100000);
+        assert(chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
         assert(chase.isVisible() && !chase.canTouchFollowers() && chase.groundOffset()>0);
         bool matched=false;
         for(size_t i=0;i<marks.size();++i)if(chase.getSRT().pos.x==marks[i].x && chase.getSRT().pos.z==marks[i].z){seenSpawn[i]=true;matched=true;}
@@ -278,6 +318,7 @@ void appearanceCycle() {
             chase.advanceCycle(1000);assert(chase.groundOffset()<=previous);previous=chase.groundOffset();
         }
         assert(chase.getPhase()==Phase::Chasing && chase.canTouchFollowers() && chase.groundOffset()==0);
+        assert(!chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
         chase.init();chase.setRespawnPositions(marks); // Also exercises floor/retry reset with a continuing RNG stream.
     }
     for(bool v:seenDuration)assert(v);
@@ -304,9 +345,9 @@ void appearanceCycle() {
 }
 
 int main() {
-    pursuit(); contacts(); casualties(); appearanceCycle();
+    pursuit(); contacts(); casualties(); appearanceCycle(); appearanceLighting();
     std::cout << "ChaseEnemy checks passed: inheritance, size/speed, global player pursuit, map routes, "
-        "swept contacts, casualties, transport stop/resume, stable IDs, growth, reset and timed reappearance\n";
+        "swept contacts, casualties, transport stop/resume, stable IDs, growth, reset, timed reappearance and two lighting blinks\n";
 }
 '''
 
@@ -346,11 +387,17 @@ for pos, yaw, width, height, depth in re.findall(r"Vector3\(([^)]+)\),\s*([^,]+)
     broken_walls.append(f"{{{{{x},{z}}},{yaw},{width},{depth}}}")
 map_code += "const std::vector<TransportNavigation::Wall> mapClosedWalls{" + ",".join(map_walls + broken_walls) + "};\n"
 map_code += f"const TransportNavigation::Point mapBase{{{base[0]},{base[2]}}};"
-for marker, code in {"DECLARATIONS": declarations, "ENEMY_CODE": enemy_code, "SCENE_METHODS": methods,
+for marker, code in {"LIGHTING_CODE": scene[scene.index("struct SceneLightingSettings"):scene.index("struct FloorGridSettings")],
+                     "DECLARATIONS": declarations, "ENEMY_CODE": enemy_code, "SCENE_METHODS": methods,
                      "RESET_FOLLOWERS": reset_followers, "RESET_CHASE": reset_chase,
                      "CHASE_LOOP": chase_loop, "MAP_WALLS": map_code,
                      "CHASE_TUNING": "constexpr float CHASE_SPEED_MULTIPLIER = " + re.search(r"CHASE_ENEMY_SPEED_MULTIPLIER = ([^;]+)", (root/'gameobject/ChaseEnemy.cpp').read_text())[1] + ";"}.items():
     harness = harness.replace("\n" + marker + "\n", "\n" + code + "\n")
+
+draw=block(scene, "void WallScene::draw(")
+assert draw.index("applySceneLighting(dim);") < draw.index("m_field->draw(deltatime);")
+assert "chaseEnemy->isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US)" in draw
+assert "!m_isTitle && !m_isResult && !m_floorIntro.isActive()" in draw
 
 # Project registration and the actual completion total must exclude the immortal enemy.
 for project in root.glob("*.vcxproj*"):
