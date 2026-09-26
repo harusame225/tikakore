@@ -1534,6 +1534,8 @@ void WallScene::update(uint64_t deltatime)
 			wallJumpable[wallIndex] }); // 除外済みの壁データと同じ順序。壊せる壁のみ。
 	}
 
+	m_player->updateHealth(deltatime);
+
 	// ChaseEnemyは地上で追跡し、時間で上昇・非表示・再出現・落下を繰り返す。
 	// 通常敵が標的を読む前に接触車を消し、消えた標的への参照を残さない。
 	const auto chasePlayerSphere = transformBSphere(m_localbsplayer, m_player->getSRT());
@@ -1744,6 +1746,9 @@ void WallScene::update(uint64_t deltatime)
 				updatedBossSphere.center,
 				Vector3(0, 0, 0)));
 	}
+
+    updatePlayerContactDamage(beforePlayerSphere, enemyNavigationWalls);
+    if (m_player->isDead()) { tryFinishGame(); return; }
 
 	// プレイヤー後方に、10台が固まって集まる中心位置を作る。
 	const float frameScale = std::clamp(
@@ -2968,7 +2973,8 @@ bool WallScene::tryFinishGame(bool requestedByPlayer)
 	if (m_isTitle || m_floorIntro.isActive()) return false;
 	if (m_isResult) return true;
 
-	const bool failed = getLivingFollowerCount() == 0 || m_gameTimer.hasExpired();
+	const bool failed = (m_player && m_player->isDead()) ||
+        getLivingFollowerCount() == 0 || m_gameTimer.hasExpired();
 	const bool reachedExit = !failed && !requestedByPlayer &&
 		isStageExitUnlocked() && isPlayerTouchingStageExit();
 	if (!isPlayerTouchingStageExit()) m_exitConfirmationDismissed = false;
@@ -3016,7 +3022,7 @@ void WallScene::draw(uint64_t deltatime)
 			const float width = static_cast<float>(Application::GetWidth());
 			const float height = static_cast<float>(Application::GetHeight());
 			const char* resultTitle = m_isClear ? "	クリア" :
-				(getLivingFollowerCount() == 0 ? "ゲームオーバー" :
+				((m_player && m_player->isDead()) || getLivingFollowerCount() == 0 ? "ゲームオーバー" :
 					(m_gameTimer.hasExpired() ? "タイムアップ" : "FINISHED"));
 			const std::string resultText = std::string("リザルト\n\n") +
 				resultTitle + "\n\n回収数: " +
@@ -3035,6 +3041,7 @@ void WallScene::draw(uint64_t deltatime)
 		drawTimer();
 		drawCollectionProgress();
 		drawFollowerCount();
+		drawPlayerHealth();
 		drawDeliveryRewards();
 		if (m_resultTextRenderer)
 		{
@@ -3612,6 +3619,7 @@ void WallScene::draw(uint64_t deltatime)
 	drawTimer();
 	drawCollectionProgress();
 	drawFollowerCount();
+	drawPlayerHealth();
 	drawDeliveryRewards();
 	drawFloorIntro();
 }
@@ -3867,6 +3875,38 @@ bool WallScene::removeFollowerTouchingChaseEnemy(size_t followerIndex,
 		}
 	}
 	return false;
+}
+
+void WallScene::updatePlayerContactDamage(
+    const GM31::GE::Collision::BoundingSphere& beforePlayer,
+    const std::vector<TransportNavigation::Wall>& walls)
+{
+    if (!m_player || m_player->isDead()) return;
+    const auto playerSphere = transformBSphere(m_localbsplayer, m_player->getSRT());
+    int damage = 0;
+    // 同じフレームで複数体に触れた場合、最大のダメージを1回だけ受ける。
+    const auto checkContact = [&](const enemy& target)
+    {
+        if (target.isAirborne()) return;
+        const auto enemySphere = transformBSphere(m_localbsplayer, target.getSRT());
+        if (ChaseEnemy::touchesFollower(beforePlayer, playerSphere, enemySphere, walls))
+            damage = std::max(damage, target.contactDamage());
+    };
+    for (size_t i = 0; i < m_enemies.size(); ++i)
+        if (m_enemies[i] && m_bossEnemyHealth[i] > 0) checkContact(*m_enemies[i]);
+    for (const auto& chase : m_chaseEnemies)
+        if (chase && chase->canTouchFollowers()) checkContact(*chase);
+    m_player->takeContactDamage(damage);
+}
+
+void WallScene::drawPlayerHealth()
+{
+    if (!m_player || !m_followerCountTextRenderer) return;
+    const auto& settings = player::getHealthSettings();
+    m_followerCountTextRenderer->DrawHealthCircle(
+        D2D1::Point2F(static_cast<float>(Application::GetWidth()) - settings.hudRightOffset,
+            static_cast<float>(Application::GetHeight()) - settings.hudBottomOffset),
+        settings.hudRadius, m_player->getHealthRatio());
 }
 
 void WallScene::drawFollowerCount()

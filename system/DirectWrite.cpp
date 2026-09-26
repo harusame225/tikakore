@@ -1,6 +1,7 @@
 #include "DirectWrite.h"
 
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <new>
 #include <limits>
@@ -421,6 +422,47 @@ HRESULT DirectWrite::DrawString(
         options);
 
     return m_renderTarget->EndDraw();
+}
+
+HRESULT DirectWrite::DrawHealthCircle(D2D1_POINT_2F center, float radius, float ratio)
+{
+    if (!m_renderTarget || !m_d2dFactory || !m_textBrush || radius <= 0) return E_FAIL;
+    ratio = std::clamp(ratio, 0.0f, 1.0f);
+    ComPtr<ID2D1PathGeometry> wedge;
+    if (ratio > 0.0f && ratio < 1.0f)
+    {
+        HRESULT hr = m_d2dFactory->CreatePathGeometry(wedge.GetAddressOf());
+        if (FAILED(hr)) return hr;
+        ComPtr<ID2D1GeometrySink> sink;
+        hr = wedge->Open(sink.GetAddressOf());
+        if (FAILED(hr)) return hr;
+        const float angle = ratio * 6.28318530718f;
+        sink->BeginFigure(center, D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddLine(D2D1::Point2F(center.x, center.y - radius));
+        sink->AddArc(D2D1::ArcSegment(
+            D2D1::Point2F(center.x + std::sin(angle) * radius, center.y - std::cos(angle) * radius),
+            D2D1::SizeF(radius, radius), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            ratio > 0.5f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        hr = sink->Close();
+        if (FAILED(hr)) return hr;
+    }
+    const auto previousColor = m_textBrush->GetColor();
+    const float previousOpacity = m_textBrush->GetOpacity();
+    const auto circle = D2D1::Ellipse(center, radius, radius);
+    m_renderTarget->BeginDraw();
+    m_textBrush->SetOpacity(1.0f);
+    m_textBrush->SetColor(D2D1::ColorF(0.08f, 0.08f, 0.08f));
+    m_renderTarget->FillEllipse(circle, m_textBrush.Get());
+    m_textBrush->SetColor(D2D1::ColorF(0.12f, 0.70f, 0.29f));
+    if (ratio >= 1.0f) m_renderTarget->FillEllipse(circle, m_textBrush.Get());
+    else if (wedge) m_renderTarget->FillGeometry(wedge.Get(), m_textBrush.Get());
+    m_textBrush->SetColor(D2D1::ColorF(D2D1::ColorF::White));
+    m_renderTarget->DrawEllipse(circle, m_textBrush.Get(), 4.0f);
+    const HRESULT result = m_renderTarget->EndDraw();
+    m_textBrush->SetColor(previousColor);
+    m_textBrush->SetOpacity(previousOpacity);
+    return result;
 }
 
 HRESULT DirectWrite::MeasureString(const std::string& textUtf8, float width, float height,

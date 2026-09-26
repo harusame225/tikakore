@@ -20,6 +20,7 @@ struct ChaseEnemyCycleSettings
 class ChaseEnemy final : public enemy
 {
 public:
+    int contactDamage() const override;
 	explicit ChaseEnemy(IScene* scene, uint32_t seed = std::random_device{}())
         : enemy(scene), m_random(seed) {}
 

@@ -63,6 +63,9 @@ public:
 
 private:
 	void drawTimer();
+    void drawPlayerHealth();
+    void updatePlayerContactDamage(const GM31::GE::Collision::BoundingSphere& beforePlayer,
+        const std::vector<TransportNavigation::Wall>& walls);
 	void drawFollowerCount();
 	void drawDeliveryRewards();
 	size_t getLivingFollowerCount() const;
