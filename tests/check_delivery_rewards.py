@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from player_test_support import player_health_logic
 
 root = Path(__file__).resolve().parent.parent
 scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
@@ -69,6 +70,8 @@ struct Vector3 {
     Vector3 operator-(Vector3 v) const { return {x-v.x, y-v.y, z-v.z}; }
     Vector3 operator*(float k) const { return {x*k, y*k, z*k}; }
 };
+constexpr float PI=3.14159265358979323846f;
+struct Color { Color(float,float,float,float){} };
 struct SRT { Vector3 pos{}, rot{}, scale{1,1,1}; };
 struct IScene {};
 class gameobject {
@@ -97,6 +100,8 @@ harness = r'''
 #include <iostream>
 #include <memory>
 #include <vector>
+#include "gameobject/player.h"
+PLAYER_HEALTH_CODE
 #include "gameobject/CollectibleItem.h"
 #include "gameobject/FollowerCar.h"
 #include "system/Timer.h"
@@ -136,7 +141,7 @@ struct Stage { StageSettings settings; const StageSettings& getSettings() const 
 struct WallScene : IScene {
 DECLARATIONS
     std::unique_ptr<field> m_field = std::make_unique<field>();
-    std::unique_ptr<gameobject> m_player = std::make_unique<gameobject>(this);
+    std::unique_ptr<player> m_player = std::make_unique<player>(this);
     Vector3 m_playerRespawnPosition{-250,7,-250};
     void spawnFollowerCars(int count, const Vector3& center,
                            const Vector3& rotation, bool waitingForRecall);
@@ -169,6 +174,7 @@ FINISH_UPDATE
     void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 4) {
         auto stage = std::make_unique<Stage>(Stage{{stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : (stageNumber == 2 ? STAGE2_EXIT_POSITION : (stageNumber == 3 ? STAGE3_EXIT_POSITION : STAGE4_EXIT_POSITION)), 32}});
 RESET_PROGRESS
+        m_player->resetHealth();
         m_collectibleItems.clear();
         m_enemies.clear();
         m_enemies.resize(enemyCount);
@@ -275,6 +281,13 @@ void attachMinimum(CollectibleItem& item, int extra = 0) {
 }
 
 int main() {
+    {
+        WallScene healthScene;healthScene.startStage(1);healthScene.m_floorIntro.reset();
+        healthScene.m_player->takeContactDamage(10);
+        assert(healthScene.tryFinishGame() && healthScene.m_isResult && !healthScene.m_isClear);
+        assert(std::string(healthScene.getResultTitle())==EXPECTED_GAME_OVER);
+        healthScene.resetGame();assert(healthScene.m_player->getHealth()==10);
+    }
     const int normalRequired = CollectibleItem::getSettings().requiredFollowerCount;
     const int enemyRequired = ENEMY_REQUIRED;
     const size_t fullMapFollowers = 20 + 7 * normalRequired + 5 * enemyRequired;
@@ -674,7 +687,7 @@ state_declarations = "\n".join(declaration(name) for name in
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
 state_declarations += "\n" + block(header, "struct FollowerCarState") + ";\n"
 state_declarations += "\n".join(declaration(name) for name in ("m_followerCarStates", "m_followerAvoidSides"))
-for marker, code in {"CONFIRM_BUTTON_RECT": block(scene,"D2D1_RECT_F getExitConfirmationButtonRect") + "\n" + block(scene,"bool containsExitConfirmationButton"), "DECLARATIONS": state_declarations, "RESET": reset_growth,
+for marker, code in {"PLAYER_HEALTH_CODE": player_health_logic(), "CONFIRM_BUTTON_RECT": block(scene,"D2D1_RECT_F getExitConfirmationButtonRect") + "\n" + block(scene,"bool containsExitConfirmationButton"), "DECLARATIONS": state_declarations, "RESET": reset_growth,
                      "MINIMUM": minimum, "DELIVERY": delivery, "SPAWN": spawn,
                      "RESET_PROGRESS": reset_progress, "RESET_TOTAL": reset_total,
                      "FINISH_UPDATE": finish_update, "PROGRESS_METHODS": progress_methods,
@@ -689,7 +702,7 @@ with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
     (directory / "gameobject/gameobject.h").write_text(engine)
     for name in ("IScene.h", "commontypes.h"):
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
-    for name in ("CollectibleItem.cpp", "CollectibleItem.h", "FollowerCar.cpp", "FollowerCar.h"):
+    for name in ("player.h", "CollectibleItem.cpp", "CollectibleItem.h", "FollowerCar.cpp", "FollowerCar.h"):
         (directory / "gameobject" / name).write_bytes((root / "gameobject" / name).read_bytes())
     for name in ("DeliveryRewardNotice.h", "Timer.cpp", "Timer.h", "FloorIntro.h", "EnemyNavigation.h", "TransportNavigation.h"):
         (directory / "system" / name).write_bytes((root / "system" / name).read_bytes())

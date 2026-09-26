@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from player_test_support import player_health_logic
 from enemy_test_support import enemy_logic
 
 root = Path(__file__).resolve().parent.parent
@@ -87,8 +88,7 @@ float lengthXZ(Vector3 v) { return std::hypot(v.x, v.z); }
 Sphere transformBSphere(const Sphere& local,const SRT& srt) {
     return {srt.pos+local.center*srt.scale.x,local.radius*srt.scale.x};
 }
-PLAYER_TYPES
-class player : public gameobject { public: using gameobject::gameobject; static const PlayerThrowSettings& getThrowSettings(); };
+#include "gameobject/player.h"
 class wall : public gameobject {
     float width{1}, height{1};
 public:
@@ -153,6 +153,7 @@ JUMP_RELEASE
     void damageBreakableWall(size_t,float);
     void removeFollower(size_t);
     void recall(const Vector3&,float,bool);
+    void updatePlayerContactDamage(const Sphere&, const std::vector<TransportNavigation::Wall>&);
     void resetGame();
     void initializeStage1();
     void initializeStage2();
@@ -187,7 +188,50 @@ void checkRespawnMarks(WallScene& scene,const std::vector<Vector3>& expected) {
     for(const auto p:expected)if(p.x==chase.getSRT().pos.x && p.z==chase.getSRT().pos.z)found=true;
     assert(found);
 }
+void checkPlayerHealth() {
+    WallScene scene;scene.startStage(1);scene.m_chaseEnemies.clear();
+    scene.m_enemies.clear();scene.m_bossEnemyHealth.clear();
+    auto& p=*scene.m_player;p.setSRT(SRT{});
+    assert(p.getHealth()==10 && p.getHealthRatio()==1 && !p.isDead());
+    const auto hit=[&](){scene.updatePlayerContactDamage(transformBSphere(scene.m_localbsplayer,p.getSRT()),{});};
+    scene.m_enemies.push_back(std::make_unique<enemy>(&scene));
+    scene.m_enemies[0]->init();scene.m_enemies[0]->setSRT(SRT{});scene.m_bossEnemyHealth.push_back(10);
+    const auto followers=scene.getLivingFollowerCount();
+    hit();assert(p.getHealth()==8 && p.getHealthRatio()==.8f);
+    assert(scene.getLivingFollowerCount()==followers); // Contact never bypasses follower attack timing.
+    hit();assert(p.getHealth()==8);
+    p.updateHealth(999999);hit();assert(p.getHealth()==8);
+    p.updateHealth(1);hit();assert(p.getHealth()==6);
+    p.resetHealth();scene.m_enemies[0]=std::make_unique<WanderEnemy>(&scene);
+    scene.m_enemies[0]->init();scene.m_enemies[0]->setSRT(SRT{});hit();assert(p.getHealth()==9);
+    p.resetHealth();scene.m_chaseEnemies.push_back(std::make_unique<ChaseEnemy>(&scene,42));
+    auto& chase=*scene.m_chaseEnemies[0];chase.init();chase.setSRT(SRT{});
+    hit();assert(p.getHealth()==6); // Same-frame overlaps take only the highest damage.
+    p.resetHealth();scene.m_bossEnemyHealth[0]=0;
+    while(chase.canTouchFollowers())chase.advanceCycle(1000000);
+    hit();assert(p.getHealth()==10); // Flying and hidden ChaseEnemies cannot hurt the player.
+    chase.advanceCycle(800000);hit();assert(p.getHealth()==10);
+    while(chase.getPhase()==ChaseEnemy::Phase::Hidden)chase.advanceCycle(100000);
+    hit();assert(p.getHealth()==10);
+    scene.m_chaseEnemies.clear();hit();assert(p.getHealth()==10); // Defeated enemy cannot hurt.
+    scene.m_bossEnemyHealth[0]=8;
+    auto pose=scene.m_enemies[0]->getSRT();pose.pos={200,0,0};scene.m_enemies[0]->setSRT(pose);
+    hit();assert(p.getHealth()==10); // No contact, no damage.
+    pose.pos={0,0,0};scene.m_enemies[0]->setSRT(pose);
+    pose.pos={-20,0,0};p.setSRT(pose);
+    scene.updatePlayerContactDamage(transformBSphere(scene.m_localbsplayer,pose), {{{-10,0},0,2,100}});
+    assert(p.getHealth()==10); // Wall between overlapping spheres blocks contact.
+    p.setSRT(SRT{});
+    assert(p.takeContactDamage(1000) && p.isDead() && p.getHealth()==0 && p.getHealthRatio()==0);
+    assert(!p.takeContactDamage(1));
+    scene.startStage(2,true);assert(scene.m_player->getHealth()==10);
+    assert(!scene.m_player->takeContactDamage(0) && !scene.m_player->takeContactDamage(-1));
+    scene.m_player->takeContactDamage(4);scene.resetGame();assert(scene.m_player->getHealth()==10);
+    std::cout << "Player health/contact checks passed: 10 HP, damage 2/1/4, immunity, death, resets and follower isolation.\n";
+}
+
 int main() {
+    checkPlayerHealth();
     WallScene scene;
     for (int cycle=0; cycle<3; ++cycle) {
         scene.resetGame();
@@ -404,14 +448,14 @@ declarations = declaration("BREAKABLE_WALL_COUNT") + "\n" + declarations
 declarations += "\n".join(declaration(n) for n in names if n != "BREAKABLE_WALL_COUNT")
 declarations += "\nusing StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
 configuration = scene[scene.index("namespace {"):scene.index("\n\t// 底面")] + "\n}\n"
-configuration += enemy_logic() + "\n"
+configuration += enemy_logic() + "\n" + player_health_logic()
 configuration += "void enemy::update(uint64_t) {}\nvoid enemy::draw(uint64_t) {}\nvoid enemy::dispose() {}\n"
 configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (1,2,3,4))
 configuration += "\n" + block(scene, "void updateBreakableWallHeight")
 configuration += "\n" + block(read("gameobject/player.cpp"), "namespace")
 configuration += "\n" + block(read("gameobject/player.cpp"), "const PlayerThrowSettings& player::getThrowSettings")
 methods = "\n".join(block(scene, marker) for marker in
-    ("void WallScene::resetGame()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()",
+    ("void WallScene::updatePlayerContactDamage", "void WallScene::resetGame()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()",
      "void WallScene::initializeStage(", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
@@ -431,7 +475,7 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
     (directory/"gameobject/gameobject.h").write_text(engine)
     for name in ("IScene.h","commontypes.h","collision.h"):
         (directory/"system"/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
-    for name in ("CollectibleItem.cpp","CollectibleItem.h","FollowerCar.cpp","FollowerCar.h","enemy.h","WanderEnemy.h","WanderEnemy.cpp","ChaseEnemy.h","ChaseEnemy.cpp"):
+    for name in ("player.h","CollectibleItem.cpp","CollectibleItem.h","FollowerCar.cpp","FollowerCar.h","enemy.h","WanderEnemy.h","WanderEnemy.cpp","ChaseEnemy.h","ChaseEnemy.cpp"):
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
     for name in ("DeliveryRewardNotice.h","Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FloorIntro.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())

@@ -23,6 +23,16 @@ struct PlayerThrowSettings
 	float attachedAttackIntervalSeconds;
 };
 
+// プレイヤーの体力・被弾間隔・HUDの配置。値はplayer.cppで調整する。
+struct PlayerHealthSettings
+{
+    int maxHealth;
+    uint64_t invulnerabilityMicroseconds;
+    float hudRadius;
+    float hudRightOffset;
+    float hudBottomOffset;
+};
+
 class player : public gameobject {
 	//
 	/* 本来のコード
@@ -40,6 +50,13 @@ public:
 
 public:
 	// 投擲可能範囲の半径。数値は player.cpp で設定する。
+    static const PlayerHealthSettings& getHealthSettings();
+    void resetHealth();
+    void updateHealth(uint64_t deltaMicroseconds);
+    bool takeContactDamage(int damage);
+    int getHealth() const { return m_health; }
+    bool isDead() const { return m_health <= 0; }
+    float getHealthRatio() const;
 	static float getThrowSelectionRadius();
 	static const PlayerThrowSettings& getThrowSettings();
 
@@ -64,6 +81,8 @@ public:
 	bool m_isBoosting = false;
 
 private:
+    int m_health{};
+    uint64_t m_invulnerabilityRemaining{};
 	Vector3 m_move{0,0,0};				// 移動量
 	Vector3 m_destrot{0,0,0};			// 目標姿勢
 

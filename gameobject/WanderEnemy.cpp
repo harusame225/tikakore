@@ -351,3 +351,9 @@ TransportNavigation::Point WanderEnemy::stepOrJump(uint64_t delta, Vector3 goal,
     }
     return {}; // 着地点が確保できないときは、壁の手前で待つ。
 }
+
+// プレイヤーへの接触ダメージ。フォロワーの攻撃間隔・判定とは独立。
+int WanderEnemy::contactDamage() const
+{
+    return 1;
+}

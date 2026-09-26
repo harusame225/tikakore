@@ -195,3 +195,9 @@ bool ChaseEnemy::touchesFollower(
 		TransportNavigation::isClear({ nearest.x, nearest.z },
 			{ stationary.center.x, stationary.center.z }, 0.0f, walls);
 }
+
+// プレイヤーへの接触ダメージ。フォロワーの攻撃間隔・判定とは独立。
+int ChaseEnemy::contactDamage() const
+{
+    return 4;
+}

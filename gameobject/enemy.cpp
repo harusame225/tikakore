@@ -352,3 +352,9 @@ void enemy::draw(uint64_t dt) {
 void enemy::dispose() {
 
 }
+
+// プレイヤーへの接触ダメージ。フォロワーの攻撃間隔・判定とは独立。
+int enemy::contactDamage() const
+{
+    return 2;
+}

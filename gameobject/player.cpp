@@ -1,5 +1,6 @@
 ﻿#include	<cstdint>
 #include	<cmath>
+#include <algorithm>
 #include	<dinput.h>
 #include	"player.h"	
 #include	"../scene/WallScene.h"	
@@ -40,7 +41,46 @@ const PlayerThrowSettings& player::getThrowSettings()
 	return PLAYER_THROW_SETTINGS;
 }
 
+const PlayerHealthSettings& player::getHealthSettings()
+{
+    static const PlayerHealthSettings settings
+    {
+        10,      // maxHealth: 最大体力
+        1000000, // invulnerabilityMicroseconds: 被弾後1秒は連続ダメージを受けない
+        60.0f,   // hudRadius: 円形ゲージの半径（ピクセル）
+        300.0f,  // hudRightOffset: 画面右端から円の中心まで
+        85.0f    // hudBottomOffset: 画面下端から円の中心まで
+    };
+    return settings;
+}
+
+void player::resetHealth()
+{
+    m_health = std::max(getHealthSettings().maxHealth, 1);
+    m_invulnerabilityRemaining = 0;
+}
+
+void player::updateHealth(uint64_t deltaMicroseconds)
+{
+    m_invulnerabilityRemaining -= std::min(m_invulnerabilityRemaining, deltaMicroseconds);
+}
+
+bool player::takeContactDamage(int damage)
+{
+    if (damage <= 0 || isDead() || m_invulnerabilityRemaining > 0) return false;
+    m_health -= std::min(m_health, damage);
+    m_invulnerabilityRemaining = getHealthSettings().invulnerabilityMicroseconds;
+    return true;
+}
+
+float player::getHealthRatio() const
+{
+    return std::clamp(static_cast<float>(m_health) /
+        static_cast<float>(std::max(getHealthSettings().maxHealth, 1)), 0.0f, 1.0f);
+}
+
 void player::init() {
+    resetHealth();
 
 	m_srt.pos = Vector3(0, 0, 0);
 	m_srt.scale = Vector3(1.0f, 1.0f, 1.0f);
