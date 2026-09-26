@@ -15,11 +15,11 @@ struct Vector3 {
     Vector3& operator+=(Vector3 b){x+=b.x;y+=b.y;z+=b.z;return *this;}
 };
 struct Color { float r,g,b,a; Color(float w,float x,float y,float z):r(w),g(x),b(y),a(z){} };
-struct Draw {float size;Vector3 p;};
+struct Draw {float size;Vector3 p;Color color;};
 inline std::vector<Draw> draws;
 constexpr int BS_ADDITIVE=1,BS_ALPHABLEND=2;
 struct Renderer {inline static int blend=BS_ALPHABLEND;static void SetBlendState(int s){blend=s;}};
-inline void SphereDrawerDraw(float size,Color,float x,float y,float z){draws.push_back({size,{x,y,z}});}
+inline void SphereDrawerDraw(float size,Color color,float x,float y,float z){draws.push_back({size,{x,y,z},color});}
 '''
 check = r'''
 #include "CollisionParticleSystem.h"
@@ -47,6 +47,36 @@ int main(){
     attack.Clear();attack.EmitAttachedAttack({}, {}, 0);assert(render(attack).empty());
     attack.EmitAttachedAttack({}, {}, UINT64_MAX);assert(render(attack).size()<=256);
     attack.Clear();assert(render(attack).empty());
+    CollisionParticleSystem defeat;
+    defeat.EmitEnemyDefeat({10,20,30});
+    const auto rainbow=render(defeat);assert(rainbow.size()==42);
+    int colors=0;
+    for(size_t i=0;i<rainbow.size();++i){
+        assert(rainbow[i].color.a==1);
+        bool first=true;
+        for(size_t j=0;j<i;++j)if(rainbow[i].color.r==rainbow[j].color.r &&
+            rainbow[i].color.g==rainbow[j].color.g && rainbow[i].color.b==rainbow[j].color.b)first=false;
+        if(first)++colors;
+    }
+    assert(colors==7);
+    for(int i=0;i<10;++i)defeat.Update(50000);
+    const auto drift=render(defeat);assert(drift.size()==rainbow.size());
+    for(size_t i=0;i<drift.size();++i){
+        assert(drift[i].p.y>rainbow[i].p.y);
+        assert(std::hypot(drift[i].p.x-10,drift[i].p.z-30)>
+            std::hypot(rainbow[i].p.x-10,rainbow[i].p.z-30));
+        assert(drift[i].color.a>0 && drift[i].color.a<rainbow[i].color.a);
+        assert(drift[i].size>rainbow[i].size);
+        assert(drift[i].color.r==rainbow[i].color.r && drift[i].color.b==rainbow[i].color.b);
+    }
+    for(int i=0;i<32;++i)defeat.Update(50000);
+    assert(render(defeat).empty());
+    for(int i=0;i<20;++i)defeat.EmitEnemyDefeat({});
+    assert(render(defeat).size()==256);
+    defeat.Clear();assert(render(defeat).empty());
+    defeat.Emit({},{});const auto recycled=render(defeat);assert(recycled.size()==28);
+    for(const auto& d:recycled)assert(d.color.r==1 && d.color.b==.05f);
+    std::cout<<"Rainbow defeat particles passed: seven colors, gentle spread/rise, growth/fade, expiry, pool reuse and clear.\n";
     std::cout<<"Attack sparks passed: fewer/smaller particles, reduced spread/lifetime, multi-hit, zero-hit, capacity and reset.\n";
 }
 '''

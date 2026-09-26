@@ -7,7 +7,7 @@
 
 #include "commontypes.h"
 
-// 車同士の衝突位置から火花を飛ばす簡易パーティクルシステム。
+// 衝突・接続攻撃の火花と、敵撃破時の虹色パーティクル。
 // 描画には既存のSphereDrawerを使うため、追加の画像ファイルは不要。
 class CollisionParticleSystem
 {
@@ -15,6 +15,8 @@ public:
 	void Emit(const Vector3& position, const Vector3& impactDirection);
 	// 接続攻撃専用の小さな火花。通常衝突の設定は変更しない。
 	void EmitAttachedAttack(const Vector3& position, const Vector3& impactDirection, uint64_t hits = 1);
+	// 敵の撃破位置から虹色の粒をゆっくり広げる。
+	void EmitEnemyDefeat(const Vector3& position);
 	void Update(uint64_t deltaMicroseconds);
 	void Draw() const;
 	void Clear();
@@ -30,6 +32,8 @@ private:
 		float initialLife = 0.0f;
 		float size = 1.0f;
 		bool active = false;
+		bool softRainbow = false;
+		Vector3 tint{ 1.0f, 1.0f, 1.0f };
 	};
 
 	static constexpr std::size_t PARTICLE_MAX = 256;
