@@ -113,8 +113,10 @@ struct Camera {
     void FollowPlayer(Vector3,float,bool,float,bool) {}
 };
 struct Particles {
-    uint64_t hits{};
-    void Clear() { hits=0; }
+    uint64_t hits{}, defeatBursts{};
+    Vector3 lastDefeat;
+    void Clear() { hits=0;defeatBursts=0; }
+    void EmitEnemyDefeat(const Vector3& p) { ++defeatBursts;lastDefeat=p; }
     void EmitAttachedAttack(const Vector3& p,const Vector3& direction,uint64_t count) {
         assert(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z));
         assert(std::isfinite(direction.x) && std::isfinite(direction.z));
@@ -188,6 +190,23 @@ void checkRespawnMarks(WallScene& scene,const std::vector<Vector3>& expected) {
     for(const auto p:expected)if(p.x==chase.getSRT().pos.x && p.z==chase.getSRT().pos.z)found=true;
     assert(found);
 }
+void checkDefeatParticles() {
+    WallScene scene;scene.startStage(1);
+    scene.damageEnemy(0,1);assert(scene.m_collisionParticles.defeatBursts==0);
+    const auto center=transformBSphere(scene.m_localbsplayer,scene.m_enemies[0]->getSRT()).center;
+    scene.damageEnemy(0,100);assert(scene.m_collisionParticles.defeatBursts==1);
+    assert(scene.m_collisionParticles.lastDefeat.x==center.x && scene.m_collisionParticles.lastDefeat.y==center.y);
+    scene.damageEnemy(0,100);assert(scene.m_collisionParticles.defeatBursts==1);
+    scene.startStage(3);assert(scene.m_collisionParticles.defeatBursts==0);
+    bool found=false;
+    for(size_t i=0;i<scene.m_enemies.size();++i)if(dynamic_cast<WanderEnemy*>(scene.m_enemies[i].get())) {
+        scene.damageEnemy(i,100);found=true;break;
+    }
+    assert(found && scene.m_collisionParticles.defeatBursts==1);
+    scene.resetGame();assert(scene.m_collisionParticles.defeatBursts==0);
+    std::cout<<"Defeat emission passed: normal and WanderEnemy, once on death, correct position and stage reset.\n";
+}
+
 void checkPlayerHealth() {
     WallScene scene;scene.startStage(1);scene.m_chaseEnemies.clear();
     scene.m_enemies.clear();scene.m_bossEnemyHealth.clear();
@@ -232,6 +251,7 @@ void checkPlayerHealth() {
 
 int main() {
     checkPlayerHealth();
+    checkDefeatParticles();
     WallScene scene;
     for (int cycle=0; cycle<3; ++cycle) {
         scene.resetGame();
@@ -396,6 +416,7 @@ int main() {
     assert(scene.m_followerCarStates[3].isWaitingForRecall);
     scene.updateAttachedFollowerAttacks(700000);
     assert(scene.m_collectibleItems.size()==items+1 && scene.m_collisionParticles.hits==4);
+    assert(scene.m_collisionParticles.defeatBursts==1);
     scene.m_followerCarStates[4].attachedBreakableWallSlot=0;
     const float initialWallHealth=scene.m_breakableWallHealth[0];
     scene.damageBreakableWall(0,4);
