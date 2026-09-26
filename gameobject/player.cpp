@@ -47,7 +47,7 @@ const PlayerHealthSettings& player::getHealthSettings()
     {
         10,      // maxHealth: 最大体力
         1000000, // invulnerabilityMicroseconds: 被弾後1秒は連続ダメージを受けない
-        60.0f,   // hudRadius: 円形ゲージの半径（ピクセル）
+        50.0f,   // hudRadius: 円形ゲージの半径（ピクセル）
         300.0f,  // hudRightOffset: 画面右端から円の中心まで
         85.0f    // hudBottomOffset: 画面下端から円の中心まで
     };
