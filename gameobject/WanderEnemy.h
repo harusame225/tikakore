@@ -13,6 +13,7 @@ public:
     void update(uint64_t) override {} // 移動はWallSceneからnavigateを一度だけ呼ぶ。
     const EnemySettings& settings() const override;
     const EnemyAttackSettings& attackSettings() const override;
+    uint64_t attackSpinDurationMicroseconds() const override;
     float visionRange() const override;
     float chaseReleaseDistance() const override;
     float movementDistance(uint64_t delta) const override;

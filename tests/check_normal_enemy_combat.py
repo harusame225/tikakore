@@ -71,6 +71,7 @@ DECLARATIONS
         for (size_t bossIndex = 0; bossIndex < m_enemies.size(); ++bossIndex) {
             auto& bossEnemy = m_enemies[bossIndex];
 DEAD
+ANIMATION_UPDATE
             const Sphere beforeBossSphere = transformBSphere(m_localbsplayer, bossEnemy->getSRT());
             int& targetIndex = m_bossEnemyTargetIndices[bossIndex];
             bool hasChaseTarget = false;
@@ -157,6 +158,46 @@ void attacks() {
     assert(boss.updateFollowerAttack(1500000, {}, cars, walls) == -1);
     assert(boss.updateFollowerAttack(1500000, {}, cars, {}) == 9); // Wall destroyed.
 }
+void attackAnimation() {
+    enemy boss(nullptr);boss.init();
+    const Targets cars{{3,{{10,0,0},0}}};
+    const auto pose=boss.getSRT();
+    assert(!boss.isAttackSpinning() && boss.attackSpinAngle()==0);
+    assert(boss.updateFollowerAttack(1499999,{},cars,{})==-1);
+    assert(!boss.isAttackSpinning());
+    assert(boss.updateFollowerAttack(1,{},cars,{})==3);
+    assert(boss.isAttackSpinning() && boss.attackSpinAngle()==0);
+    const auto duration=boss.attackSpinDurationMicroseconds();
+    assert(duration==350000);
+    boss.updateAttackAnimation(duration/4);
+    assert(std::abs(boss.attackSpinAngle()-PI*.5f)<.0001f);
+    boss.updateAttackAnimation(0);
+    assert(std::abs(boss.attackSpinAngle()-PI*.5f)<.0001f);
+    boss.beginReturnHome(); // A killed/disappearing target must not cancel a spin mid-turn.
+    boss.updateAttackAnimation(duration/2);
+    assert(std::abs(boss.attackSpinAngle()-PI*1.5f)<.0001f);
+    boss.updateAttackAnimation(duration/4-1);
+    assert(boss.attackSpinAngle()>PI*1.99f);
+    boss.updateAttackAnimation(1);
+    assert(!boss.isAttackSpinning() && boss.attackSpinAngle()==0);
+    assert(boss.getSRT().pos.x==pose.pos.x && boss.getSRT().rot.y==pose.rot.y);
+    boss.init();boss.updateFollowerAttack(1500000,{},cars,{});
+    boss.updateAttackAnimation(UINT64_MAX);assert(!boss.isAttackSpinning());
+    boss.updateFollowerAttack(1500000,{},cars,{});assert(boss.isAttackSpinning());
+    boss.onDefeated();assert(!boss.isAttackSpinning());
+    boss.init();boss.updateFollowerAttack(1500000,{},cars,{});boss.init();
+    assert(!boss.isAttackSpinning());
+    boss.updateFollowerAttack(1500000,{},cars,{{{5,0},PI*.5f,100,2}});
+    assert(!boss.isAttackSpinning()); // Wall blocks attack detection and animation.
+    struct MissEnemy : enemy {
+        using enemy::enemy;
+        const EnemyAttackSettings& attackSettings()const override {
+            static const EnemyAttackSettings settings{1.5f,5,40};return settings;
+        }
+    } miss(nullptr);
+    miss.init();assert(miss.updateFollowerAttack(1500000,{},cars,{})==-1);
+    assert(miss.isAttackSpinning()); // Attack fired even though no follower was in damage range.
+}
 void integration() {
     WallScene s;
     s.m_enemies.push_back(std::make_unique<enemy>(&s)); s.m_enemies[0]->init();
@@ -177,6 +218,7 @@ void integration() {
     assert(s.getLivingFollowerCount()==4 && s.m_bossEnemyTargetIndices[0]==3);
     s.combat(1);
     assert(s.getLivingFollowerCount()==3 && !s.m_followerCars[3]);
+    assert(s.m_enemies[0]->isAttackSpinning());
     assert(s.m_bossEnemyTargetIndices[0]==2 && s.m_aimedFollowerIndex==-1);
     assert(s.m_collectibleItems[0]->isTransporting());
     s.combat(1500000);
@@ -228,13 +270,18 @@ void returning() {
     const auto deadPosition=s.m_enemies[0]->getSRT().pos;
     s.combat(16667);assert(s.m_enemies[0]->getSRT().pos.x==deadPosition.x);
 }
-int main() { targeting(); attacks(); integration(); returning();
-    std::cout << "Normal enemy combat passed: follower priority, attacks, release distance, wall-safe return, reacquisition, reset, death and transport casualties\n";
+int main() { targeting(); attacks(); attackAnimation(); integration(); returning();
+    std::cout << "Normal enemy combat passed: follower priority, attacks, release distance, wall-safe return, reacquisition, reset, death, transport casualties and one-turn attack animation\n";
 }
 '''
-for marker, value in {'ENEMY_CODE':enemy_code, 'DECLARATIONS':declarations, 'DEAD':dead,
+for marker, value in {'ANIMATION_UPDATE':re.search(r'bossEnemy->updateAttackAnimation\(deltatime\);',scene)[0], 'ENEMY_CODE':enemy_code, 'DECLARATIONS':declarations, 'DEAD':dead,
                       'COMBAT':combat, 'METHODS':methods, 'RETURN_START':return_start, 'RETURN_MOVE':return_move}.items():
     harness = harness.replace('\n'+marker+'\n', '\n'+value+'\n')
+draw=block(scene, 'void WallScene::draw(')
+assert 'attackSrt.rot.y += m_enemies[bossIndex]->attackSpinAngle();' in draw
+assert 'bossWorldMtx = attackSrt.GetMatrix();' in draw
+chase_draw=block(draw, 'for (const auto& chaseEnemy : m_chaseEnemies)')
+assert 'attackSpin' not in chase_draw and 'getSRT().GetMatrix()' in chase_draw
 with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
     directory=Path(temp)
     (directory/'gameobject').mkdir(); (directory/'system').mkdir()

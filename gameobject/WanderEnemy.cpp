@@ -11,6 +11,7 @@ namespace
     constexpr float WANDER_SIZE_MULTIPLIER = 0.8f;
     constexpr float WANDER_VISION_MULTIPLIER = 0.8f;
     constexpr float WANDER_CHASE_RELEASE_DISTANCE = 200.0f;
+    constexpr uint64_t WANDER_ATTACK_SPIN_DURATION_US = 350000; // 1回転に0.35秒
     constexpr float WANDER_ATTACK_INTERVAL_SECONDS = 1.5f;
     constexpr float WANDER_ATTACK_RANGE_MULTIPLIER = 0.4f;
     constexpr float WANDER_ATTACK_DETECTION_MULTIPLIER = 0.4f;
@@ -175,6 +176,11 @@ const EnemyAttackSettings& WanderEnemy::attackSettings() const
     return values;
 }
 
+uint64_t WanderEnemy::attackSpinDurationMicroseconds() const
+{
+    return WANDER_ATTACK_SPIN_DURATION_US;
+}
+
 void WanderEnemy::init()
 {
     enemy::init();
@@ -216,6 +222,7 @@ bool WanderEnemy::consumeJumpStart(Vector3& takeoffPosition)
 
 void WanderEnemy::onDefeated()
 {
+    enemy::onDefeated();
     m_srt.pos = safeGroundPosition();
     m_jumping = false;
     m_jumpStartPending = false;
