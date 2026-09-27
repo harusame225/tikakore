@@ -17,6 +17,9 @@ namespace
 	// 通常敵の追跡解除距離。対象との中心間距離（XZ）がこの値を超えると帰還する。
 	constexpr float ENEMY_CHASE_RELEASE_DISTANCE = 200.0f;
 
+    // 通常敵が攻撃時に1回転する時間。350000マイクロ秒 = 0.35秒。
+    constexpr uint64_t ENEMY_ATTACK_SPIN_DURATION_US = 350000;
+
 	// 通常敵だけの攻撃設定。3項目をそれぞれ変更できる。
 	const EnemyAttackSettings ENEMY_ATTACK_SETTINGS
 	{
@@ -161,6 +164,26 @@ int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
 	return -2;
 }
 
+uint64_t enemy::attackSpinDurationMicroseconds() const
+{
+    return ENEMY_ATTACK_SPIN_DURATION_US;
+}
+
+void enemy::updateAttackAnimation(uint64_t deltaMicroseconds)
+{
+    if (!isAttackSpinning()) return;
+    m_attackSpinElapsed += std::min(deltaMicroseconds, m_attackSpinDuration - m_attackSpinElapsed);
+    if (m_attackSpinElapsed == m_attackSpinDuration)
+        m_attackSpinDuration = m_attackSpinElapsed = 0;
+}
+
+float enemy::attackSpinAngle() const
+{
+    if (!isAttackSpinning()) return 0.0f;
+    return PI * 2.0f * static_cast<float>(m_attackSpinElapsed) /
+        static_cast<float>(m_attackSpinDuration);
+}
+
 int enemy::updateFollowerAttack(uint64_t deltaMicroseconds, const Vector3& center,
 	const std::vector<EnemyFollowerTarget>& followers,
 	const std::vector<TransportNavigation::Wall>& walls)
@@ -196,6 +219,9 @@ int enemy::updateFollowerAttack(uint64_t deltaMicroseconds, const Vector3& cente
 	if (m_attackElapsedSeconds + 1.0e-9 < std::max(settings.intervalSeconds, 0.0f)) return -1;
 	// 大きなdeltaでも連続消去をせず、次の攻撃まで改めて間隔を空ける。
 	m_attackElapsedSeconds = 0.0;
+    // 命中した台数ではなく、攻撃判定を出した瞬間に1回だけ回転を開始する。
+    m_attackSpinDuration = attackSpinDurationMicroseconds();
+    m_attackSpinElapsed = 0;
 	return victim;
 }
 
@@ -212,6 +238,7 @@ const std::vector<Vector3>& enemy::getSpawnPositions()
 }
 
 void enemy::init() {
+    m_attackSpinDuration = m_attackSpinElapsed = 0;
 	m_returningHome = false;
 	m_returnRoute.reset();
 	m_homePosition = Vector3(0, 0, 0);

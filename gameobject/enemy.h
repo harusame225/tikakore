@@ -67,6 +67,10 @@ public:
 	// 派生敵も同じ戦闘・運搬処理を使い、数値と移動だけを差し替える。
 	virtual const EnemySettings& settings() const { return getSettings(); }
 	virtual const EnemyAttackSettings& attackSettings() const { return getAttackSettings(); }
+    virtual uint64_t attackSpinDurationMicroseconds() const;
+    void updateAttackAnimation(uint64_t deltaMicroseconds);
+    float attackSpinAngle() const;
+    bool isAttackSpinning() const { return m_attackSpinDuration > 0; }
 	virtual float visionRange() const { return getVisionRange(); }
 	virtual float chaseReleaseDistance() const { return getChaseReleaseDistance(); }
 	virtual float movementDistance(uint64_t delta) const { return getChaseMoveDistance(delta); }
@@ -74,7 +78,7 @@ public:
 	virtual bool isAirborne() const { return false; }
 	virtual bool consumeJumpStart(Vector3&) { return false; }
 	virtual Vector3 safeGroundPosition() const { return m_srt.pos; }
-	virtual void onDefeated() { stopMove(); }
+	virtual void onDefeated() { stopMove(); m_attackSpinDuration = m_attackSpinElapsed = 0; }
 	virtual TransportNavigation::Point navigate(uint64_t delta,
 		const GM31::GE::Collision::BoundingSphere& ownSphere,
 		const GM31::GE::Collision::BoundingSphere* target,
@@ -162,6 +166,8 @@ private:
 	bool m_returningHome{false};
 	TransportNavigation::Route m_returnRoute;
 	double m_attackElapsedSeconds = 0.0;
+    uint64_t m_attackSpinDuration = 0;
+    uint64_t m_attackSpinElapsed = 0;
 	Vector3 m_move{ 0, 0, 0 };		// 移動量
 	Vector3 m_destrot{ 0, 0, 0 };	// 目標角度
 

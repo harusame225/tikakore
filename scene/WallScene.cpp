@@ -1578,6 +1578,8 @@ void WallScene::update(uint64_t deltatime)
 			continue;
 		}
 
+        // 生存中の通常敵・WanderEnemyだけ更新。ポーズ中はここへ到達しない。
+        bossEnemy->updateAttackAnimation(deltatime);
 		const SRT beforeBossSrt = bossEnemy->getSRT();
 		const GM31::GE::Collision::BoundingSphere beforeBossSphere =
 			transformBSphere(m_localbsplayer, beforeBossSrt);
@@ -3180,7 +3182,10 @@ void WallScene::draw(uint64_t deltatime)
 		// 敵クラスごとの視野・攻撃設定をそのまま表示する。
 		drawEnemyRangeCircle(bossSrt, m_enemies[bossIndex]->attackSettings().range,
 			Color(1.0f, 0.1f, 0.1f, 0.9f), enemySettings);
-		Matrix4x4 bossWorldMtx = bossSrt.GetMatrix();
+        // 回転はモデルだけへ加え、経路探索・当たり判定・接続車の位置に影響させない。
+        SRT attackSrt = bossSrt;
+        attackSrt.rot.y += m_enemies[bossIndex]->attackSpinAngle();
+		Matrix4x4 bossWorldMtx = attackSrt.GetMatrix();
 		Renderer::SetWorldMatrix(&bossWorldMtx);
 
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();

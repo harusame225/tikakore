@@ -53,6 +53,15 @@ Point tick(WanderEnemy& w,const std::vector<Wall>& walls,const Sphere* target=nu
             assert(w.isAirborne() && p.pos.y-sphere(w).radius>=wall.height-.001f);
     return move;
 }
+void attackAnimation() {
+    WanderEnemy w(nullptr);w.init();
+    assert(w.updateFollowerAttack(1500000,{},{{0,{{10,0,0},0}}},{})==0);
+    assert(w.isAttackSpinning());
+    w.updateAttackAnimation(w.attackSpinDurationMicroseconds()/2);
+    assert(std::abs(w.attackSpinAngle()-PI)<.0001f);
+    w.onDefeated();assert(!w.isAttackSpinning());
+    w.init();assert(!w.isAttackSpinning());
+}
 void patrols() {
     int totalJumps=0;
     for(int floor:{3,4}) {
@@ -94,7 +103,7 @@ void pursuitAndReturn() {
     assert(base->settings().maxHealth==8 && base->settings().defeatedCollectibleRequiredFollowerCount==3);
     assert(near(w.getSRT().scale.x,enemy::getSettings().scale*.8f));
     assert(near(base->movementDistance(16667),enemy::getChaseMoveDistance(16667)));
-    assert(near(base->visionRange(),enemy::getVisionRange()));
+    assert(near(base->visionRange(),enemy::getVisionRange()*DEFAULT_VISION_MULTIPLIER));
     for(int i=0;i<20;++i) tick(w,{});
     const Sphere player{{500,0,500},5};
     const std::vector<EnemyFollowerTarget> followers{{1,{{10,0,30},5}},{2,{{10,0,40},5}}};
@@ -203,15 +212,18 @@ int main(int argc,char**) {
         assert(near(e->visionRange(),enemy::getVisionRange()*.5f));
         assert(near(e->chaseReleaseDistance(),75));
         assert(near(e->attackSettings().intervalSeconds,.3f));
+        assert(e->attackSpinDurationMicroseconds()==700000);
         assert(near(e->attackSettings().range,e->visionRange()*.3f));
         std::cout<<"WanderEnemy independent cpp settings passed.\n";
     } else {
         static_assert(std::is_base_of_v<enemy,WanderEnemy>);
-        pursuitAndReturn();patrols();jumpEdges();returnAroundWalls();
+        attackAnimation();pursuitAndReturn();patrols();jumpEdges();returnAroundWalls();
         std::cout<<"WanderEnemy: all four image routes loop twice, pursuit/return, jumps, boundary safety and resets passed.\n";
     }
 }
 '''
+vision_multiplier=re.search(r'WANDER_VISION_MULTIPLIER = ([^;]+);',(root/'gameobject/WanderEnemy.cpp').read_text())[1]
+harness=harness.replace('DEFAULT_VISION_MULTIPLIER',vision_multiplier)
 harness=harness.replace('ENEMY_CODE',enemy_logic()).replace('MAPS',map_walls(3)+'\n'+map_walls(4))
 for project in root.glob('*.vcxproj*'):
     entries=[n.attrib.get('Include') for n in ET.parse(project).iter()]
@@ -235,7 +247,7 @@ with tempfile.TemporaryDirectory(prefix='wander-enemy-') as temp:
     for name,value in [('WANDER_HEALTH','12'),('WANDER_REQUIRED_FOLLOWERS','4'),('WANDER_SPEED_MULTIPLIER','2.0f'),
                        ('WANDER_SIZE_MULTIPLIER','.6f'),('WANDER_VISION_MULTIPLIER','.5f'),
                        ('WANDER_CHASE_RELEASE_DISTANCE','75.0f'),('WANDER_ATTACK_INTERVAL_SECONDS','.3f'),
-                       ('WANDER_ATTACK_RANGE_MULTIPLIER','.3f')]:
+                       ('WANDER_ATTACK_RANGE_MULTIPLIER','.3f'),('WANDER_ATTACK_SPIN_DURATION_US','700000')]:
         source=re.sub(r'('+name+r' = )[^;]+;',r'\g<1>'+value+';',source,count=1)
     (directory/'gameobject/WanderEnemy.cpp').write_text(source)
     subprocess.run(command,check=True);subprocess.run([str(directory/'check'),'tuned'],check=True)
