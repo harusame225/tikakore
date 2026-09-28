@@ -9,7 +9,7 @@ namespace
 	// 通常敵に対する大きさ。ここを変えると見た目・当たり判定・経路幅に反映する。
 	constexpr float CHASE_ENEMY_SIZE_MULTIPLIER = 1.7f;
 
-	constexpr float CHASE_ENEMY_SPEED_MULTIPLIER = 0.8f;
+	constexpr float CHASE_ENEMY_SPEED_MULTIPLIER = 1.0f;
 
     const ChaseEnemyCycleSettings CHASE_ENEMY_CYCLE_SETTINGS
     {
