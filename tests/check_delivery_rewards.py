@@ -71,7 +71,7 @@ struct Vector3 {
     Vector3 operator*(float k) const { return {x*k, y*k, z*k}; }
 };
 constexpr float PI=3.14159265358979323846f;
-struct Color { Color(float,float,float,float){} };
+struct Color { Color()=default; Color(float,float,float,float){} };
 struct SRT { Vector3 pos{}, rot{}, scale{1,1,1}; };
 struct IScene {};
 class gameobject {
@@ -99,6 +99,7 @@ harness = r'''
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <vector>
 #include "gameobject/player.h"
 PLAYER_HEALTH_CODE
@@ -136,8 +137,12 @@ const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
 const Vector3 STAGE2_EXIT_POSITION(0,0,-450);
 const Vector3 STAGE3_EXIT_POSITION(-50,0,-450);
 const Vector3 STAGE4_EXIT_POSITION(450,0,-450);
-struct StageSettings { int number; Vector3 exitPosition; float exitRadius; FloorIntroSettings intro{}; };
-struct Stage { StageSettings settings; const StageSettings& getSettings() const { return settings; } };
+#include "scene/Stage.h"
+struct TestStage : Stage {
+    StageSettings settings{};
+    TestStage(int number,Vector3 exit) {settings.number=number;settings.exitPosition=exit;settings.exitRadius=32;}
+    const StageSettings& getSettings() const override {return settings;}
+};
 struct WallScene : IScene {
 DECLARATIONS
     std::unique_ptr<field> m_field = std::make_unique<field>();
@@ -172,7 +177,7 @@ RESULT_TITLE
 FINISH_UPDATE
     }
     void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 4) {
-        auto stage = std::make_unique<Stage>(Stage{{stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : (stageNumber == 2 ? STAGE2_EXIT_POSITION : (stageNumber == 3 ? STAGE3_EXIT_POSITION : STAGE4_EXIT_POSITION)), 32}});
+        auto stage = std::make_unique<TestStage>(stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : (stageNumber == 2 ? STAGE2_EXIT_POSITION : (stageNumber == 3 ? STAGE3_EXIT_POSITION : STAGE4_EXIT_POSITION)));
 RESET_PROGRESS
         m_player->resetHealth();
         m_collectibleItems.clear();
@@ -681,7 +686,7 @@ for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME
 
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
-     "m_stage", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_followerCars", "m_enemies",
+     "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_followerCars", "m_enemies",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
@@ -699,6 +704,8 @@ with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
     directory = Path(temporary)
     (directory / "gameobject").mkdir()
     (directory / "system").mkdir()
+    (directory / "scene").mkdir()
+    (directory / "scene/Stage.h").write_bytes((root / "scene/Stage.h").read_bytes())
     (directory / "gameobject/gameobject.h").write_text(engine)
     for name in ("IScene.h", "commontypes.h"):
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')

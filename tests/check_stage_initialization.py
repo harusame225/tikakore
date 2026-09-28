@@ -169,8 +169,152 @@ JUMP_RELEASE
 CONFIGURATION
 METHODS
 
-void checkRespawnMarks(WallScene& scene,const std::vector<Vector3>& expected) {
-    const auto& config=scene.m_stage->getSettings();
+
+// Seed only the scene RNG so the real initializer exercises each random outcome.
+void chooseNextReflection(WallScene& scene, int pattern) {
+    for(unsigned seed=0;seed<1000;++seed) {
+        std::mt19937 probe(seed);
+        if(std::uniform_int_distribution<int>(0,3)(probe)==pattern) {
+            scene.m_stageRandom.seed(seed);return;
+        }
+    }
+    assert(false);
+}
+Vector3 expectedPosition(const WallScene& scene, Vector3 original) {
+    const int pattern=static_cast<int>(scene.m_stageReflection);
+    return {original.x*((pattern&1)?-1:1),original.y,original.z*((pattern&2)?-1:1)};
+}
+void sameXZ(Vector3 a,Vector3 b) {
+    assert(std::abs(a.x-b.x)<.001f && std::abs(a.z-b.z)<.001f);
+}
+void checkPosition(const WallScene& scene,Vector3 actual,Vector3 original) {
+    sameXZ(actual,expectedPosition(scene,original));
+}
+void checkMirroredInitialization(const WallScene& scene,int pattern) {
+    assert(static_cast<int>(scene.m_stageReflection)==pattern);
+    const auto& original=scene.m_stage->getSettings();
+    const auto& config=scene.m_stageSettings;
+    const auto checkPositions=[&](const auto& before,const auto& after) {
+        assert(before.size()==after.size());
+        for(size_t i=0;i<before.size();++i) {
+            checkPosition(scene,after[i],before[i]);assert(after[i].y==before[i].y);
+        }
+    };
+    checkPosition(scene,scene.m_player->getSRT().pos,original.playerStartPosition);
+    checkPosition(scene,scene.m_playerRespawnPosition,original.playerStartPosition);
+    checkPosition(scene,scene.m_stageExitPosition,original.exitPosition);
+    assert(config.number==original.number && config.exitRadius==original.exitRadius);
+    checkPositions(original.collectibles,config.collectibles);
+    checkPositions(original.enemies,config.enemies);
+    checkPositions(original.chaseEnemies,config.chaseEnemies);
+    checkPositions(original.chaseRespawnPositions,config.chaseRespawnPositions);
+    assert(original.wanderRoutes.size()==config.wanderRoutes.size());
+    for(size_t i=0;i<original.wanderRoutes.size();++i)
+        checkPositions(original.wanderRoutes[i],config.wanderRoutes[i]);
+    std::vector<TransportNavigation::Wall> fixedWalls;
+    for(int i=0;i<WallScene::BOUNDARY_WALL_COUNT;++i) {
+        const auto& object=*scene.m_walls[i];const auto pose=object.getSRT();
+        fixedWalls.push_back({{pose.pos.x,pose.pos.z},pose.rot.y,object.getwidth(),getWallDepth(i,config)});
+    }
+    const auto checkWalls=[&](const auto& before,const auto& after,int first,bool fixed) {
+        assert(before.size()==after.size());
+        for(size_t i=0;i<before.size();++i) {
+            const auto& a=before[i];const auto& b=after[i];
+            checkPosition(scene,b.position,a.position);
+            assert(a.position.y==b.position.y && a.width==b.width && a.depth==b.depth && a.height==b.height);
+            const auto& object=*scene.m_walls[first+i];
+            sameXZ(object.getSRT().pos,b.position);
+            assert(object.getwidth()==b.width && object.getheight()==b.height);
+            assert(getWallDepth(first+static_cast<int>(i),config)==b.depth);
+            TransportNavigation::Wall oldWall{{a.position.x,a.position.z},a.rotationY,a.width,a.depth};
+            TransportNavigation::Wall newWall{{object.getSRT().pos.x,object.getSRT().pos.z},object.getSRT().rot.y,object.getwidth(),b.depth};
+            // All reflected corners must match the actual collision rectangle, even for diagonal walls.
+            for(float x:{-a.width*.5f,a.width*.5f}) for(float z:{-a.depth*.5f,a.depth*.5f}) {
+                const auto oldCorner=TransportNavigation::toWorld({x,z},oldWall);
+                const auto expected=expectedPosition(scene,{oldCorner.x,0,oldCorner.z});
+                const auto local=TransportNavigation::toLocal({expected.x,expected.z},newWall);
+                assert(std::abs(std::abs(local.x)-a.width*.5f)<.001f);
+                assert(std::abs(std::abs(local.z)-a.depth*.5f)<.001f);
+            }
+            if(fixed) fixedWalls.push_back(newWall);
+        }
+    };
+    checkWalls(original.fixedWalls,config.fixedWalls,WallScene::BOUNDARY_WALL_COUNT,true);
+    checkWalls(original.breakableWalls,config.breakableWalls,WallScene::BREAKABLE_WALL_FIRST_INDEX,false);
+    for(size_t i=0;i<config.collectibles.size();++i)
+        sameXZ(scene.m_collectibleItems[i]->getSRT().pos,config.collectibles[i]);
+    for(size_t i=0;i<scene.m_enemies.size();++i)
+        sameXZ(scene.m_enemies[i]->getSRT().pos,i<config.enemies.size()?config.enemies[i]:config.wanderRoutes[i-config.enemies.size()].front());
+    for(size_t i=0;i<scene.m_chaseEnemies.size();++i)
+        sameXZ(scene.m_chaseEnemies[i]->getSRT().pos,config.chaseEnemies[i]);
+    // Routes must reach home/exit without crossing fixed walls after gates are broken.
+    const auto checkRoute=[&](Vector3 from,Vector3 to,float radius) {
+        TransportNavigation::Point current{from.x,from.z},goal{to.x,to.z};
+        const auto route=TransportNavigation::Route::plan(current,goal,radius,fixedWalls);
+        assert(!route.empty());
+        for(const auto next:route) {
+            assert(TransportNavigation::isClear(current,next,radius,fixedWalls));current=next;
+        }
+        assert(TransportNavigation::distance(current,goal)<.001f);
+    };
+    for(float radius:{25.0f,40.0f}) {
+        for(const auto& item:scene.m_collectibleItems)
+            checkRoute(item->getSRT().pos,config.playerStartPosition,radius);
+        for(const auto& enemy:scene.m_enemies)
+            checkRoute(enemy->getSRT().pos,config.playerStartPosition,radius);
+    }
+    checkRoute(config.playerStartPosition,config.exitPosition,scene.m_localbsplayer.radius);
+    // Compare followers by ID with an unmirrored initialization; randomization never moves them into walls.
+    struct SourceStage : Stage {
+        StageSettings settings;
+        explicit SourceStage(const StageSettings& source):settings(source){}
+        const StageSettings& getSettings() const override {return settings;}
+    };
+    WallScene reference;chooseNextReflection(reference,0);
+    reference.m_stageStartingFollowerCount=static_cast<int>(scene.m_followerCars.size());
+    reference.initializeStage(std::make_unique<SourceStage>(original));
+    assert(scene.m_followerCars.size()==reference.m_followerCars.size());
+    for(size_t i=0;i<scene.m_followerCars.size();++i)
+        checkPosition(scene,scene.m_followerCars[i]->getSRT().pos,reference.m_followerCars[i]->getSRT().pos);
+}
+void checkFutureLayout() {
+    struct Stage5 : Stage {
+        StageSettings settings{};
+        Stage5() {
+            settings.number=5;settings.playerStartPosition={10,4,20};settings.exitPosition={-30,7,40};
+            settings.exitRadius=19;
+            settings.fixedWalls.push_back({{140,2,130},.37f,50,70,20});
+            settings.breakableWalls.push_back({{-110,5,180},-.81f,80,90,25,30,10,{.1f,.2f,.3f,1}});
+            settings.collectibles.push_back({-60,8,-30});
+            settings.enemies.push_back({15,9,-75});settings.chaseEnemies.push_back({90,3,40});
+            settings.chaseRespawnPositions={{-70,6,100},{120,2,-90}};
+            settings.wanderRoutes={{{-130,0,-170},{-100,0,-190}}};
+        }
+        const StageSettings& getSettings() const override {return settings;}
+    };
+    for(int pattern=0;pattern<4;++pattern) {
+        WallScene scene;chooseNextReflection(scene,pattern);scene.initializeStage(std::make_unique<Stage5>());
+        checkMirroredInitialization(scene,pattern);
+        const auto& original=scene.m_stage->getSettings();
+        assert(original.playerStartPosition.x==10 && original.playerStartPosition.z==20);
+        checkPosition(scene,scene.m_playerRespawnPosition,original.playerStartPosition);
+        checkPosition(scene,scene.m_stageExitPosition,original.exitPosition);
+        const auto& walls=scene.m_stageSettings;
+        assert(walls.exitRadius==19 && walls.breakableWalls[0].durability==30 && walls.breakableWalls[0].hitsPerHeightStage==10);
+        assert(walls.breakableWalls[0].color.r==.1f && walls.breakableWalls[0].position.y==5);
+        const float sign=pattern==1 || pattern==2 ? -1.0f:1.0f;
+        assert(walls.fixedWalls[0].rotationY==.37f*sign && walls.breakableWalls[0].rotationY==-.81f*sign);
+        checkPosition(scene,walls.wanderRoutes[0][1],{-100,0,-190});
+        checkPosition(scene,walls.chaseRespawnPositions[1],{120,2,-90});
+        // Applying to the original source repeatedly never accumulates flips.
+        const auto again=reflectStageSettings(original,scene.m_stageReflection);
+        sameXZ(again.exitPosition,walls.exitPosition);
+    }
+}
+
+void checkRespawnMarks(WallScene& scene,std::vector<Vector3> expected) {
+    for(auto& position:expected) position=expectedPosition(scene,position);
+    const auto& config=scene.m_stageSettings;
     assert(config.chaseRespawnPositions.size()==expected.size() && scene.m_chaseEnemies.size()==1);
     std::vector<TransportNavigation::Wall> walls;
     for(const auto& w:config.fixedWalls)walls.push_back({{w.position.x,w.position.z},w.rotationY,w.width,w.depth});
@@ -250,56 +394,60 @@ void checkPlayerHealth() {
 }
 
 int main() {
+    checkFutureLayout();
     checkPlayerHealth();
     checkDefeatParticles();
     WallScene scene;
-    for (int cycle=0; cycle<3; ++cycle) {
-        scene.resetGame();
+    for (int cycle=0; cycle<4; ++cycle) {
+        chooseNextReflection(scene,cycle);scene.resetGame();
+        checkMirroredInitialization(scene,cycle);
         assert(scene.m_isTitle && scene.m_stageNumber == 1);
         assert(dynamic_cast<Stage1*>(scene.m_stage.get()));
         assert(scene.getLivingFollowerCount() == 20 && scene.m_totalCollectibleItemCount == 2);
-        assert(scene.m_playerRespawnPosition.x == -200 && scene.m_playerRespawnPosition.z == 250);
-        assert(scene.m_stageExitPosition.x == 150 && scene.m_stageExitPosition.z == -250);
+        checkPosition(scene,scene.m_playerRespawnPosition,{-200,0,250});
+        checkPosition(scene,scene.m_stageExitPosition,{150,0,-250});
         assert(scene.m_enemies.size() == 1 && scene.m_chaseEnemies.empty());
-        assert(scene.m_enemies[0]->getSRT().pos.x == 150 && scene.m_enemies[0]->getSRT().pos.z == -50);
-        assert(scene.m_collectibleItems[0]->getSRT().pos.x == 150 && scene.m_collectibleItems[0]->getSRT().pos.z == 250);
+        checkPosition(scene,scene.m_enemies[0]->getSRT().pos,{150,0,-50});
+        checkPosition(scene,scene.m_collectibleItems[0]->getSRT().pos,{150,0,250});
         assert(scene.m_bossEnemyHealth[0] == enemy::getSettings().maxHealth);
         int solid=0, gates=0;
         for (int i=WallScene::BOUNDARY_WALL_COUNT; i<WallScene::WALLNUM; ++i) {
             const auto& w=*scene.m_walls[i];
             if (w.getwidth() <= 0 || w.getheight() <= 0) {
-                assert(getWallDepth(i,scene.m_stage->getSettings()) == 0);
+                assert(getWallDepth(i,scene.m_stageSettings) == 0);
                 const int slot=getBreakableWallSlot(i);
                 if (slot>=0) assert(scene.m_breakableWallHealth[slot] == 0);
                 continue;
             }
-            if (getBreakableWallSlot(i)<0) { ++solid; assert(getWallDepth(i,scene.m_stage->getSettings())==50); }
-            else { ++gates; assert(getWallDepth(i,scene.m_stage->getSettings())==25); }
+            if (getBreakableWallSlot(i)<0) { ++solid; assert(getWallDepth(i,scene.m_stageSettings)==50); }
+            else { ++gates; assert(getWallDepth(i,scene.m_stageSettings)==25); }
         }
         assert(solid==12 && gates==1);
         scene.m_followerCars[2].reset();
         scene.m_followerCars[11].reset();
-        assert(scene.startStage(2,true));
+        chooseNextReflection(scene,cycle);assert(scene.startStage(2,true));
+        checkMirroredInitialization(scene,cycle);
         assert(dynamic_cast<Stage2*>(scene.m_stage.get()));
         assert(scene.m_stageNumber==2 && scene.m_totalCollectibleItemCount==4);
         assert(scene.m_enemies.empty() && scene.m_collectibleItems.size()==4 && scene.m_chaseEnemies.size()==1);
-        assert(scene.m_chaseEnemies[0]->getSRT().pos.x==450 && scene.m_chaseEnemies[0]->getSRT().pos.z==-50);
+        checkPosition(scene,scene.m_chaseEnemies[0]->getSRT().pos,{450,0,-50});
         assert(scene.getLivingFollowerCount()==18 && scene.m_gameTimer.getRemainingMilliseconds()==300000);
-        assert(scene.m_playerRespawnPosition.x==0 && scene.m_playerRespawnPosition.z==400);
-        assert(scene.m_stageExitPosition.x==0 && scene.m_stageExitPosition.z==-450);
-        const auto& stage2=scene.m_stage->getSettings();
+        checkPosition(scene,scene.m_playerRespawnPosition,{0,0,400});
+        checkPosition(scene,scene.m_stageExitPosition,{0,0,-450});
+        const auto& stage2=scene.m_stageSettings;
         assert(stage2.fixedWalls.size()==24 && stage2.breakableWalls.size()==9 && stage2.wanderRoutes.empty());
         checkRespawnMarks(scene,{{450,0,-50},{-100,0,-300},{-450,0,150}});
         for(const auto& wall:stage2.breakableWalls) assert(wall.depth==25 && wall.durability==30);
         for(const auto& state:scene.m_followerCarStates) assert(state.hasDamagedBossThisThrow.empty());
-        assert(scene.startStage(3,true));
+        chooseNextReflection(scene,cycle);assert(scene.startStage(3,true));
+        checkMirroredInitialization(scene,cycle);
         assert(dynamic_cast<Stage3*>(scene.m_stage.get()));
         assert(scene.m_stageNumber==3 && scene.m_totalCollectibleItemCount==12);
         assert(scene.m_enemies.size()==6 && scene.m_collectibleItems.size()==6 && scene.m_chaseEnemies.size()==1);
         assert(scene.getLivingFollowerCount()==18 && scene.m_gameTimer.getRemainingMilliseconds()==300000);
-        assert(scene.m_playerRespawnPosition.x==0 && scene.m_playerRespawnPosition.z==50);
-        assert(scene.m_stageExitPosition.x==-50 && scene.m_stageExitPosition.z==-450);
-        const auto& stage3 = scene.m_stage->getSettings();
+        checkPosition(scene,scene.m_playerRespawnPosition,{0,0,50});
+        checkPosition(scene,scene.m_stageExitPosition,{-50,0,-450});
+        const auto& stage3 = scene.m_stageSettings;
         assert(stage3.fixedWalls.size()==24 && stage3.breakableWalls.size()==8);
         checkRespawnMarks(scene,{{450,0,450},{-450,0,-350},{450,0,-50},{-450,0,450}});
         for (size_t i=0;i<stage3.breakableWalls.size();++i) {
@@ -311,32 +459,33 @@ int main() {
             assert((wander!=nullptr)==(i>=4));
             assert(scene.m_bossEnemyHealth[i]==(wander ? 8 : 15));
         }
-        assert(scene.m_enemies[4]->getSRT().pos.x==350 && scene.m_enemies[4]->getSRT().pos.z==-350);
-        assert(scene.m_enemies[5]->getSRT().pos.x==-400 && scene.m_enemies[5]->getSRT().pos.z==50);
+        checkPosition(scene,scene.m_enemies[4]->getSRT().pos,{350,0,-350});
+        checkPosition(scene,scene.m_enemies[5]->getSRT().pos,{-400,0,50});
         scene.damageEnemy(4,7); assert(scene.m_bossEnemyHealth[4]==1);
         scene.damageEnemy(4,.5f); scene.damageEnemy(4,.5f);
         assert(scene.m_collectibleItems.back()->getRequiredFollowerCount()==3);
         assert(scene.m_totalCollectibleItemCount==12 && scene.m_collectibleItems.size()==7);
         scene.damageEnemy(4,10); assert(scene.m_collectibleItems.size()==7);
         scene.m_followerCars[3].reset();
-        assert(scene.startStage(4,true));
+        chooseNextReflection(scene,cycle);assert(scene.startStage(4,true));
+        checkMirroredInitialization(scene,cycle);
         assert(dynamic_cast<Stage4*>(scene.m_stage.get()));
         assert(scene.getLivingFollowerCount()==17 && scene.m_followerCars.size()==17);
         assert(scene.m_stageNumber==4 && scene.m_totalCollectibleItemCount==12);
         assert(scene.m_enemies.size()==5 && scene.m_bossEnemyHealth.size()==5);
         assert(scene.m_chaseEnemies.size()==ChaseEnemy::getSpawnPositions().size());
         assert(!scene.m_chaseEnemies.empty());
-        assert(scene.m_chaseEnemies[0]->getSRT().pos.x==-300 && scene.m_chaseEnemies[0]->getSRT().pos.z==450);
+        checkPosition(scene,scene.m_chaseEnemies[0]->getSRT().pos,{-300,0,450});
         checkRespawnMarks(scene,{{-300,0,450},{300,0,400},{100,0,250},{100,0,100},{300,0,-450}});
         for (size_t i=0;i<scene.m_enemies.size();++i) {
             const auto* wander=dynamic_cast<WanderEnemy*>(scene.m_enemies[i].get());
             assert((wander!=nullptr)==(i>=3));
             assert(scene.m_bossEnemyHealth[i]==(wander ? 8 : 15));
         }
-        assert(scene.m_enemies[3]->getSRT().pos.x==-250 && scene.m_enemies[3]->getSRT().pos.z==350);
-        assert(scene.m_enemies[4]->getSRT().pos.x==250 && scene.m_enemies[4]->getSRT().pos.z==200);
-        assert(scene.m_playerRespawnPosition.x==-250 && scene.m_playerRespawnPosition.z==-250);
-        assert(scene.m_stageExitPosition.x==450 && scene.m_stageExitPosition.z==-450);
+        checkPosition(scene,scene.m_enemies[3]->getSRT().pos,{-250,0,350});
+        checkPosition(scene,scene.m_enemies[4]->getSRT().pos,{250,0,200});
+        checkPosition(scene,scene.m_playerRespawnPosition,{-250,0,-250});
+        checkPosition(scene,scene.m_stageExitPosition,{450,0,-450});
         assert(scene.m_gameTimer.getRemainingMilliseconds()==300000);
         for (int i=WallScene::BOUNDARY_WALL_COUNT;i<WallScene::WALLNUM;++i) {
             assert(scene.m_walls[i]->getheight()>0 && scene.m_walls[i]->getwidth()>0);
@@ -426,7 +575,7 @@ int main() {
     const float fullHeight=wall.getheight();
     scene.updateAttachedFollowerAttacks(700000);
     assert(scene.m_breakableWallHealth[0]==initialWallHealth-5 && scene.m_collisionParticles.hits==6);
-    scene.updateAttachedFollowerAttacks(static_cast<uint64_t>(scene.m_stage->getSettings().breakableWalls[0].hitsPerHeightStage)*2*700000);
+    scene.updateAttachedFollowerAttacks(static_cast<uint64_t>(scene.m_stageSettings.breakableWalls[0].hitsPerHeightStage)*2*700000);
     assert(wall.getheight()<fullHeight);
     scene.updateAttachedFollowerAttacks(static_cast<uint64_t>(scene.m_breakableWallHealth[0]*2)*700000);
     assert(scene.m_breakableWallHealth[0]==0 && wall.getheight()==0);
@@ -447,12 +596,12 @@ int main() {
     assert(FollowerAttack::damageForElapsed(0,remainder,.25f,2,.25f,&hits)==0 && hits==0);
     assert(FollowerAttack::damageForElapsed(1000000,remainder,.25f,0,.25f,&hits)==0 && hits==0);
     std::cout << "Attached attack integration passed.\n";
-    std::cout << "Stage initializers passed: all four floors, new stage 2 with four items and one ChaseEnemy, carry-over and restart.\n";
+    std::cout << "Stage initializers passed: all 16 reflected floor layouts, geometry, routes, spawns, carry-over, future stage and restart.\n";
 }
 '''
 names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COUNT",
          "BREAKABLE_WALL_FIRST_INDEX", "WALLNUM", "FOLLOWER_CAR_INITIAL_COUNT", "COLLECTIBLE_ITEM_COUNT",
-         "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageNumber", "m_stageStartingFollowerCount",
+         "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount",
          "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
          "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_isTopDownCamera",
          "m_pendingTopDownCameraWheelSteps", "m_topDownCameraAngleDegrees", "m_playerRespawnPosition",

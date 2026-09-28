@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include <memory>
+#include <random>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -105,6 +106,10 @@ private:
 		&WallScene::initializeStage4
 	};
 	std::unique_ptr<Stage> m_stage;
+	// Stageは元の配置。描画・当たり判定・経路探索には反転済みの配置を使う。
+	StageSettings m_stageSettings{};
+	StageReflection m_stageReflection{ StageReflection::Original };
+	std::mt19937 m_stageRandom{ std::random_device{}() };
 	int m_stageNumber{ START_STAGE_NUMBER };
 	int m_stageStartingFollowerCount{ FOLLOWER_CAR_INITIAL_COUNT };
 	Vector3 m_stageExitPosition{150.0f, 0.0f, -250.0f};

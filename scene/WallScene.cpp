@@ -1269,7 +1269,7 @@ void WallScene::update(uint64_t deltatime)
 		if (input.IsKeyTriggered(DIK_RETURN))
 		{
 			m_isTitle = false;
-			m_floorIntro.start(m_stage->getSettings().intro);
+			m_floorIntro.start(m_stageSettings.intro);
 			m_gameTimer.start();
 		}
 
@@ -1377,7 +1377,7 @@ void WallScene::update(uint64_t deltatime)
 			m_walls[wcnt]->getheight() <= 0.0f) continue;
 
 		WallData wd;
-		wd.depth = getWallDepth(wcnt, m_stage->getSettings());
+		wd.depth = getWallDepth(wcnt, m_stageSettings);
 		wd.height = m_walls[wcnt]->getheight();
 		wd.width = m_walls[wcnt]->getwidth();
 		wd.plane = m_walls[wcnt]->getEquation();
@@ -2965,7 +2965,7 @@ bool WallScene::startStage(int stageNumber, bool carryFollowers)
 	(this->*initialize)();
 	m_stageNumber = stageNumber;
 	m_isTitle = false;
-	m_floorIntro.start(m_stage->getSettings().intro);
+	m_floorIntro.start(m_stageSettings.intro);
 	m_gameTimer.start();
 	return true;
 }
@@ -3456,7 +3456,7 @@ void WallScene::draw(uint64_t deltatime)
 			m_walls[wcnt]->getheight() <= 0.0f) continue;
 
 		WallData wd;
-		wd.depth = getWallDepth(wcnt, m_stage->getSettings());
+		wd.depth = getWallDepth(wcnt, m_stageSettings);
 		wd.height = m_walls[wcnt]->getheight();
 		wd.width = m_walls[wcnt]->getwidth();
 		wd.plane = m_walls[wcnt]->getEquation();
@@ -3529,7 +3529,7 @@ void WallScene::draw(uint64_t deltatime)
 		{
 			drawSolidWall(
 				wallData,
-				m_stage->getSettings().breakableWalls[breakableWallSlot].color);
+				m_stageSettings.breakableWalls[breakableWallSlot].color);
 		}
 		else if (wallData.hitflag)
 		{
@@ -3790,7 +3790,7 @@ void WallScene::damageBreakableWall(size_t wallSlot, float damage)
 	if (wallSlot >= BREAKABLE_WALL_COUNT || m_breakableWallHealth[wallSlot] <= 0.0f || damage <= 0.0f) return;
 	m_breakableWallHealth[wallSlot] = std::max(0.0f, m_breakableWallHealth[wallSlot] - damage);
 	updateBreakableWallHeight(*m_walls[BREAKABLE_WALL_FIRST_INDEX + wallSlot],
-		m_breakableWallHealth[wallSlot], m_stage->getSettings().breakableWalls[wallSlot]);
+		m_breakableWallHealth[wallSlot], m_stageSettings.breakableWalls[wallSlot]);
 	if (m_breakableWallHealth[wallSlot] <= 0.0f)
 		for (size_t i = 0; i < m_followerCars.size(); ++i)
 			if (m_followerCars[i] && m_followerCarStates[i].attachedBreakableWallSlot == static_cast<int>(wallSlot))
@@ -4206,7 +4206,11 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 {
 	m_floorIntro.reset();
 	m_stage = std::move(stage);
-	const StageSettings& stageSettings = m_stage->getSettings();
+	// 入場・再挑戦・デバッグ移動ごとに一度だけ、各25%で配置を選ぶ。
+	m_stageReflection = static_cast<StageReflection>(
+		std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
+	m_stageSettings = reflectStageSettings(m_stage->getSettings(), m_stageReflection);
+	const StageSettings& stageSettings = m_stageSettings;
 	m_stageNumber = stageSettings.number;
 	m_stageExitPosition = stageSettings.exitPosition;
 	m_stageExitRadius = stageSettings.exitRadius;
@@ -4486,6 +4490,15 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 		initialBackDirection * followerSettings.followDistance;
 	spawnFollowerCars(m_stageStartingFollowerCount,
 		initialGroupCenter, initialPlayerSrt.rot, false);
+	// フォロワーの初期隊列も拠点を基準に反転し、反対側の壁へ埋まらないようにする。
+	for (auto& follower : m_followerCars)
+	{
+		SRT followerSrt = follower->getSRT();
+		followerSrt.pos = initialPlayerSrt.pos + reflectStagePosition(
+			followerSrt.pos - initialPlayerSrt.pos, m_stageReflection);
+		followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+		follower->setSRT(followerSrt);
+	}
 }
 
 void WallScene::spawnFollowerCars(int count, const Vector3& center,

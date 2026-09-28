@@ -90,6 +90,7 @@ harness = r'''
 #include "gameobject/ChaseEnemy.h"
 #include "gameobject/FollowerCar.h"
 #include "gameobject/CollectibleItem.h"
+#include "scene/Stage.h"
 LIGHTING_CODE
 ENEMY_CODE
 // Only the legacy render/update vtable entries are stubbed; pursuit uses the real class.
@@ -351,7 +352,7 @@ int main() {
 }
 '''
 
-state_names = ("m_stageStartingFollowerCount", "m_enemies", "m_chaseEnemies", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
+state_names = ("m_stageReflection", "m_stageStartingFollowerCount", "m_enemies", "m_chaseEnemies", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
                "m_collectibleItems", "m_collectibleTransportRoutes", "m_enemyChaseRoutes",
                "m_bossEnemyTargetIndices", "m_aimedFollowerIndex", "m_isAimingThrow")
 declarations = re.search(r"[^\n]*BREAKABLE_WALL_COUNT =[^;]+;", header)[0] + "\n"
@@ -412,13 +413,15 @@ with tempfile.TemporaryDirectory(prefix="chase-enemy-") as temporary:
     directory = Path(temporary)
     (directory / "gameobject").mkdir()
     (directory / "system").mkdir()
+    (directory / "scene").mkdir()
+    (directory / "scene/Stage.h").write_bytes((root / "scene/Stage.h").read_bytes())
     (directory / "gameobject/gameobject.h").write_text(engine)
     for name in ("IScene.h", "commontypes.h", "collision.h"):
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("enemy.h", "ChaseEnemy.cpp", "ChaseEnemy.h", "FollowerCar.cpp", "FollowerCar.h",
                  "CollectibleItem.cpp", "CollectibleItem.h"):
         (directory / "gameobject" / name).write_bytes((root / "gameobject" / name).read_bytes())
-    for name in ("EnemyNavigation.h", "TransportNavigation.h"):
+    for name in ("EnemyNavigation.h", "TransportNavigation.h", "FloorIntro.h"):
         (directory / "system" / name).write_bytes((root / "system" / name).read_bytes())
     (directory / "check.cpp").write_text(harness)
     executable = directory / "check"
