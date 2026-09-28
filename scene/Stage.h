@@ -48,3 +48,48 @@ public:
     virtual ~Stage() = default;
     virtual const StageSettings& getSettings() const = 0;
 };
+
+// 原点を中心とする4パターン。Xが左右、Zが上下。90度回転はしない。
+enum class StageReflection
+{
+    Original = 0,
+    LeftRight = 1,
+    UpDown = 2,
+    Both = 3
+};
+
+inline Vector3 reflectStagePosition(Vector3 position, StageReflection reflection)
+{
+    if (reflection == StageReflection::LeftRight || reflection == StageReflection::Both)
+        position.x = -position.x;
+    if (reflection == StageReflection::UpDown || reflection == StageReflection::Both)
+        position.z = -position.z;
+    return position;
+}
+
+// 元のStage定義は保ち、プレイ用の配置を作る。今後のStageも共通でここを通す。
+inline StageSettings reflectStageSettings(StageSettings settings, StageReflection reflection)
+{
+    settings.playerStartPosition = reflectStagePosition(settings.playerStartPosition, reflection);
+    settings.exitPosition = reflectStagePosition(settings.exitPosition, reflection);
+    const bool singleAxis = reflection == StageReflection::LeftRight ||
+        reflection == StageReflection::UpDown;
+    const auto reflectWall = [&](auto& wall)
+    {
+        wall.position = reflectStagePosition(wall.position, reflection);
+        // 矩形の向きは180度周期。片軸の反転では斜めの壁の傾きも反転する。
+        if (singleAxis) wall.rotationY = -wall.rotationY;
+    };
+    for (auto& wall : settings.fixedWalls) reflectWall(wall);
+    for (auto& wall : settings.breakableWalls) reflectWall(wall);
+    const auto reflectPositions = [&](auto& positions)
+    {
+        for (auto& position : positions) position = reflectStagePosition(position, reflection);
+    };
+    reflectPositions(settings.collectibles);
+    reflectPositions(settings.enemies);
+    reflectPositions(settings.chaseEnemies);
+    reflectPositions(settings.chaseRespawnPositions);
+    for (auto& route : settings.wanderRoutes) reflectPositions(route);
+    return settings;
+}
