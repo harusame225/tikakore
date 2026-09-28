@@ -30,12 +30,15 @@ const CollectibleItemSettings& CollectibleItem::getSettings()
 void CollectibleItem::init()
 {
 	m_state = State::WaitingForFollowers;
+	m_transportDelayRemainingMicroseconds = m_initialTransportDelayMicroseconds;
 	m_attachedFollowerIndices.clear();
 	m_srt = SRT{};
 }
 
 void CollectibleItem::update(uint64_t delta)
 {
+	// deltaはマイクロ秒。停止画面ではWallSceneがこの更新を呼ばない。
+	m_transportDelayRemainingMicroseconds -= std::min(delta, m_transportDelayRemainingMicroseconds);
 	// 運搬先と壁回避後の移動量が必要なため、移動更新はupdateTransportで行う。
 }
 
@@ -46,6 +49,7 @@ void CollectibleItem::draw(uint64_t delta)
 
 void CollectibleItem::dispose()
 {
+	m_transportDelayRemainingMicroseconds = 0;
 	m_attachedFollowerIndices.clear();
 	m_state = State::Delivered;
 }
@@ -155,6 +159,7 @@ std::vector<size_t> CollectibleItem::cancelTransportAndReleaseFollowers()
 bool CollectibleItem::isAcceptingFollowers() const
 {
 	return
+		!isTransportLocked() &&
 		(m_state == State::WaitingForFollowers ||
 			m_state == State::Transporting) &&
 		getAttachedFollowerCount() < getMaximumFollowerCount();

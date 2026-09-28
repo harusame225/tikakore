@@ -63,6 +63,8 @@ public:
 		const GM31::GE::Collision::BoundingSphere& ownSphere,
 		const std::vector<TransportNavigation::Wall>& walls);
 	static const EnemySettings& getSettings();
+	// 全敵共通の撃破後の運搬待ち時間。秒数はenemy.cppで調整する。
+	static uint64_t getDefeatTransportDelayMicroseconds();
 	static const EnemyAttackSettings& getAttackSettings();
 	// 派生敵も同じ戦闘・運搬処理を使い、数値と移動だけを差し替える。
 	virtual const EnemySettings& settings() const { return getSettings(); }
