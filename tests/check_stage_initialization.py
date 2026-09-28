@@ -23,6 +23,12 @@ def block(source, marker):
         end += 1
     return source[start:end]
 scene, header = read("scene/WallScene.cpp"), read("scene/WallScene.h")
+update = block(scene, "void WallScene::update(")
+timer_update = update.index("if (collectible) collectible->update(deltatime);")
+assert update.index("if (m_floorIntro.isActive())") < timer_update
+assert update.index("if (m_exitConfirmationOpen)") < timer_update
+assert timer_update < update.index("updateAttachedFollowerAttacks(deltatime);")
+assert timer_update < update.index("damageEnemy(bossIndex,")
 enemy_source, enemy_header = read("gameobject/enemy.cpp"), read("gameobject/enemy.h")
 chase_source = read("gameobject/ChaseEnemy.cpp")
 def declaration(name):
@@ -152,6 +158,9 @@ JUMP_RELEASE
     void releaseCombatFollower(size_t,bool);
     void updateAttachedFollowerAttacks(uint64_t);
     void damageEnemy(size_t,float);
+    void advanceCollectibleTimers(uint64_t deltatime) {
+COLLECTIBLE_TIMER_UPDATE
+    }
     void damageBreakableWall(size_t,float);
     void removeFollower(size_t);
     void recall(const Vector3&,float,bool);
@@ -351,6 +360,59 @@ void checkDefeatParticles() {
     std::cout<<"Defeat emission passed: normal and WanderEnemy, once on death, correct position and stage reset.\n";
 }
 
+
+void checkDefeatTransportDelay() {
+    const auto delay=enemy::getDefeatTransportDelayMicroseconds();
+    assert(delay==1000000);
+    for(int floor:{1,3}) {
+        WallScene scene;scene.startStage(floor);
+        const size_t index=floor==1?0:4; // Normal and Wander use the exact same defeat path.
+        assert((dynamic_cast<WanderEnemy*>(scene.m_enemies[index].get())!=nullptr)==(floor==3));
+        assert(scene.m_collectibleItems.front()->isAcceptingFollowers()); // Map cargo stays immediate.
+        const auto count=scene.m_collectibleItems.size();
+        const auto total=scene.m_totalCollectibleItemCount;
+        scene.m_followerCarStates[0].attachedEnemyIndex=static_cast<int>(index);
+        scene.damageEnemy(index,100);
+        assert(scene.m_collectibleItems.size()==count+1 && scene.m_totalCollectibleItemCount==total);
+        assert(scene.m_followerCarStates[0].isWaitingForRecall && scene.m_followerCarStates[0].attachedEnemyIndex==-1);
+        auto& item=*scene.m_collectibleItems.back();
+        const auto pos=item.getSRT().pos;
+        assert(item.isTransportLocked() && !item.isAcceptingFollowers() && !item.isTransporting() && !item.isDelivered());
+        for(size_t i=0;i<20;++i) assert(!item.tryAttachFollower(i));
+        assert(!item.updateTransport(pos,{100,0,0}));sameXZ(item.getSRT().pos,pos);
+        assert(item.cancelTransportAndReleaseFollowers().empty() && !item.detachFollower(0));
+        scene.advanceCollectibleTimers(0);assert(item.isTransportLocked());
+        scene.advanceCollectibleTimers(delay-1);assert(item.isTransportLocked() && !item.tryAttachFollower(0));
+        // Repeat damage cannot create another item or restart the countdown.
+        scene.damageEnemy(index,100);assert(scene.m_collectibleItems.size()==count+1);
+        scene.advanceCollectibleTimers(1);assert(!item.isTransportLocked() && item.isAcceptingFollowers());
+        for(int i=0;i<item.getRequiredFollowerCount();++i) assert(item.tryAttachFollower(static_cast<size_t>(i)));
+        assert(item.isTransporting());
+        scene.advanceCollectibleTimers(UINT64_MAX);assert(item.isTransporting());
+        assert(item.updateTransport(pos,{}));assert(item.isDelivered() && !item.tryAttachFollower(50));
+        // Delays are per corpse and begin after the current frame's timer updates.
+        if(floor==3) {
+            scene.damageEnemy(0,100);auto& first=*scene.m_collectibleItems.back();
+            scene.advanceCollectibleTimers(delay/2);
+            scene.damageEnemy(1,100);auto& second=*scene.m_collectibleItems.back();
+            scene.advanceCollectibleTimers(delay/2);
+            assert(first.isAcceptingFollowers() && second.isTransportLocked());
+            scene.advanceCollectibleTimers(delay/2);assert(second.isAcceptingFollowers());
+        }
+        scene.resetGame();assert(scene.m_collectibleItems.size()==1 && !scene.m_collectibleItems[0]->isTransportLocked());
+    }
+    for(uint64_t configured:{0ULL,2500000ULL}) {
+        CollectibleItem custom(nullptr,3,CollectibleItem::VisualType::DefeatedEnemy,configured);
+        custom.init();assert(custom.isTransportLocked()==(configured>0));
+        if(configured>0) {custom.update(configured-1);assert(!custom.tryAttachFollower(0));custom.update(1);}
+        assert(custom.tryAttachFollower(0));custom.init();
+        assert(custom.getAttachedFollowerCount()==0 && custom.isTransportLocked()==(configured>0));
+        custom.dispose();assert(custom.isDelivered() && !custom.tryAttachFollower(0));
+        custom.update(UINT64_MAX);assert(custom.isDelivered());
+    }
+    std::cout<<"Defeat delay passed: normal/Wander, 999999/1000000 us boundary, independent timers, zero/custom delay, attachment, reset and delivery.\n";
+}
+
 void checkPlayerHealth() {
     WallScene scene;scene.startStage(1);scene.m_chaseEnemies.clear();
     scene.m_enemies.clear();scene.m_bossEnemyHealth.clear();
@@ -394,6 +456,7 @@ void checkPlayerHealth() {
 }
 
 int main() {
+    checkDefeatTransportDelay();
     checkFutureLayout();
     checkPlayerHealth();
     checkDefeatParticles();
@@ -631,6 +694,7 @@ methods = "\n".join(block(scene, marker) for marker in
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
 for marker, code in {
+    "COLLECTIBLE_TIMER_UPDATE": block(block(scene,"void WallScene::update("),"for (auto& collectible : m_collectibleItems)"),
     "JUMP_RELEASE": block(scene,"if (bossEnemy->consumeJumpStart(jumpStartPosition))"),
     "ATTACHED_POSE": block(scene[scene.index("if (followerState.attachedEnemyIndex >= 0 || followerState.attachedBreakableWallSlot >= 0)"):], "if (followerState.attachedEnemyIndex >= 0)"),
     "PLAYER_TYPES": block(read("gameobject/player.h"), "struct PlayerThrowSettings")+";",

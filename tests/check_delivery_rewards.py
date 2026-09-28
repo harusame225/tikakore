@@ -669,6 +669,24 @@ int main() {
     scene.updateControls(16667);
     assert(!scene.m_isTitle && !scene.m_isResult);
 
+
+    // Corpse activation uses only gameplay time; title, intro, confirmation and results all pause it.
+    {
+        WallScene paused;paused.resetProgress(0,0);
+        auto corpse=std::make_unique<CollectibleItem>(&paused,3,CollectibleItem::VisualType::DefeatedEnemy,1000000);
+        corpse->init();auto& delayed=*corpse;paused.m_collectibleItems.push_back(std::move(corpse));
+        paused.m_totalCollectibleItemCount=1;
+        input.setEnter(false);input.setDigit(0);input.setMouse(false,0,0);
+        paused.updateControls(5000000);assert(delayed.isTransportLocked());
+        input.setEnter(true);paused.updateControls(0);input.setEnter(false);
+        paused.updateControls(5000000);assert(delayed.isTransportLocked() && !paused.m_floorIntro.isActive());
+        paused.m_exitConfirmationOpen=true;paused.updateControls(5000000);assert(delayed.isTransportLocked());
+        paused.m_exitConfirmationOpen=false;
+        paused.updateControls(999999);assert(delayed.isTransportLocked() && !delayed.tryAttachFollower(0));
+        paused.m_isResult=true;paused.updateControls(5000000);assert(delayed.isTransportLocked());
+        paused.m_isResult=false;paused.updateControls(1);assert(delayed.isAcceptingFollowers());
+    }
+
     std::cout << "Delivery/progress checks passed: minimum counts, overstaffing, one-time rewards, "
                  "cancel/reconnect, growth using configured rewards, preserved states, base spawns and restart.\n";
     std::cout << "Collection results passed: fixed 12-item total, 0/12 through 12/12, "

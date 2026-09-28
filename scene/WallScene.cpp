@@ -1336,6 +1336,12 @@ void WallScene::update(uint64_t deltatime)
 		return;
 	}
 
+	// 撃破処理より先に更新し、このフレームで倒した敵の待ち時間を先に減らさない。
+	for (auto& collectible : m_collectibleItems)
+	{
+		if (collectible) collectible->update(deltatime);
+	}
+
 	// Cキーを押した瞬間に、通常追従と見下ろし視点を切り替える。
 	// デバッグUIへ文字入力中は誤操作を防ぐため切り替えない。
 	if (!ImGui::GetIO().WantCaptureKeyboard &&
@@ -3558,7 +3564,7 @@ void WallScene::draw(uint64_t deltatime)
 
 		for (const auto& collectible : m_collectibleItems)
 		{
-			if (!collectible || collectible->isDelivered())
+			if (!collectible || collectible->isDelivered() || collectible->isTransportLocked())
 			{
 				continue;
 			}
@@ -3761,7 +3767,8 @@ void WallScene::damageEnemy(size_t bossIndex, float damage)
 			std::make_unique<CollectibleItem>(
 				this,
 				enemySettings.defeatedCollectibleRequiredFollowerCount,
-				CollectibleItem::VisualType::DefeatedEnemy);
+				CollectibleItem::VisualType::DefeatedEnemy,
+				enemy::getDefeatTransportDelayMicroseconds());
 		defeatedEnemyCollectible->init();
 		defeatedEnemyCollectible->setSRT(
 			m_enemies[bossIndex]->getSRT());

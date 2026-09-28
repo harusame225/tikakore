@@ -39,10 +39,12 @@ public:
 	explicit CollectibleItem(
 		IScene* scene,
 		int requiredFollowerCount = 0,
-		VisualType visualType = VisualType::Humanoid)
+		VisualType visualType = VisualType::Humanoid,
+		uint64_t transportDelayMicroseconds = 0)
 		: gameobject(scene)
 		, m_requiredFollowerCount(requiredFollowerCount)
 		, m_visualType(visualType)
+		, m_initialTransportDelayMicroseconds(transportDelayMicroseconds)
 	{
 	}
 
@@ -59,6 +61,7 @@ public:
 	std::vector<size_t> cancelTransportAndReleaseFollowers();
 
 	bool isAcceptingFollowers() const;
+	bool isTransportLocked() const { return m_transportDelayRemainingMicroseconds > 0; }
 	bool isTransporting() const;
 	bool isDelivered() const;
 	VisualType getVisualType() const
@@ -84,5 +87,7 @@ private:
 	State m_state{ State::WaitingForFollowers };
 	int m_requiredFollowerCount{ 0 };
 	VisualType m_visualType{ VisualType::Humanoid };
+	uint64_t m_initialTransportDelayMicroseconds{};
+	uint64_t m_transportDelayRemainingMicroseconds{};
 	std::vector<size_t> m_attachedFollowerIndices;
 };

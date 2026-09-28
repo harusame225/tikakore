@@ -10,6 +10,9 @@
 
 namespace
 {
+	// 全敵共通: 倒してから運搬可能になるまでの秒数。0.0fで即時に運搬可能。
+	constexpr float ENEMY_DEFEAT_TRANSPORT_DELAY_SECONDS = 1.0f;
+
 	// 敵を中心とした円形視界の半径。大きいほど遠くまで発見する（0で無効）。
 	// 表示サークルとプレイヤー・フォロワーの発見判定が同じ数値を使う。
 	constexpr float ENEMY_VISION_RANGE = 80.0f;
@@ -70,6 +73,12 @@ namespace
 float enemy::getVisionRange()
 {
 	return ENEMY_VISION_RANGE;
+}
+
+uint64_t enemy::getDefeatTransportDelayMicroseconds()
+{
+	return static_cast<uint64_t>(
+		std::max(ENEMY_DEFEAT_TRANSPORT_DELAY_SECONDS, 0.0f) * 1000000.0 + 0.5);
 }
 
 float enemy::getChaseReleaseDistance()
