@@ -38,8 +38,8 @@ namespace
 		0.4f,	// turnRate: 進行方向へ向きを合わせる速さ（0～1）
 		2.0f,	// scale: プレイヤーモデルに対する大きさ
 		0.30f,	// chaseSpeedRate: 基準移動量に掛ける追跡速度倍率
-		15,		// maxHealth: 最大体力
-		1,		// thrownCarDamage: 車の投擲1回で受けるダメージ
+		30,		// maxHealth: 最大体力
+		1.0,		// thrownCarDamage: 車の投擲1回で受けるダメージ
 		5,		// defeatedCollectibleRequiredFollowerCount: 倒した敵の運搬に必要な台数
 		0.35f,	// damageBarDelaySeconds: 減少分を赤く残す時間（秒）
 		4.0f,	// damageBarDrainPerSecond: 赤い部分が縮む速さ

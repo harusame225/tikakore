@@ -5,7 +5,7 @@
 namespace
 {
     // WanderEnemyの調整値。通常敵の変更にも追従する倍率は1で同じ値になる。
-    constexpr int WANDER_HEALTH = 8;
+    constexpr int WANDER_HEALTH = 15;
     constexpr int WANDER_REQUIRED_FOLLOWERS = 3;
     constexpr float WANDER_SPEED_MULTIPLIER = 1.0f;
     constexpr float WANDER_SIZE_MULTIPLIER = 0.8f;
