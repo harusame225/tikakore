@@ -616,6 +616,7 @@ int main() {
     scene.updateAttachedFollowerAttacks(700000);
     assert(scene.m_bossEnemyHealth[0]==12.5f && scene.m_collisionParticles.hits==3);
     scene.removeFollower(1);
+    assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers()==1);
     scene.updateAttachedFollowerAttacks(700000);
     assert(scene.m_bossEnemyHealth[0]==12.5f && scene.m_collisionParticles.hits==3);
     scene.m_followerCarStates[2].attachedEnemyIndex=0;
@@ -648,6 +649,7 @@ int main() {
     assert(scene.m_collisionParticles.hits==hitsAfterDestruction);
     scene.m_followerCarStates[5].attachedEnemyIndex=0;
     scene.startStage(3,true);
+    assert(scene.m_deliveryRewardNotice.opacity()==0);
     for (const auto& state:scene.m_followerCarStates) {
         assert(state.attachedEnemyIndex==-1 && state.attachedBreakableWallSlot==-1);
         assert(state.attackElapsedMicroseconds==0);

@@ -3872,6 +3872,7 @@ void WallScene::removeFollower(size_t followerIndex)
 	m_followerAvoidSides[followerIndex] = 0;
 	m_followerCars[followerIndex]->dispose();
 	m_followerCars[followerIndex].reset();
+	m_deliveryRewardNotice.loseFollowers(1);
 }
 
 bool WallScene::removeFollowerTouchingChaseEnemy(size_t followerIndex,
@@ -3959,7 +3960,7 @@ void WallScene::drawDeliveryRewards()
                 "+" + std::to_string(m_deliveryRewardNotice.seconds()),
                 D2D1::RectF(left + settings.timerRewardOffsetX, settings.top + settings.timerRewardOffsetY,
                     width - settings.left + settings.timerRewardOffsetX,
-                    settings.top + fontSize * 2.0f + settings.timerRewardOffsetY), opacity);
+                    settings.top + fontSize * 2.0f + settings.timerRewardOffsetY), m_deliveryRewardNotice.secondsOpacity());
         }
     }
     if (m_followerCountTextRenderer && m_followerRewardTextRenderer && m_deliveryRewardNotice.followers() > 0)
@@ -3972,10 +3973,11 @@ void WallScene::drawDeliveryRewards()
             // 右下の総数より一行上。同じ右端に揃える。
             const float bottom = settings.top + metrics.top - gap;
             m_followerRewardTextRenderer->DrawStringFaded(
-                "+" + std::to_string(m_deliveryRewardNotice.followers()),
+                std::string(m_deliveryRewardNotice.isFollowerLoss() ? "-" : "+") +
+                    std::to_string(m_deliveryRewardNotice.followers()),
                 D2D1::RectF(settings.left + settings.followerRewardOffsetX, settings.top + settings.followerRewardOffsetY,
                     width - settings.left + settings.followerRewardOffsetX,
-                    bottom + settings.followerRewardOffsetY), opacity);
+                    bottom + settings.followerRewardOffsetY), m_deliveryRewardNotice.followerOpacity());
         }
     }
 }
