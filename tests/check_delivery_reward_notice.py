@@ -54,6 +54,23 @@ int main() {
     notice.add(0,0);assert(notice.opacity()==0);
     notice.add(1,0);notice.updateMicroseconds(UINT64_MAX);assert(notice.opacity()==0);
     notice.add(0,10);notice.reset();assert(notice.opacity()==0);
+    // Gains and losses replace each other; repeated losses accumulate without resetting the timer notice.
+    notice.add(3,10);notice.updateMicroseconds(1250000);
+    notice.loseFollowers(1);
+    assert(notice.isFollowerLoss() && notice.followers()==1 && notice.followerOpacity()==1);
+    assert(notice.seconds()==10 && notice.secondsOpacity()==.5f);
+    notice.loseFollowers(2);assert(notice.followers()==3 && notice.secondsOpacity()==.5f);
+    notice.updateMicroseconds(750000);
+    assert(notice.seconds()==0 && notice.secondsOpacity()==0 && notice.followerOpacity()>0);
+    notice.loseFollowers(0);assert(notice.followers()==3 && notice.followerOpacity()<1);
+    notice.add(2,0);assert(!notice.isFollowerLoss() && notice.followers()==2 && notice.seconds()==0);
+    notice.loseFollowers(1);notice.updateMicroseconds(1250000);assert(notice.followerOpacity()==.5f);
+    notice.add(0,10);assert(notice.followerOpacity()==.5f && notice.secondsOpacity()==1);
+    notice.updateMicroseconds(750000);assert(notice.followers()==0 && notice.seconds()>0);
+    notice.loseFollowers(1);assert(notice.followers()==1); // Expired loss never accumulates again.
+    notice.loseFollowers(UINT64_MAX);notice.loseFollowers(1);assert(notice.followers()==UINT64_MAX);
+    notice.updateMicroseconds(UINT64_MAX);assert(notice.opacity()==0);
+    notice.loseFollowers(2);notice.reset();assert(notice.opacity()==0 && !notice.isFollowerLoss());
     for(float width:{640,1280,1920}) {
         Application::width=width;Application::height=width*9/16;
         WallScene s;s.m_followerCountTextRenderer->bottomRight=true;
@@ -70,6 +87,16 @@ int main() {
         assert(timer.calls==2 && cars.calls==2);
         s.m_deliveryRewardNotice.add(2,0);s.drawDeliveryRewards();
         assert(timer.calls==2 && cars.calls==3 && cars.text=="+2");
+        const auto positiveRect=cars.rect;
+        s.m_deliveryRewardNotice.loseFollowers(1);s.drawDeliveryRewards();
+        assert(cars.text=="-1" && cars.alpha==1 && timer.calls==2);
+        assert(cars.rect.left==positiveRect.left && cars.rect.right==positiveRect.right);
+        assert(cars.rect.top==positiveRect.top && cars.rect.bottom==positiveRect.bottom);
+        s.m_deliveryRewardNotice.loseFollowers(2);s.drawDeliveryRewards();assert(cars.text=="-3");
+        s.m_deliveryRewardNotice.updateMicroseconds(1250000);s.drawDeliveryRewards();assert(cars.alpha==.5f);
+        const auto calls=cars.calls;
+        s.m_deliveryRewardNotice.updateMicroseconds(750000);s.drawDeliveryRewards();assert(cars.calls==calls);
+
     }
     // Independent X/Y offsets translate the whole layout without resizing it.
     for(float direction:{-1.0f,1.0f}) {
@@ -85,10 +112,14 @@ int main() {
         assert(timer.top==timerBase.top-20*direction && timer.bottom==timerBase.bottom-20*direction);
         assert(cars.left==carsBase.left-40*direction && cars.right==carsBase.right-40*direction);
         assert(cars.top==carsBase.top+15*direction && cars.bottom==carsBase.bottom+15*direction);
+        s.m_deliveryRewardNotice.loseFollowers(4);s.drawDeliveryRewards();
+        const auto loss=s.m_followerRewardTextRenderer->rect;
+        assert(s.m_followerRewardTextRenderer->text=="-4");
+        assert(loss.left==cars.left && loss.right==cars.right && loss.top==cars.top && loss.bottom==cars.bottom);
         testSettings.timerRewardOffsetX=testSettings.timerRewardOffsetY=0;
         testSettings.followerRewardOffsetX=testSettings.followerRewardOffsetY=0;
     }
-    std::cout<<"Delivery reward notice: accumulation, fade, expiry, zero/reset and HUD positions passed.\n";
+    std::cout<<"Follower gains/losses: signs, accumulation, independent timer fade, expiry/reset and identical HUD positions passed.\n";
 }
 '''.replace('DRAW_METHOD',block(scene,'void WallScene::drawDeliveryRewards()'))
 with tempfile.TemporaryDirectory(prefix='reward-notice-') as temp:

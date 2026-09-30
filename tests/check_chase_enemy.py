@@ -91,6 +91,7 @@ harness = r'''
 #include "gameobject/FollowerCar.h"
 #include "gameobject/CollectibleItem.h"
 #include "scene/Stage.h"
+#include "system/DeliveryRewardNotice.h"
 LIGHTING_CODE
 ENEMY_CODE
 // Only the legacy render/update vtable entries are stubbed; pursuit uses the real class.
@@ -204,6 +205,7 @@ void casualties() {
     scene.m_aimedFollowerIndex = 4;
     scene.m_isAimingThrow = true;
     scene.removeFollower(4);
+    assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers()==1);
     assert(scene.getLivingFollowerCount() == 19 && !scene.m_followerCars[4]);
     assert(item.isTransporting() && item.getAttachedFollowerCount() == 3);
     assert(scene.m_bossEnemyTargetIndices[0] == -2);
@@ -217,6 +219,7 @@ void casualties() {
     scene.m_followerCarStates[12].attachedCollectibleIndex = 0;
     scene.removeFollower(4); scene.removeFollower(10000); // Repeated/out-of-range removal is safe.
     assert(scene.getLivingFollowerCount() == 18);
+    assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers()==2);
     scene.spawnFollowerCars(3, {}, {}, true);
     assert(scene.getLivingFollowerCount() == 21 && scene.m_followerCars.size() == 23);
     assert(!scene.m_followerCars[4] && !scene.m_followerCars[8]); // No stale ID reuse.
@@ -352,7 +355,7 @@ int main() {
 }
 '''
 
-state_names = ("m_stageReflection", "m_stageStartingFollowerCount", "m_enemies", "m_chaseEnemies", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
+state_names = ("m_deliveryRewardNotice", "m_stageReflection", "m_stageStartingFollowerCount", "m_enemies", "m_chaseEnemies", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
                "m_collectibleItems", "m_collectibleTransportRoutes", "m_enemyChaseRoutes",
                "m_bossEnemyTargetIndices", "m_aimedFollowerIndex", "m_isAimingThrow")
 declarations = re.search(r"[^\n]*BREAKABLE_WALL_COUNT =[^;]+;", header)[0] + "\n"
@@ -421,7 +424,7 @@ with tempfile.TemporaryDirectory(prefix="chase-enemy-") as temporary:
     for name in ("enemy.h", "ChaseEnemy.cpp", "ChaseEnemy.h", "FollowerCar.cpp", "FollowerCar.h",
                  "CollectibleItem.cpp", "CollectibleItem.h"):
         (directory / "gameobject" / name).write_bytes((root / "gameobject" / name).read_bytes())
-    for name in ("EnemyNavigation.h", "TransportNavigation.h", "FloorIntro.h"):
+    for name in ("EnemyNavigation.h", "TransportNavigation.h", "FloorIntro.h", "DeliveryRewardNotice.h"):
         (directory / "system" / name).write_bytes((root / "system" / name).read_bytes())
     (directory / "check.cpp").write_text(harness)
     executable = directory / "check"

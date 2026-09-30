@@ -14,8 +14,8 @@ namespace
 		// 増加テキストの基準位置からの移動量（ピクセル）。X: ＋で右／－で左、Y: ＋で下／－で上。
 		0.0f,			// timerRewardOffsetX: タイマー増加テキストの左右（基準: タイマーの右隣）
 		0.0f,			// timerRewardOffsetY: タイマー増加テキストの上下
-		0.0f,			// followerRewardOffsetX: 台数増加テキストの左右（基準: 総台数の上）
-		0.0f			// followerRewardOffsetY: 台数増加テキストの上下
+		0.0f,			// followerRewardOffsetX: 台数増減テキストの左右（基準: 総台数の上）
+		0.0f			// followerRewardOffsetY: 台数増減テキストの上下
 	};
 }
 
