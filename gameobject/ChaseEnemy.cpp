@@ -13,7 +13,7 @@ namespace
 
     const ChaseEnemyCycleSettings CHASE_ENEMY_CYCLE_SETTINGS
     {
-        { 10, 15, 20 }, // chaseSeconds: 出現ごとに選ぶ追跡時間（秒）
+        { 20, 25, 30 }, // chaseSeconds: 出現ごとに選ぶ追跡時間（秒）
         5000,          // hiddenMinMilliseconds: 消えてから再出現までの最短待機（ミリ秒）
         10000,         // hiddenMaxMilliseconds: 最長待機（ミリ秒）
         800,           // ascendMilliseconds: 飛び去る時間（ミリ秒）

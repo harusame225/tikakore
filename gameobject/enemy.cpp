@@ -50,7 +50,7 @@ namespace
 		Color(0.1f, 0.9f, 0.2f, 1.0f),		// healthBarColor: 残り体力の色
 		Color(1.0f, 0.1f, 0.1f, 1.0f),		// damageBarColor: 減少分の色
 		Color(0.05f, 0.05f, 0.05f, 0.95f),	// healthBarBackgroundColor: 背景の色
-		64,		// visionSegments: 視野サークルの分割数（3以上）
+		16,		// visionSegments: 視野サークルの分割数（3以上）
 		3,		// visionLineWidth: 視野サークルの線の太さ
 		1.5f,	// visionHeightOffset: 視野サークルを地面から浮かせる高さ
 		Color(1.0f, 0.45f, 0.0f, 0.9f)	// visionColor: 視野サークルの色
