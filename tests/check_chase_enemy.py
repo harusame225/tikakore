@@ -310,6 +310,64 @@ void contacts() {
         {{{0,0},0,100,1}})); // Contact cannot eat through a wall.
 }
 
+void rangedAttacks() {
+    ChaseEnemy chase(nullptr,42);chase.init();
+    const auto& settings=chase.attackSettings();
+    const auto interval=static_cast<uint64_t>(settings.intervalSeconds*1000000.0f);
+    assert(interval>0 && settings.range>0 && settings.detectionRange>0);
+    const float range=std::min(settings.range,settings.detectionRange);
+    const std::vector<EnemyFollowerTarget> targets{{3,{{range-2,0,0},1}},
+        {4,{{range-5,0,0},1}}};
+    assert(chase.updateFollowerAttack(interval-1,{},targets,{})==-1);
+    assert(chase.updateFollowerAttack(1,{},targets,{})==4); // Only the nearest car.
+    assert(!chase.isAttackSpinning());
+    assert(chase.updateFollowerAttack(0,{},targets,{})==-1);
+    assert(chase.updateFollowerAttack(interval,{},{{3,targets[0].sphere}},{})==3);
+    chase.init();
+    assert(chase.updateFollowerAttack(interval,{},{{0,{{range+10,0,0},1}}},{})==-1);
+    const std::vector<TransportNavigation::Wall> separatingWall{{{range*0.5f,0},0,2,100}};
+    assert(chase.updateFollowerAttack(interval,{},targets,separatingWall)==-1);
+    assert(chase.updateFollowerAttack(interval-1,{},targets,{})==-1); // Blocked time does not charge.
+    chase.init();
+    assert(chase.updateFollowerAttack(interval-1,{},targets,{})==-1);
+    while(chase.canTouchFollowers())chase.advanceCycle(1000000);
+    for(int i=0;i<200 && !chase.canTouchFollowers();++i)chase.advanceCycle(100000);
+    assert(chase.canTouchFollowers());
+    assert(chase.updateFollowerAttack(1,{},targets,{})==-1); // New appearance starts a fresh cooldown.
+
+    // Scene integration: the car is in a 50-wide pocket the enlarged body cannot enter.
+    // The unblocked attack ray reaches it; no contact removal or wall crossing is needed.
+    for(bool attached : {false,true}) {
+        WallScene scene;scene.resetFollowers();scene.resetChaseEnemies();
+        auto& edge=*scene.m_chaseEnemies[0];edge.init();
+        for(size_t i=0;i<scene.m_followerCars.size();++i) {
+            auto pose=scene.m_followerCars[i]->getSRT();
+            pose.pos=i==0?Vector3{0,0,60}:Vector3{1000,0,1000};
+            scene.m_followerCars[i]->setSRT(pose);
+        }
+        if(attached)scene.m_followerCarStates[0].attachedCollectibleIndex=0;
+        else scene.m_followerCarStates[0].isWaitingForRecall=true;
+        const std::vector<TransportNavigation::Wall> walls{
+            {{-50,100},0,50,110},{{50,100},0,50,110}};
+        const auto start=transformBSphere(scene.m_localbsplayer,edge.getSRT());
+        scene.advanceChase(interval-1,walls);assert(scene.m_followerCars[0]);
+        const auto car=transformBSphere(scene.m_localbsplayer,scene.m_followerCars[0]->getSRT());
+        const auto beforeHit=transformBSphere(scene.m_localbsplayer,edge.getSRT());
+        assert(!ChaseEnemy::touchesFollower(start,beforeHit,car,walls));
+        scene.advanceChase(1,walls);assert(!scene.m_followerCars[0]);
+        const auto end=transformBSphere(scene.m_localbsplayer,edge.getSRT());
+        assert(TransportNavigation::isClear({start.center.x,start.center.z},
+            {end.center.x,end.center.z},end.radius,walls));
+        // Flight and hidden phases cannot attack, even with an in-range car.
+        auto pose=scene.m_followerCars[1]->getSRT();pose.pos={0,0,60};scene.m_followerCars[1]->setSRT(pose);
+        while(edge.canTouchFollowers())edge.advanceCycle(1000000);
+        scene.advanceChase(1,walls);assert(scene.m_followerCars[1]);
+        edge.advanceCycle(ChaseEnemy::getCycleSettings().ascendMilliseconds*1000);
+        scene.advanceChase(1,walls);assert(scene.m_followerCars[1]);
+    }
+    std::cout<<"Chase ranged attacks passed: cooldown, nearest victim, walls, narrow pocket, reset and inactive phases.\n";
+}
+
 void casualties() {
     WallScene scene;
     scene.m_enemies.push_back(std::make_unique<enemy>(&scene));
@@ -482,7 +540,7 @@ void appearanceCycle() {
 }
 
 int main() {
-    pursuit(); priorityTargets(); contacts(); casualties(); appearanceCycle(); appearanceLighting();
+    pursuit(); priorityTargets(); contacts(); rangedAttacks(); casualties(); appearanceCycle(); appearanceLighting();
     std::cout << "ChaseEnemy checks passed: inheritance, size/speed, global priority pursuit, map routes, "
         "swept contacts, casualties, transport stop/resume, stable IDs, growth, reset, timed reappearance and two lighting blinks\n";
 }

@@ -14,6 +14,14 @@ namespace
     // 壁際で中心に届かない車にも確実に接触するための重なり幅。
     constexpr float CHASE_ENEMY_CONTACT_OVERLAP = 0.5f;
 
+    // 壁際で体が届かないフォロワーにも使う範囲攻撃。
+    const EnemyAttackSettings CHASE_ENEMY_ATTACK_SETTINGS
+    {
+        1.5f, // intervalSeconds: 攻撃間隔（秒）。1回につき最も近い1台。
+        60.0f, // range: 攻撃半径（XZ平面、車の境界球まで届けば命中）。
+        60.0f  // detectionRange: 攻撃を開始する検知半径。
+    };
+
     const ChaseEnemyCycleSettings CHASE_ENEMY_CYCLE_SETTINGS
     {
         { 20, 25, 30 }, // chaseSeconds: 出現ごとに選ぶ追跡時間（秒）
@@ -51,6 +59,8 @@ void ChaseEnemy::enterPhase(Phase phase)
 {
     const auto& settings = getCycleSettings();
     m_phase = phase;
+    // 上昇・再出現をまたいで攻撃の待ち時間を持ち越さない。
+    updateFollowerAttack(0, {}, {}, {});
     m_phaseElapsedMicroseconds = 0;
     m_chaseRoute.reset();
     m_targetFollowerIndex = PLAYER_TARGET;
@@ -235,4 +245,9 @@ bool ChaseEnemy::touchesFollower(
 int ChaseEnemy::contactDamage() const
 {
     return 4;
+}
+
+const EnemyAttackSettings& ChaseEnemy::attackSettings() const
+{
+    return CHASE_ENEMY_ATTACK_SETTINGS;
 }
