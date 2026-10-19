@@ -30,6 +30,8 @@ public:
     static constexpr size_t PLAYER_TARGET = static_cast<size_t>(-1);
     size_t getTargetFollowerIndex() const { return m_targetFollowerIndex; }
     int contactDamage() const override;
+    const EnemyAttackSettings& attackSettings() const override;
+    uint64_t attackSpinDurationMicroseconds() const override { return 0; }
 	explicit ChaseEnemy(IScene* scene, uint32_t seed = std::random_device{}())
         : enemy(scene), m_random(seed) {}
 

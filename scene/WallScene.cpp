@@ -1582,6 +1582,18 @@ void WallScene::update(uint64_t deltatime)
 			if (ChaseEnemy::touchesFollower(beforeSphere, afterSphere, followerSphere,
 				enemyNavigationWalls)) removeFollower(followerIndex);
 		}
+        // 接触で消えた車を除外してから範囲攻撃する。壁を挟む車には届かない。
+        std::vector<EnemyFollowerTarget> rangedTargets;
+        rangedTargets.reserve(m_followerCars.size());
+        for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+        {
+            if (!m_followerCars[followerIndex]) continue;
+            rangedTargets.push_back({ static_cast<int>(followerIndex),
+                transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()) });
+        }
+        const int attackedFollower = chaseEnemy->updateFollowerAttack(
+            deltatime, afterSphere.center, rangedTargets, enemyNavigationWalls);
+        if (attackedFollower >= 0) removeFollower(static_cast<size_t>(attackedFollower));
 	}
 
 	// 通常敵は待機、WanderEnemyは巡回し、全方向の視界へ入った対象を追跡する。
@@ -3289,10 +3301,13 @@ void WallScene::draw(uint64_t deltatime)
 		}
 	}
 
-	// ChaseEnemyは青い車モデルで描く。体力バー・視界サークルは持たない。
+	// ChaseEnemyは青い車と、地上で有効な青い攻撃範囲を描く。
 	for (const auto& chaseEnemy : m_chaseEnemies)
 	{
         if (!chaseEnemy->isVisible()) continue;
+        if (chaseEnemy->canTouchFollowers())
+            drawEnemyRangeCircle(chaseEnemy->getSRT(), chaseEnemy->attackSettings().range,
+                Color(0.1f, 0.4f, 1.0f, 0.9f), chaseEnemy->settings());
 		Matrix4x4 world = chaseEnemy->getSRT().GetMatrix();
 		Renderer::SetWorldMatrix(&world);
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
