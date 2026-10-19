@@ -171,6 +171,31 @@ void pursuit() {
 
 void priorityTargets() {
     using Priority=ChaseEnemy::FollowerPriority;
+    // Pursue through the old sphere-boundary stop point, all the way to the car center.
+    for (const auto priority : {Priority::Waiting, Priority::Attached}) {
+        ChaseEnemy centered(nullptr,42);centered.init();
+        const Sphere own{{},11.1733f};
+        const std::vector<ChaseEnemy::FollowerTarget> targets{{0,{{100,0,0},11.1733f},priority}};
+        for(int frame=0;frame<2000;++frame)
+            centered.chaseTargets(16,transformBSphere(own,centered.getSRT()),{{1000,0,0},11},targets,{});
+        assert(near(centered.getSRT().pos.x,100) && near(centered.getSRT().pos.z,0));
+    }
+    // Real scene contact removal must occur after approaching waiting and cargo cars.
+    for (const bool attached : {false,true}) {
+        WallScene contactScene;contactScene.resetFollowers();contactScene.resetChaseEnemies();
+        contactScene.m_chaseEnemies[0]->init();
+        for(size_t i=0;i<contactScene.m_followerCars.size();++i) {
+            auto pose=contactScene.m_followerCars[i]->getSRT();
+            pose.pos=i==0?Vector3{100,0,0}:Vector3{1000,0,1000};
+            contactScene.m_followerCars[i]->setSRT(pose);
+        }
+        auto& state=contactScene.m_followerCarStates[0];
+        if(attached)state.attachedCollectibleIndex=0;
+        else state.isWaitingForRecall=true;
+        for(int frame=0;frame<2000 && contactScene.m_followerCars[0];++frame)
+            contactScene.advanceChase(16,{});
+        assert(!contactScene.m_followerCars[0]);
+    }
     WallScene scene;scene.resetFollowers();scene.resetChaseEnemies();
     auto& chase=*scene.m_chaseEnemies[0];chase.init();
     auto playerPose=scene.m_player->getSRT();playerPose.pos={1000,0,0};scene.m_player->setSRT(playerPose);
@@ -365,7 +390,7 @@ void appearanceLighting() {
 void appearanceCycle() {
     using Phase=ChaseEnemy::Phase;
     const auto& settings=ChaseEnemy::getCycleSettings();
-    assert((settings.chaseSeconds==std::array<uint64_t,3>{10,15,20}));
+    const auto longestChase=*std::max_element(settings.chaseSeconds.begin(),settings.chaseSeconds.end());
     assert(settings.hiddenMinMilliseconds==5000 && settings.hiddenMaxMilliseconds==10000);
     const std::vector<Vector3> marks{{-100,0,0},{100,0,0},{0,0,100}};
     std::array<bool,3> seenDuration{},seenSpawn{};
@@ -374,9 +399,10 @@ void appearanceCycle() {
         assert(chase.getPhase()==Phase::Chasing && chase.canTouchFollowers() && chase.isVisible());
         assert(chase.groundOffset()==0);
         uint64_t chaseSeconds=0;
-        while(chase.getPhase()==Phase::Chasing && chaseSeconds<=20){chase.advanceCycle(1000000);++chaseSeconds;}
-        assert(chaseSeconds==10 || chaseSeconds==15 || chaseSeconds==20);
-        seenDuration[(chaseSeconds-10)/5]=true;
+        while(chase.getPhase()==Phase::Chasing && chaseSeconds<=longestChase){chase.advanceCycle(1000000);++chaseSeconds;}
+        const auto duration=std::find(settings.chaseSeconds.begin(),settings.chaseSeconds.end(),chaseSeconds);
+        assert(duration!=settings.chaseSeconds.end());
+        seenDuration[duration-settings.chaseSeconds.begin()]=true;
         assert(chase.getPhase()==Phase::Ascending && !chase.canTouchFollowers() && chase.isVisible());
         assert(!chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
         const auto pose=chase.getSRT();

@@ -184,7 +184,9 @@ void ChaseEnemy::chaseTargets(uint64_t delta,
 		{ ownSphere.center.x, ownSphere.center.z },
 		{ targetSphere.center.x, targetSphere.center.z },
 		ownSphere.radius, targetSphere.radius,
-		enemy::getChaseMoveDistance(delta)* CHASE_ENEMY_SPEED_MULTIPLIER, walls);
+		enemy::getChaseMoveDistance(delta)* CHASE_ENEMY_SPEED_MULTIPLIER, walls,
+        // 車は境界で停止せず中心へ進み、接触判定を確実に通す。
+        nearest ? 0.0f : -1.0f);
 	setMove(Vector3(move.x, 0.0f, move.z));
 	m_srt.pos.x += move.x;
 	m_srt.pos.z += move.z;
