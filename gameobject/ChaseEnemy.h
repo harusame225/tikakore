@@ -16,10 +16,19 @@ struct ChaseEnemyCycleSettings
     float flightHeight;
 };
 
-// 地上ではプレイヤーを追い、飛び去って別のマークへ戻る不死の敵。
+// 待機車、接続車、プレイヤーの順に追い、別のマークへ戻る不死の敵。
 class ChaseEnemy final : public enemy
 {
 public:
+    enum class FollowerPriority { Waiting, Attached };
+    struct FollowerTarget
+    {
+        size_t index;
+        GM31::GE::Collision::BoundingSphere sphere;
+        FollowerPriority priority;
+    };
+    static constexpr size_t PLAYER_TARGET = static_cast<size_t>(-1);
+    size_t getTargetFollowerIndex() const { return m_targetFollowerIndex; }
     int contactDamage() const override;
 	explicit ChaseEnemy(IScene* scene, uint32_t seed = std::random_device{}())
         : enemy(scene), m_random(seed) {}
@@ -41,9 +50,10 @@ public:
 
 	void init() override;
 	void update(uint64_t delta) override;
-	void chasePlayer(uint64_t delta,
+	void chaseTargets(uint64_t delta,
 		const GM31::GE::Collision::BoundingSphere& ownSphere,
 		const GM31::GE::Collision::BoundingSphere& playerSphere,
+		const std::vector<FollowerTarget>& followers,
 		const std::vector<TransportNavigation::Wall>& walls);
 
 	// 移動区間も調べ、投擲車が1フレームで通り抜けても接触を拾う。
@@ -54,6 +64,7 @@ public:
 		const std::vector<TransportNavigation::Wall>& walls);
 
 private:
+    size_t m_targetFollowerIndex{ PLAYER_TARGET };
     void enterPhase(Phase phase);
     std::mt19937 m_random;
     std::vector<Vector3> m_respawnPositions;

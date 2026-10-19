@@ -1554,7 +1554,22 @@ void WallScene::update(uint64_t deltatime)
         // 再出現前後の地点を結んで接触判定しない。着地後の位置を移動の始点にする。
         if (!chaseEnemy->canTouchFollowers()) continue;
 		const auto beforeSphere = transformBSphere(m_localbsplayer, chaseEnemy->getSRT());
-		chaseEnemy->chasePlayer(deltatime, beforeSphere, chasePlayerSphere, enemyNavigationWalls);
+		// 各ChaseEnemyの直前に作り直し、先の敵が消した車を対象へ残さない。
+		std::vector<ChaseEnemy::FollowerTarget> chaseFollowers;
+		chaseFollowers.reserve(m_followerCars.size());
+		for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+		{
+			if (!m_followerCars[followerIndex]) continue;
+			const auto& state = m_followerCarStates[followerIndex];
+			if (state.isThrown) continue;
+			const bool attached = state.attachedCollectibleIndex >= 0 ||
+				state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0;
+			if (!attached && !state.isWaitingForRecall) continue;
+			chaseFollowers.push_back({ followerIndex,
+				transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()),
+				attached ? ChaseEnemy::FollowerPriority::Attached : ChaseEnemy::FollowerPriority::Waiting });
+		}
+		chaseEnemy->chaseTargets(deltatime, beforeSphere, chasePlayerSphere, chaseFollowers, enemyNavigationWalls);
 		SRT chaseSrt = chaseEnemy->getSRT();
 		chaseSrt.pos.y = m_field->GetHeight2(chaseSrt.pos);
 		chaseEnemy->setSRT(chaseSrt);

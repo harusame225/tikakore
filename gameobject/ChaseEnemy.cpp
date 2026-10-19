@@ -50,6 +50,7 @@ void ChaseEnemy::enterPhase(Phase phase)
     m_phase = phase;
     m_phaseElapsedMicroseconds = 0;
     m_chaseRoute.reset();
+    m_targetFollowerIndex = PLAYER_TARGET;
     stopMove();
     switch (phase)
     {
@@ -143,22 +144,46 @@ void ChaseEnemy::init()
 
 void ChaseEnemy::update(uint64_t delta)
 {
-	// 壁と境界球が必要なので、WallSceneからchasePlayerを呼んで更新する。
+	// 壁・境界球・フォロワー状態が必要なので、WallSceneからchaseTargetsを呼ぶ。
 	// 基底の旧移動処理を呼ばず、二重移動と壁のすり抜けを防ぐ。
 	(void)delta;
 }
 
-void ChaseEnemy::chasePlayer(uint64_t delta,
+void ChaseEnemy::chaseTargets(uint64_t delta,
 	const GM31::GE::Collision::BoundingSphere& ownSphere,
 	const GM31::GE::Collision::BoundingSphere& playerSphere,
+	const std::vector<FollowerTarget>& followers,
 	const std::vector<TransportNavigation::Wall>& walls)
 {
     if (!canTouchFollowers()) { stopMove(); return; }
-	// 発見判定やフォロワーの位置を使わず、毎回プレイヤーを目的地にする。
+    // 視野・距離制限なし。同順位ではXZ中心間距離が近い車を毎回選び直す。
+    const FollowerTarget* nearest = nullptr;
+    float nearestDistanceSquared = (std::numeric_limits<float>::max)();
+    for (const auto& follower : followers)
+    {
+        const Vector3 offset = follower.sphere.center - ownSphere.center;
+        const float distanceSquared = offset.x * offset.x + offset.z * offset.z;
+        if (!nearest || follower.priority < nearest->priority ||
+            (follower.priority == nearest->priority &&
+                (distanceSquared < nearestDistanceSquared ||
+                    (distanceSquared == nearestDistanceSquared && follower.index < nearest->index))))
+        {
+            nearest = &follower;
+            nearestDistanceSquared = distanceSquared;
+        }
+    }
+    const size_t targetIndex = nearest ? nearest->index : PLAYER_TARGET;
+    if (targetIndex != m_targetFollowerIndex)
+    {
+        // 別の車へ切り替えた瞬間は、以前の標的用の壁角へ進み続けない。
+        m_chaseRoute.reset();
+        m_targetFollowerIndex = targetIndex;
+    }
+    const auto& targetSphere = nearest ? nearest->sphere : playerSphere;
 	const auto move = m_chaseRoute.nextMove(
 		{ ownSphere.center.x, ownSphere.center.z },
-		{ playerSphere.center.x, playerSphere.center.z },
-		ownSphere.radius, playerSphere.radius,
+		{ targetSphere.center.x, targetSphere.center.z },
+		ownSphere.radius, targetSphere.radius,
 		enemy::getChaseMoveDistance(delta)* CHASE_ENEMY_SPEED_MULTIPLIER, walls);
 	setMove(Vector3(move.x, 0.0f, move.z));
 	m_srt.pos.x += move.x;
