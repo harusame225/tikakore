@@ -171,6 +171,29 @@ void pursuit() {
 
 void priorityTargets() {
     using Priority=ChaseEnemy::FollowerPriority;
+    // Large Chase bodies cannot reach a small car center next to a wall, but must
+    // still reach a genuinely overlapping contact point without crossing the wall.
+    for(float rotation : {0.0f,0.37f,1.5707963f})
+    for(float depth : {25.0f,50.0f})
+    for(float gap : {3.0f,10.0f}) {
+        const TransportNavigation::Wall wall{{100,0},rotation,300,depth};
+        const std::vector<TransportNavigation::Wall> walls{wall};
+        const auto target=TransportNavigation::toWorld({20,-depth*0.5f-gap},wall);
+        const auto start=TransportNavigation::toWorld({-40,-depth*0.5f-150},wall);
+        ChaseEnemy edge(nullptr,42);edge.init();auto pose=edge.getSRT();
+        pose.pos={start.x,0,start.z};edge.setSRT(pose);
+        const Sphere local{{},11.1733f},car{{target.x,0,target.z},10};
+        bool touched=false;
+        for(int frame=0;frame<2000 && !touched;++frame) {
+            const auto before=transformBSphere(local,edge.getSRT());
+            edge.chaseTargets(16,before,{{1000,0,1000},11},{{0,car,Priority::Waiting}},walls);
+            const auto after=transformBSphere(local,edge.getSRT());
+            assert(TransportNavigation::isClear({before.center.x,before.center.z},
+                {after.center.x,after.center.z},before.radius,walls));
+            touched=ChaseEnemy::touchesFollower(before,after,car,walls);
+        }
+        assert(touched);
+    }
     // Pursue through the old sphere-boundary stop point, all the way to the car center.
     for (const auto priority : {Priority::Waiting, Priority::Attached}) {
         ChaseEnemy centered(nullptr,42);centered.init();
@@ -181,19 +204,23 @@ void priorityTargets() {
         assert(near(centered.getSRT().pos.x,100) && near(centered.getSRT().pos.z,0));
     }
     // Real scene contact removal must occur after approaching waiting and cargo cars.
-    for (const bool attached : {false,true}) {
+    for (const bool attached : {false,true})
+    for (const bool nearWall : {false,true}) {
         WallScene contactScene;contactScene.resetFollowers();contactScene.resetChaseEnemies();
         contactScene.m_chaseEnemies[0]->init();
         for(size_t i=0;i<contactScene.m_followerCars.size();++i) {
             auto pose=contactScene.m_followerCars[i]->getSRT();
-            pose.pos=i==0?Vector3{100,0,0}:Vector3{1000,0,1000};
+            pose.pos=i==0?Vector3{100,0,nearWall?70.0f:0.0f}:Vector3{1000,0,1000};
             contactScene.m_followerCars[i]->setSRT(pose);
         }
         auto& state=contactScene.m_followerCarStates[0];
         if(attached)state.attachedCollectibleIndex=0;
         else state.isWaitingForRecall=true;
+        const std::vector<TransportNavigation::Wall> walls=nearWall
+            ? std::vector<TransportNavigation::Wall>{{{100,100},0,300,50}}
+            : std::vector<TransportNavigation::Wall>{};
         for(int frame=0;frame<2000 && contactScene.m_followerCars[0];++frame)
-            contactScene.advanceChase(16,{});
+            contactScene.advanceChase(16,walls);
         assert(!contactScene.m_followerCars[0]);
     }
     WallScene scene;scene.resetFollowers();scene.resetChaseEnemies();

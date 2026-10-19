@@ -11,6 +11,9 @@ namespace
 
 	constexpr float CHASE_ENEMY_SPEED_MULTIPLIER = 0.9f;
 
+    // 壁際で中心に届かない車にも確実に接触するための重なり幅。
+    constexpr float CHASE_ENEMY_CONTACT_OVERLAP = 0.5f;
+
     const ChaseEnemyCycleSettings CHASE_ENEMY_CYCLE_SETTINGS
     {
         { 20, 25, 30 }, // chaseSeconds: 出現ごとに選ぶ追跡時間（秒）
@@ -180,10 +183,15 @@ void ChaseEnemy::chaseTargets(uint64_t delta,
         m_targetFollowerIndex = targetIndex;
     }
     const auto& targetSphere = nearest ? nearest->sphere : playerSphere;
+    // 壁際の代替到着点を、実際の接触球より少し内側に取る。
+    // 実際の敵の半径と壁判定は縮めない。
+    const float navigationTargetRadius = nearest
+        ? std::max(targetSphere.radius - CHASE_ENEMY_CONTACT_OVERLAP, 0.0f)
+        : targetSphere.radius;
 	const auto move = m_chaseRoute.nextMove(
 		{ ownSphere.center.x, ownSphere.center.z },
 		{ targetSphere.center.x, targetSphere.center.z },
-		ownSphere.radius, targetSphere.radius,
+		ownSphere.radius, navigationTargetRadius,
 		enemy::getChaseMoveDistance(delta)* CHASE_ENEMY_SPEED_MULTIPLIER, walls,
         // 車は境界で停止せず中心へ進み、接触判定を確実に通す。
         nearest ? 0.0f : -1.0f);
