@@ -151,6 +151,7 @@
     <ClInclude Include="game.h" />
     <ClInclude Include="gameobject\enemy.h" />
     <ClInclude Include="gameobject\ChaseEnemy.h" />
+    <ClInclude Include="gameobject\BreathEnemy.h" />
     <ClInclude Include="gameobject\WanderEnemy.h" />
     <ClInclude Include="gameobject\FollowerCar.h" />
     <ClInclude Include="gameobject\CollectibleItem.h" />
@@ -232,6 +233,7 @@
     <ClInclude Include="system\transform.h" />
     <ClInclude Include="system\TransportNavigation.h" />
     <ClInclude Include="system\EnemyNavigation.h" />
+    <ClInclude Include="system\FollowerEscape.h" />
     <ClInclude Include="system\FollowerAttack.h" />
     <ClInclude Include="system\TriangleDrawer.h" />
     <ClInclude Include="system\utility.h" />
@@ -241,6 +243,7 @@
     <ClCompile Include="game.cpp" />
     <ClCompile Include="gameobject\enemy.cpp" />
     <ClCompile Include="gameobject\ChaseEnemy.cpp" />
+    <ClCompile Include="gameobject\BreathEnemy.cpp" />
     <ClCompile Include="gameobject\WanderEnemy.cpp" />
     <ClCompile Include="gameobject\FollowerCar.cpp" />
     <ClCompile Include="gameobject\CollectibleItem.cpp" />

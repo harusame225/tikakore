@@ -162,7 +162,7 @@ DECLARATIONS
     void resetGame();
     void initializeStage4() { resetProgress(7, 5, 4); }
     // Rendering is stubbed; actual lifecycle methods and per-stage object counts are exercised.
-    void initializeStage0() { resetProgress(0, 0, 0); }
+    void initializeStage0() { resetProgress(0, 1, 0); }
     void initializeStage1() { resetProgress(1, 1, 1); }
     void initializeStage2() { resetProgress(4, 0, 2); }
     void initializeStage3() { resetProgress(6, 6, 3); }

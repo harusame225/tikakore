@@ -100,7 +100,7 @@ void patrols() {
 void pursuitAndReturn() {
     WanderEnemy w(nullptr);spawn(w,{{0,0,0},{100,0,0},{100,0,100},{0,0,100}});
     enemy* base=&w;
-    assert(base->settings().maxHealth==8 && base->settings().defeatedCollectibleRequiredFollowerCount==3);
+    assert(base->settings().maxHealth==DEFAULT_WANDER_HEALTH && base->settings().defeatedCollectibleRequiredFollowerCount==3);
     assert(near(w.getSRT().scale.x,enemy::getSettings().scale*.8f));
     assert(near(base->movementDistance(16667),enemy::getChaseMoveDistance(16667)));
     assert(near(base->visionRange(),enemy::getVisionRange()*DEFAULT_VISION_MULTIPLIER));
@@ -222,6 +222,7 @@ int main(int argc,char**) {
     }
 }
 '''
+harness=harness.replace('DEFAULT_WANDER_HEALTH',re.search(r'WANDER_HEALTH = ([^;]+);',(root/'gameobject/WanderEnemy.cpp').read_text())[1])
 vision_multiplier=re.search(r'WANDER_VISION_MULTIPLIER = ([^;]+);',(root/'gameobject/WanderEnemy.cpp').read_text())[1]
 harness=harness.replace('DEFAULT_VISION_MULTIPLIER',vision_multiplier)
 harness=harness.replace('ENEMY_CODE',enemy_logic()).replace('MAPS',map_walls(3)+'\n'+map_walls(4))

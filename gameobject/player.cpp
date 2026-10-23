@@ -13,6 +13,9 @@ namespace
 	// プレイヤーを中心とした赤い投擲可能範囲の半径。
 	constexpr float THROW_SELECTION_RADIUS = 70.0f;
 
+    // 水を浴びて逃走する車の通常追従速度に対する倍率。
+    constexpr float FOLLOWER_ESCAPE_SPEED_MULTIPLIER = 1.5f;
+
 	// プレイヤーから出る投擲ガイドと、実際に投げる車の設定。
 	const PlayerThrowSettings PLAYER_THROW_SETTINGS
 	{
@@ -29,6 +32,11 @@ namespace
 		0.5f,	// attachedAttackDamageMultiplier: 接続中のダメージ倍率（投擲時の半分）
 		0.7f	// attachedAttackIntervalSeconds: 接続した各フォロワーの攻撃間隔（秒）
 	};
+}
+
+float player::getFollowerEscapeSpeedMultiplier()
+{
+    return std::max(FOLLOWER_ESCAPE_SPEED_MULTIPLIER, 0.0f);
 }
 
 float player::getThrowSelectionRadius()

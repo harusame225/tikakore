@@ -292,7 +292,7 @@ namespace {
 		return { reinterpret_cast<const char*>(u8name.data()), u8name.size() };
 	}
 
-	std::array<Load3DInfo, 4> g_loadmodel =
+	std::array<Load3DInfo, 5> g_loadmodel =
 	{
 			Load3DInfo(
 				"car000.x",
@@ -308,6 +308,8 @@ namespace {
 				"car002.x",
 				"assets/model/car002.x",			// モデル名
 				"assets/model/"),					// テクスチャのパス
+
+			Load3DInfo("car_white.x", "assets/model/car_white.x", "assets/model/"),
 
 			Load3DInfo(
 				"man.fbx",
@@ -1544,6 +1546,8 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	m_player->updateHealth(deltatime);
+    // 被水したフレームより後のゲーム時間だけを数える。ポーズ中は進まない。
+    advanceFollowerEscapeTimers(deltatime);
 
 	// ChaseEnemyは地上で追跡し、時間で上昇・非表示・再出現・落下を繰り返す。
 	// 通常敵が標的を読む前に接触車を消し、消えた標的への参照を残さない。
@@ -1604,6 +1608,7 @@ void WallScene::update(uint64_t deltatime)
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
 		auto& bossEnemy = m_enemies[bossIndex];
+        auto* breathEnemy = dynamic_cast<BreathEnemy*>(bossEnemy.get());
 		const auto& enemySettings = bossEnemy->settings();
 		if (m_bossEnemyHealth[bossIndex] <= 0)
 		{
@@ -1653,13 +1658,17 @@ void WallScene::update(uint64_t deltatime)
 		for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
 		{
 			if (!m_followerCars[followerIndex]) continue;
+            if (breathEnemy && m_followerCarStates[followerIndex].isFleeing) continue;
 			followerTargets.push_back({ static_cast<int>(followerIndex),
 				transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()) });
 		}
 		if (!bossEnemy->isReturningHome())
 		{
-			const int attackedFollower = bossEnemy->updateFollowerAttack(
-				deltatime, beforeBossSphere.center, followerTargets, enemyNavigationWalls);
+            if (breathEnemy)
+                for (int hit : breathEnemy->updateBreath(deltatime, beforeBossSphere,
+                    followerTargets, enemyNavigationWalls)) startFollowerEscape(static_cast<size_t>(hit));
+            const int attackedFollower = breathEnemy ? -1 : bossEnemy->updateFollowerAttack(
+                deltatime, beforeBossSphere.center, followerTargets, enemyNavigationWalls);
 			if (attackedFollower >= 0)
 			{
 				removeFollower(static_cast<size_t>(attackedFollower));
@@ -1667,15 +1676,23 @@ void WallScene::update(uint64_t deltatime)
 					[&](const EnemyFollowerTarget& target) { return target.index == attackedFollower; }),
 					followerTargets.end());
 			}
-			const int nextTarget = enemy::selectChaseTarget(targetIndex, beforeBossSphere.center,
-				transformBSphere(m_localbsplayer, m_player->getSRT()), followerTargets,
-				bossEnemy->visionRange(), bossEnemy->chaseReleaseDistance());
+            followerTargets.erase(std::remove_if(followerTargets.begin(), followerTargets.end(),
+                [&](const EnemyFollowerTarget& target) { return breathEnemy &&
+                    m_followerCarStates[target.index].isFleeing; }), followerTargets.end());
+            const int nextTarget = breathEnemy
+                ? breathEnemy->selectFollowerTarget(targetIndex, beforeBossSphere.center, followerTargets)
+                : enemy::selectChaseTarget(targetIndex, beforeBossSphere.center,
+                    transformBSphere(m_localbsplayer, m_player->getSRT()), followerTargets,
+                    bossEnemy->visionRange(), bossEnemy->chaseReleaseDistance());
 			if (nextTarget != targetIndex) m_enemyChaseRoutes[bossIndex].reset();
 			targetIndex = nextTarget;
 			hasChaseTarget = loadChaseTarget(targetIndex);
 		}
 		else
 		{
+            if (breathEnemy)
+                for (int hit : breathEnemy->updateBreath(deltatime, beforeBossSphere,
+                    followerTargets, enemyNavigationWalls)) startFollowerEscape(static_cast<size_t>(hit));
 			targetIndex = BOSS_TARGET_NONE;
 		}
 
@@ -1687,6 +1704,7 @@ void WallScene::update(uint64_t deltatime)
 		}
 
 		SRT afterBossSrt = beforeBossSrt;
+        if (breathEnemy) afterBossSrt.rot.y = breathEnemy->getSRT().rot.y;
 		const float bossFrameScale = std::clamp(
 			static_cast<float>(deltatime) / (1000.0f / 60.0f),
 			0.0f,
@@ -1786,7 +1804,7 @@ void WallScene::update(uint64_t deltatime)
 	}
 
     updatePlayerContactDamage(beforePlayerSphere, enemyNavigationWalls);
-    if (m_player->isDead()) { tryFinishGame(); return; }
+    if (m_player->isDead() && m_stageNumber != 0) { tryFinishGame(); return; }
 
 	// プレイヤー後方に、10台が固まって集まる中心位置を作る。
 	const float frameScale = std::clamp(
@@ -1876,7 +1894,8 @@ void WallScene::update(uint64_t deltatime)
 			++followerIndex)
 		{
 			if (!m_followerCars[followerIndex]) continue;
-			if (m_followerCarStates[followerIndex].isThrown ||
+			if (m_followerCarStates[followerIndex].isFleeing ||
+                m_followerCarStates[followerIndex].isThrown ||
 				m_followerCarStates[followerIndex].isWaitingForRecall ||
 				m_followerCarStates[followerIndex].attachedCollectibleIndex >= 0 ||
 				m_followerCarStates[followerIndex].attachedEnemyIndex >= 0 ||
@@ -2008,6 +2027,7 @@ void WallScene::update(uint64_t deltatime)
 			aimedFollowerIndex < static_cast<int>(m_followerCars.size()) &&
 			m_followerCars[aimedFollowerIndex] &&
 			!m_followerCarStates[aimedFollowerIndex].isThrown &&
+            !m_followerCarStates[aimedFollowerIndex].isFleeing &&
 			!m_followerCarStates[aimedFollowerIndex].isWaitingForRecall &&
 			m_followerCarStates[aimedFollowerIndex].attachedCollectibleIndex < 0 &&
 			m_followerCarStates[aimedFollowerIndex].attachedEnemyIndex < 0 &&
@@ -2177,6 +2197,7 @@ void WallScene::update(uint64_t deltatime)
 			if (!m_followerCars[followerIndex]) continue;
 			FollowerCarState& followerState =
 				m_followerCarStates[followerIndex];
+            if (followerState.isFleeing) continue;
 			if (!followerState.isWaitingForRecall &&
 				!(recallCombat && (followerState.attachedEnemyIndex >= 0 ||
 					followerState.attachedBreakableWallSlot >= 0)))
@@ -2434,6 +2455,31 @@ void WallScene::update(uint64_t deltatime)
 			followerSphere, enemyNavigationWalls)) continue;
 		const bool wasFollowerWallHit = follower->isWallHit();
 		bool followerHitWall = false;
+
+        if (followerState.isFleeing)
+        {
+            const float navigationRadius = (m_localbsplayer.radius + lengthXZ(m_localbsplayer.center)) *
+                followerSettings.followerScale;
+            const float normalSpeed = std::max(0.0f, std::min(followerSettings.followSpeed,
+                followerSettings.followMaxSpeed));
+            const auto escape = FollowerEscape::advance({followerSphere.center.x, followerSphere.center.z},
+                {followerState.fleeDirection.x, followerState.fleeDirection.z},
+                normalSpeed * player::getFollowerEscapeSpeedMultiplier() * frameScale,
+                navigationRadius, enemyNavigationWalls, m_stageRandom);
+            followerState.fleeDirection = Vector3(escape.direction.x, 0, escape.direction.z);
+            // 球中心の移動をモデル原点へ適用する。旋回分の中心ずれも補正する。
+            followerSrt.rot = Vector3(0, std::atan2(-escape.direction.x, -escape.direction.z), 0);
+            const auto turned = transformBSphere(m_localbsplayer, followerSrt);
+            followerSrt.pos.x += escape.position.x - turned.center.x;
+            followerSrt.pos.z += escape.position.z - turned.center.z;
+            followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+            follower->setSRT(followerSrt);
+            follower->setMove(followerState.fleeDirection);
+            follower->setWallHit(escape.bounced);
+            removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+                transformBSphere(m_localbsplayer, followerSrt), enemyNavigationWalls);
+            continue;
+        }
 
 		// 収集アイテムへ接続した車は、中心から円形に割り当てた位置へ固定する。
 		if (followerState.attachedCollectibleIndex >= 0)
@@ -3230,7 +3276,7 @@ void WallScene::draw(uint64_t deltatime)
 		Renderer::SetWorldMatrix(&bossWorldMtx);
 
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		MeshManager::getRenderer<CStaticMeshRenderer>("car000.x")->Draw();
+		MeshManager::getRenderer<CStaticMeshRenderer>(m_enemies[bossIndex]->meshId())->Draw();
 
 		const GM31::GE::Collision::BoundingSphere bossSphere =
 			transformBSphere(m_localbsplayer, bossSrt);
@@ -3337,11 +3383,28 @@ void WallScene::draw(uint64_t deltatime)
 		const char* collectibleMeshId =
 			(collectible->getVisualType() ==
 				CollectibleItem::VisualType::DefeatedEnemy)
-			? "car000.x"
+			? collectible->getDefeatedEnemyMeshId()
 			: "man.fbx";
 		MeshManager::getRenderer<CStaticMeshRenderer>(
 			collectibleMeshId)->Draw();
 	}
+
+    Renderer::SetBlendState(BS_ADDITIVE);
+    for (size_t i = 0; i < m_enemies.size(); ++i)
+    {
+        if (m_bossEnemyHealth[i] <= 0) continue;
+        const auto* breath = dynamic_cast<const BreathEnemy*>(m_enemies[i].get());
+        if (!breath) continue;
+        for (const auto& drop : breath->waterParticles())
+        {
+            if (!drop.active || drop.initialLife <= 0) continue;
+            const float alpha = std::clamp(drop.life / drop.initialLife, 0.0f, 1.0f);
+            SphereDrawerDraw(BreathEnemy::getBreathSettings().particleRadius,
+                Color(0.25f, 0.65f, 1.0f, alpha * 0.8f),
+                drop.position.x, drop.position.y, drop.position.z);
+        }
+    }
+    Renderer::SetBlendState(BS_ALPHABLEND);
 
 	// フォロワーは納品報酬で増えた車も含め、黄色のcar001.xで統一する。
 	for (size_t followerIndex = 0;
@@ -3737,6 +3800,42 @@ size_t WallScene::getLivingFollowerCount() const
 		[](const auto& follower) { return follower != nullptr; }));
 }
 
+void WallScene::startFollowerEscape(size_t followerIndex)
+{
+    if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
+    auto& state = m_followerCarStates[followerIndex];
+    if (state.isFleeing) return; // 再被水で消滅を延期しない。
+    if (state.attachedCollectibleIndex >= 0 &&
+        static_cast<size_t>(state.attachedCollectibleIndex) < m_collectibleItems.size())
+    {
+        const auto itemIndex = static_cast<size_t>(state.attachedCollectibleIndex);
+        if (m_collectibleItems[itemIndex]) m_collectibleItems[itemIndex]->detachFollower(followerIndex);
+        if (itemIndex < m_collectibleTransportRoutes.size()) m_collectibleTransportRoutes[itemIndex].reset();
+    }
+    releaseCombatFollower(followerIndex, false);
+    state.attachedCollectibleIndex = -1;
+    state.isFleeing = true;
+    const auto direction = FollowerEscape::randomDirection(m_stageRandom);
+    state.fleeDirection = Vector3(direction.x, 0, direction.z);
+    state.fleeRemainingMicroseconds = BreathEnemy::getFollowerDeathDelayMicroseconds();
+    if (m_aimedFollowerIndex == static_cast<int>(followerIndex))
+    {
+        m_aimedFollowerIndex = -1;
+        m_isAimingThrow = false;
+    }
+}
+
+void WallScene::advanceFollowerEscapeTimers(uint64_t deltaMicroseconds)
+{
+    for (size_t i = 0; i < m_followerCars.size(); ++i)
+    {
+        if (!m_followerCars[i] || !m_followerCarStates[i].isFleeing) continue;
+        auto& time = m_followerCarStates[i].fleeRemainingMicroseconds;
+        time -= std::min(time, deltaMicroseconds);
+        if (time == 0) removeFollower(i);
+    }
+}
+
 void WallScene::releaseCombatFollower(size_t followerIndex, bool waitingForRecall)
 {
 	if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
@@ -3809,6 +3908,7 @@ void WallScene::damageEnemy(size_t bossIndex, float damage)
 				CollectibleItem::VisualType::DefeatedEnemy,
 				enemy::getDefeatTransportDelayMicroseconds());
 		defeatedEnemyCollectible->init();
+        defeatedEnemyCollectible->setDefeatedEnemyMeshId(m_enemies[bossIndex]->meshId());
 		defeatedEnemyCollectible->setSRT(
 			m_enemies[bossIndex]->getSRT());
 		m_collectibleItems.push_back(
@@ -4421,7 +4521,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 	// 通常敵とWanderEnemyを共通の戦闘・運搬用配列へ配置する。
 	const auto& enemyStartPositions = stageSettings.enemies;
 	const auto& wanderRoutes = stageSettings.wanderRoutes;
-	const size_t enemyCount = enemyStartPositions.size() + wanderRoutes.size();
+	const size_t enemyCount = enemyStartPositions.size() + wanderRoutes.size() + stageSettings.breathEnemies.size();
 	m_enemies.clear();
 	m_enemies.reserve(enemyCount);
 	m_enemyChaseRoutes.clear();
@@ -4442,6 +4542,12 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 			bossEnemy->init();
 			spawnPosition = enemyStartPositions[bossIndex];
 		}
+        else if (bossIndex >= enemyStartPositions.size() + wanderRoutes.size())
+        {
+            bossEnemy = std::make_unique<BreathEnemy>(this);
+            bossEnemy->init();
+            spawnPosition = stageSettings.breathEnemies[bossIndex - enemyStartPositions.size() - wanderRoutes.size()];
+        }
 		else
 		{
 			const auto& route = wanderRoutes[bossIndex - enemyStartPositions.size()];
