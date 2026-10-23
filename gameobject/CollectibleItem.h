@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <cstddef>
 #include <cstdint>
@@ -64,6 +64,9 @@ public:
 	bool isTransportLocked() const { return m_transportDelayRemainingMicroseconds > 0; }
 	bool isTransporting() const;
 	bool isDelivered() const;
+	const char* getDefeatedEnemyMeshId() const { return m_defeatedEnemyMeshId; }
+    void setDefeatedEnemyMeshId(const char* id) { m_defeatedEnemyMeshId = id; }
+
 	VisualType getVisualType() const
 	{
 		return m_visualType;
@@ -87,6 +90,7 @@ private:
 	State m_state{ State::WaitingForFollowers };
 	int m_requiredFollowerCount{ 0 };
 	VisualType m_visualType{ VisualType::Humanoid };
+    const char* m_defeatedEnemyMeshId{"car000.x"};
 	uint64_t m_initialTransportDelayMicroseconds{};
 	uint64_t m_transportDelayRemainingMicroseconds{};
 	std::vector<size_t> m_attachedFollowerIndices;

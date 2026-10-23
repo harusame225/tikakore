@@ -86,6 +86,8 @@ stubs = r'''
 #include "system/EnemyNavigation.h"
 #include "gameobject/WanderEnemy.h"
 #include "gameobject/ChaseEnemy.h"
+#include "gameobject/BreathEnemy.h"
+#include "system/FollowerEscape.h"
 #include "scene/Stage0.h"
 #include "scene/Stage1.h"
 #include "scene/Stage2.h"
@@ -157,6 +159,8 @@ JUMP_RELEASE
         pose.pos.x+=move.x;pose.pos.z+=move.z;pose.pos.y=bossEnemy->groundOffset();bossEnemy->setSRT(pose);
     }
     void releaseCombatFollower(size_t,bool);
+    void startFollowerEscape(size_t);
+    void advanceFollowerEscapeTimers(uint64_t);
     void updateAttachedFollowerAttacks(uint64_t);
     void damageEnemy(size_t,float);
     void advanceCollectibleTimers(uint64_t deltatime) {
@@ -219,6 +223,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
     checkPositions(original.enemies,config.enemies);
     checkPositions(original.chaseEnemies,config.chaseEnemies);
     checkPositions(original.chaseRespawnPositions,config.chaseRespawnPositions);
+    checkPositions(original.breathEnemies,config.breathEnemies);
     assert(original.wanderRoutes.size()==config.wanderRoutes.size());
     for(size_t i=0;i<original.wanderRoutes.size();++i)
         checkPositions(original.wanderRoutes[i],config.wanderRoutes[i]);
@@ -255,7 +260,9 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
     for(size_t i=0;i<config.collectibles.size();++i)
         sameXZ(scene.m_collectibleItems[i]->getSRT().pos,config.collectibles[i]);
     for(size_t i=0;i<scene.m_enemies.size();++i)
-        sameXZ(scene.m_enemies[i]->getSRT().pos,i<config.enemies.size()?config.enemies[i]:config.wanderRoutes[i-config.enemies.size()].front());
+        sameXZ(scene.m_enemies[i]->getSRT().pos,i<config.enemies.size()?config.enemies[i]:
+            (i<config.enemies.size()+config.wanderRoutes.size()?config.wanderRoutes[i-config.enemies.size()].front():
+                config.breathEnemies[i-config.enemies.size()-config.wanderRoutes.size()]));
     for(size_t i=0;i<scene.m_chaseEnemies.size();++i)
         sameXZ(scene.m_chaseEnemies[i]->getSRT().pos,config.chaseEnemies[i]);
     // Routes must reach home/exit without crossing fixed walls after gates are broken.
@@ -300,6 +307,7 @@ void checkFutureLayout() {
             settings.enemies.push_back({15,9,-75});settings.chaseEnemies.push_back({90,3,40});
             settings.chaseRespawnPositions={{-70,6,100},{120,2,-90}};
             settings.wanderRoutes={{{-130,0,-170},{-100,0,-190}}};
+            settings.breathEnemies={{60,0,-120}};
         }
         const StageSettings& getSettings() const override {return settings;}
     };
@@ -457,14 +465,65 @@ void checkPlayerHealth() {
     std::cout << "Player health/contact checks passed: 10 HP, damage 2/1/4, immunity, death, resets and follower isolation.\n";
 }
 
+void checkWaterEscapeLifecycle() {
+    assert(player::getFollowerEscapeSpeedMultiplier()==1.5f);
+    WallScene scene;scene.startStage(0);
+    assert(scene.getLivingFollowerCount()==20);
+    assert(scene.m_enemies[0]->settings().maxHealth==enemy::getSettings().maxHealth);
+    assert(scene.m_enemies[0]->settings().scale==enemy::getSettings().scale);
+    assert(scene.m_enemies[0]->movementDistance(16667)==enemy::getChaseMoveDistance(16667));
+    assert(std::string(scene.m_enemies[0]->meshId())=="car_white.x");
+    // All attachments must release without losing other carriers or a car immediately.
+    auto item=std::make_unique<CollectibleItem>(&scene,2);item->init();
+    assert(item->tryAttachFollower(0) && item->tryAttachFollower(1));
+    scene.m_collectibleItems.push_back(std::move(item));
+    scene.m_followerCarStates[0].attachedCollectibleIndex=0;
+    scene.m_followerCarStates[2].attachedEnemyIndex=0;
+    scene.m_followerCarStates[3].attachedBreakableWallSlot=0;
+    scene.m_followerCarStates[4].isThrown=true;
+    for(size_t i:{0,2,3,4}) {
+        scene.m_followerCarStates[i].attackElapsedMicroseconds=699999;
+        scene.startFollowerEscape(i);
+        const auto& state=scene.m_followerCarStates[i];
+        assert(state.isFleeing && !state.isThrown && !state.isWaitingForRecall);
+        assert(state.attachedCollectibleIndex==-1 && state.attachedEnemyIndex==-1 && state.attachedBreakableWallSlot==-1);
+        assert(state.attackElapsedMicroseconds==0 && state.fleeRemainingMicroseconds==2000000);
+        assert(std::abs(std::hypot(state.fleeDirection.x,state.fleeDirection.z)-1)<.001f);
+    }
+    assert(scene.getLivingFollowerCount()==20 && scene.m_deliveryRewardNotice.followers()==0);
+    assert(scene.m_collectibleItems[0]->getAttachedFollowerCount()==1);
+    // Automatic/manual recall cannot cancel or postpone the specified two-second death.
+    scene.recall(scene.m_followerCars[0]->getSRT().pos,1000,true);
+    assert(scene.m_followerCarStates[0].isFleeing);
+    scene.advanceFollowerEscapeTimers(999999);
+    scene.startFollowerEscape(0);
+    assert(scene.m_followerCarStates[0].fleeRemainingMicroseconds==1000001);
+    scene.startFollowerEscape(5); // Different first-hit time, independent lifetime.
+    scene.advanceFollowerEscapeTimers(1000000);
+    assert(scene.getLivingFollowerCount()==20);
+    scene.advanceFollowerEscapeTimers(1);
+    assert(scene.getLivingFollowerCount()==16 && scene.m_followerCars[5]);
+    assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers()==4);
+    scene.advanceFollowerEscapeTimers(999999);assert(scene.getLivingFollowerCount()==15);
+    scene.startStage(0);assert(scene.getLivingFollowerCount()==20);
+    for(const auto& state:scene.m_followerCarStates) assert(!state.isFleeing && state.fleeRemainingMicroseconds==0);
+    scene.damageEnemy(0,1000);
+    assert(scene.m_collectibleItems.back()->getRequiredFollowerCount()==7);
+    assert(std::string(scene.m_collectibleItems.back()->getDefeatedEnemyMeshId())=="car_white.x");
+    assert(scene.m_collectibleItems.back()->isTransportLocked());
+    std::cout<<"BreathEnemy scene integration: Stage0 spawn, seven carriers, white corpse, detach, two-second death, HUD loss and resets passed.\n";
+}
+
 int main() {
+    checkWaterEscapeLifecycle();
     // Empty test floor also clears objects left by a populated floor.
     for (int previous=1;previous<=4;++previous) {
         WallScene test;test.startStage(previous);assert(test.startStage(0));
         assert(dynamic_cast<Stage0*>(test.m_stage.get()));
         assert(test.m_stageNumber==0 && !test.m_isTitle && !test.m_isResult);
-        assert(test.m_enemies.empty() && test.m_chaseEnemies.empty());
-        assert(test.m_collectibleItems.empty() && test.m_totalCollectibleItemCount==0);
+        assert(test.m_enemies.size()==1 && test.m_chaseEnemies.empty());
+        assert(dynamic_cast<BreathEnemy*>(test.m_enemies[0].get()));
+        assert(test.m_collectibleItems.empty() && test.m_totalCollectibleItemCount==1);
         assert(test.getLivingFollowerCount()==20 && test.m_followerCarStates.size()==20);
         assert(!test.m_floorIntro.isActive() && test.m_isThrowRangeVisible);
         sameXZ(test.m_playerRespawnPosition,{0,0,0});
@@ -709,10 +768,11 @@ configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/St
 configuration += "\n" + block(scene, "void updateBreakableWallHeight")
 configuration += "\n" + block(read("gameobject/player.cpp"), "namespace")
 configuration += "\n" + block(read("gameobject/player.cpp"), "const PlayerThrowSettings& player::getThrowSettings")
+configuration += "\n" + block(read("gameobject/player.cpp"), "float player::getFollowerEscapeSpeedMultiplier")
 methods = "\n".join(block(scene, marker) for marker in
     ("void WallScene::updatePlayerContactDamage", "void WallScene::resetGame()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()",
      "void WallScene::initializeStage(", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
-     "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
+     "void WallScene::startFollowerEscape", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
 for marker, code in {
@@ -731,9 +791,9 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
     (directory/"gameobject/gameobject.h").write_text(engine)
     for name in ("IScene.h","commontypes.h","collision.h"):
         (directory/"system"/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
-    for name in ("player.h","CollectibleItem.cpp","CollectibleItem.h","FollowerCar.cpp","FollowerCar.h","enemy.h","WanderEnemy.h","WanderEnemy.cpp","ChaseEnemy.h","ChaseEnemy.cpp"):
+    for name in ("player.h","CollectibleItem.cpp","CollectibleItem.h","FollowerCar.cpp","FollowerCar.h","enemy.h","WanderEnemy.h","WanderEnemy.cpp","ChaseEnemy.h","ChaseEnemy.cpp","BreathEnemy.h","BreathEnemy.cpp"):
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
-    for name in ("DeliveryRewardNotice.h","Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FloorIntro.h"):
+    for name in ("DeliveryRewardNotice.h","Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FollowerEscape.h","FloorIntro.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())
     for name in ("Stage.h","Stage0.h","Stage1.h","Stage2.h","Stage3.h","Stage4.h"):
         (directory/"scene"/name).write_bytes((root/"scene"/name).read_bytes())
@@ -743,5 +803,5 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         "-Wno-unused-function","-Wno-unused-const-variable","-fsanitize=address,undefined",
         "-fno-omit-frame-pointer","-g","-I",temporary,str(directory/"check.cpp"),
         str(directory/"gameobject/CollectibleItem.cpp"),str(directory/"gameobject/FollowerCar.cpp"),
-        str(directory/"system/Timer.cpp"),str(directory/"gameobject/WanderEnemy.cpp"),str(directory/"gameobject/ChaseEnemy.cpp"),"-o",str(executable)],check=True)
+        str(directory/"system/Timer.cpp"),str(directory/"gameobject/WanderEnemy.cpp"),str(directory/"gameobject/ChaseEnemy.cpp"),str(directory/"gameobject/BreathEnemy.cpp"),"-o",str(executable)],check=True)
     subprocess.run([str(executable)],check=True)

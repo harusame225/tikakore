@@ -110,7 +110,7 @@ state_names = ("m_enemies", "m_enemyChaseRoutes", "m_playerEnemyCollisionStates"
 declarations = "\n".join(re.search(r"[^\n]*\b" + name + r"[{}]*;", scene_header)[0] for name in state_names)
 allocation = scene[scene.index("const auto& enemyStartPositions ="):scene.index("\n\tfor (size_t bossIndex = 0; bossIndex < enemyCount;")]
 enemy_state = "constexpr int BOSS_TARGET_NONE = -2;\nstruct EnemyState {\n" + declarations
-enemy_state += "\nvoid init(){ struct { const std::vector<Vector3>& enemies; std::vector<std::vector<Vector3>> wanderRoutes{}; } stageSettings{enemy::getSpawnPositions()};\n" + allocation + "}\n};\n"
+enemy_state += "\nvoid init(){ struct { const std::vector<Vector3>& enemies; std::vector<std::vector<Vector3>> wanderRoutes{}; std::vector<Vector3> breathEnemies{}; } stageSettings{enemy::getSpawnPositions()};\n" + allocation + "}\n};\n"
 access_checks = "\n".join(
     f"std::ignore = {kind}::{getter}().{field};"
     for prefix, kind, getter in (("throwSettings", "player", "getThrowSettings"),

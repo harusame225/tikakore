@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include "Stage.h"
 
-// 障害物のないテスト用マップ。中央の自陣からプレイヤーと20台で開始する。
+// 障害物のないテスト用マップ。中央の自陣・20台・ブレスエネミーを配置する。
 class Stage0 final : public Stage
 {
 public:

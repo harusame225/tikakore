@@ -32,7 +32,7 @@ engine = next(ast.literal_eval(n.value) for n in module.body
                   isinstance(t, ast.Name) and t.id == 'engine' for t in n.targets))
 from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
-names = ('m_enemies', 'm_bossEnemyHealth', 'm_followerCars', 'm_followerCarStates',
+names = ('m_deliveryRewardNotice', 'm_enemies', 'm_bossEnemyHealth', 'm_followerCars', 'm_followerCarStates',
          'm_followerAvoidSides', 'm_collectibleItems', 'm_collectibleTransportRoutes',
          'm_enemyChaseRoutes', 'm_bossEnemyTargetIndices', 'm_aimedFollowerIndex', 'm_isAimingThrow')
 declarations = re.search(r'[^\n]*BREAKABLE_WALL_COUNT =[^;]+;', header)[0] + '\n'
@@ -53,6 +53,8 @@ harness = r'''
 #include <memory>
 #include <limits>
 #include "gameobject/enemy.h"
+#include "gameobject/BreathEnemy.h"
+#include "system/DeliveryRewardNotice.h"
 #include "gameobject/FollowerCar.h"
 #include "gameobject/CollectibleItem.h"
 #include "system/EnemyNavigation.h"
@@ -66,10 +68,12 @@ DECLARATIONS
     Sphere m_localbsplayer{{}, 1};
     std::unique_ptr<gameobject> m_player = std::make_unique<gameobject>(this);
     void removeFollower(size_t);
+    void startFollowerEscape(size_t i) {m_followerCarStates[i].isFleeing=true;}
     size_t getLivingFollowerCount() const;
     void combat(uint64_t deltatime, const std::vector<TransportNavigation::Wall>& enemyNavigationWalls = {}) {
         for (size_t bossIndex = 0; bossIndex < m_enemies.size(); ++bossIndex) {
             auto& bossEnemy = m_enemies[bossIndex];
+            auto* breathEnemy = dynamic_cast<BreathEnemy*>(bossEnemy.get());
 DEAD
 ANIMATION_UPDATE
             const Sphere beforeBossSphere = transformBSphere(m_localbsplayer, bossEnemy->getSRT());
@@ -270,7 +274,22 @@ void returning() {
     const auto deadPosition=s.m_enemies[0]->getSRT().pos;
     s.combat(16667);assert(s.m_enemies[0]->getSRT().pos.x==deadPosition.x);
 }
-int main() { targeting(); attacks(); attackAnimation(); integration(); returning();
+void breathCombatDispatch() {
+    WallScene s;s.m_enemies.push_back(std::make_unique<BreathEnemy>(&s));s.m_enemies[0]->init();
+    s.m_bossEnemyHealth={30};s.m_bossEnemyTargetIndices={-1};s.m_enemyChaseRoutes.resize(1);
+    s.m_followerCarStates.resize(1);s.m_followerAvoidSides.resize(1);
+    auto follower=std::make_unique<FollowerCar>(&s);follower->init();
+    auto pose=follower->getSRT();pose.pos={30,0,0};follower->setSRT(pose);
+    s.m_followerCars.push_back(std::move(follower));
+    s.combat(0);assert(s.m_bossEnemyTargetIndices[0]==0);
+    s.combat(999999);assert(!s.m_followerCarStates[0].isFleeing && s.getLivingFollowerCount()==1);
+    s.combat(1);s.combat(300000);
+    assert(s.m_followerCarStates[0].isFleeing && s.getLivingFollowerCount()==1);
+    assert(!s.m_enemies[0]->isAttackSpinning());
+    // Once all followers escape, the player is still excluded from this enemy's pursuit.
+    s.combat(0);assert(s.m_bossEnemyTargetIndices[0]==-2);
+}
+int main() { breathCombatDispatch(); targeting(); attacks(); attackAnimation(); integration(); returning();
     std::cout << "Normal enemy combat passed: follower priority, attacks, release distance, wall-safe return, reacquisition, reset, death, transport casualties and one-turn attack animation\n";
 }
 '''
@@ -288,16 +307,16 @@ with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
     (directory/'gameobject/gameobject.h').write_text(engine)
     for name in ('IScene.h','commontypes.h','collision.h'):
         (directory/'system'/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
-    for name in ('enemy.h','FollowerCar.h','FollowerCar.cpp','CollectibleItem.h','CollectibleItem.cpp'):
+    for name in ('enemy.h','BreathEnemy.h','BreathEnemy.cpp','FollowerCar.h','FollowerCar.cpp','CollectibleItem.h','CollectibleItem.cpp'):
         (directory/'gameobject'/name).write_bytes((root/'gameobject'/name).read_bytes())
-    for name in ('EnemyNavigation.h','TransportNavigation.h'):
+    for name in ('EnemyNavigation.h','TransportNavigation.h','DeliveryRewardNotice.h'):
         (directory/'system'/name).write_bytes((root/'system'/name).read_bytes())
     (directory/'check.cpp').write_text(harness)
     executable=directory/'check'
     command=['g++','-std=c++20','-Wall','-Wextra','-Werror','-Wno-unused-parameter',
              '-fsanitize=address,undefined','-fno-omit-frame-pointer','-g','-O1','-I',temp,
              str(directory/'check.cpp'),str(directory/'gameobject/FollowerCar.cpp'),
-             str(directory/'gameobject/CollectibleItem.cpp'),'-o',str(executable)]
+             str(directory/'gameobject/CollectibleItem.cpp'),str(directory/'gameobject/BreathEnemy.cpp'),'-o',str(executable)]
     subprocess.run(command,check=True)
     subprocess.run([str(executable)],check=True)
     # Change just the cpp tuning values: detection and damage radii must remain independent.

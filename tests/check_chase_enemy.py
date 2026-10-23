@@ -111,6 +111,7 @@ DECLARATIONS
     bool removeFollowerTouchingChaseEnemy(size_t, const Sphere&, const Sphere&,
         const std::vector<TransportNavigation::Wall>&);
     void resetFollowers() {
+        const int m_stageNumber = 3;
         m_followerCars.clear(); m_followerCarStates.clear(); m_followerAvoidSides.clear();
         const auto& followerSettings = FollowerCar::getSettings();
 RESET_FOLLOWERS

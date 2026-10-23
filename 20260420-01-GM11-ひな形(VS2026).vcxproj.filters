@@ -198,6 +198,9 @@
     <ClInclude Include="system\EnemyNavigation.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\FollowerEscape.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\FollowerAttack.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -289,6 +292,9 @@
       <Filter>ソース ファイル\gameobject</Filter>
     </ClInclude>
     <ClInclude Include="gameobject\ChaseEnemy.h">
+      <Filter>ソース ファイル\gameobject</Filter>
+    </ClInclude>
+    <ClInclude Include="gameobject\BreathEnemy.h">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClInclude>
     <ClInclude Include="gameobject\WanderEnemy.h">
@@ -477,6 +483,9 @@
       <Filter>ソース ファイル\gameobject</Filter>
     </ClCompile>
     <ClCompile Include="gameobject\ChaseEnemy.cpp">
+      <Filter>ソース ファイル\gameobject</Filter>
+    </ClCompile>
+    <ClCompile Include="gameobject\BreathEnemy.cpp">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClCompile>
     <ClCompile Include="gameobject\WanderEnemy.cpp">

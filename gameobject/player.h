@@ -58,6 +58,7 @@ public:
     bool isDead() const { return m_health <= 0; }
     float getHealthRatio() const;
 	static float getThrowSelectionRadius();
+    static float getFollowerEscapeSpeedMultiplier();
 	static const PlayerThrowSettings& getThrowSettings();
 
 	// ISceneのポインタを受け取るコンストラクタを追加

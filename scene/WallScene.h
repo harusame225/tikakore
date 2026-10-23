@@ -20,6 +20,8 @@
 #include "../gameobject/wall.h"
 #include "../gameobject/enemy.h"
 #include "../gameobject/ChaseEnemy.h"
+#include "../gameobject/BreathEnemy.h"
+#include "../system/FollowerEscape.h"
 #include "../gameobject/FollowerCar.h"
 #include "../gameobject/CollectibleItem.h"
 #include "../system/TransportNavigation.h"
@@ -72,6 +74,8 @@ private:
 	size_t getLivingFollowerCount() const;
 	void removeFollower(size_t followerIndex);
 	void releaseCombatFollower(size_t followerIndex, bool waitingForRecall);
+    void startFollowerEscape(size_t followerIndex);
+    void advanceFollowerEscapeTimers(uint64_t deltaMicroseconds);
 	void updateAttachedFollowerAttacks(uint64_t deltaMicroseconds);
 	void damageEnemy(size_t bossIndex, float damage);
 	void damageBreakableWall(size_t wallSlot, float damage);
@@ -178,6 +182,9 @@ private:
 	{
 		bool isThrown{ false };
 		bool isWaitingForRecall{ false };
+        bool isFleeing{ false };
+        Vector3 fleeDirection{};
+        uint64_t fleeRemainingMicroseconds{};
 		int attachedCollectibleIndex{ -1 };
 		int attachedEnemyIndex{ -1 };
 		int attachedBreakableWallSlot{ -1 };
