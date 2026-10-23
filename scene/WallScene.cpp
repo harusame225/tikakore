@@ -116,9 +116,11 @@ namespace {
 	const SceneLightingSettings SCENE_LIGHTING_SETTINGS
 	{
 		Vector4(0.35f, -1.0f, 0.25f, 0.0f),	// ライトの向き
-		Color(0.70f, 0.62f, 0.48f, 1.0f),		// 直接光の色と強さ
+		Color(0.60f, 0.52f, 0.38f, 1.0f),		// 直接光の色と強さ
 		Color(0.10f, 0.11f, 0.14f, 1.0f),		// 環境光の色と強さ
 		Color(0.015f, 0.020f, 0.035f, 1.0f)	// 背景色
+
+		
 	};
 
     // ChaseEnemy出現時の点滅。暗い→通常→暗い→通常の2回。
