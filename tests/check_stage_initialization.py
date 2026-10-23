@@ -86,6 +86,7 @@ stubs = r'''
 #include "system/EnemyNavigation.h"
 #include "gameobject/WanderEnemy.h"
 #include "gameobject/ChaseEnemy.h"
+#include "scene/Stage0.h"
 #include "scene/Stage1.h"
 #include "scene/Stage2.h"
 #include "scene/Stage3.h"
@@ -166,6 +167,7 @@ COLLECTIBLE_TIMER_UPDATE
     void recall(const Vector3&,float,bool);
     void updatePlayerContactDamage(const Sphere&, const std::vector<TransportNavigation::Wall>&);
     void resetGame();
+    void initializeStage0();
     void initializeStage1();
     void initializeStage2();
     void initializeStage3();
@@ -456,6 +458,21 @@ void checkPlayerHealth() {
 }
 
 int main() {
+    // Empty test floor also clears objects left by a populated floor.
+    for (int previous=1;previous<=4;++previous) {
+        WallScene test;test.startStage(previous);assert(test.startStage(0));
+        assert(dynamic_cast<Stage0*>(test.m_stage.get()));
+        assert(test.m_stageNumber==0 && !test.m_isTitle && !test.m_isResult);
+        assert(test.m_enemies.empty() && test.m_chaseEnemies.empty());
+        assert(test.m_collectibleItems.empty() && test.m_totalCollectibleItemCount==0);
+        assert(test.getLivingFollowerCount()==0 && test.m_followerCarStates.empty());
+        assert(!test.m_floorIntro.isActive() && !test.m_isThrowRangeVisible);
+        sameXZ(test.m_player->getSRT().pos,{0,0,0});
+        for(const auto& w:test.m_walls) assert(w->getwidth()==0 && w->getheight()==0);
+        assert(test.startStage(previous));
+        assert(test.getLivingFollowerCount()==20 && test.m_floorIntro.isActive());
+        assert(test.m_walls[0]->getwidth()>0 && test.m_walls[0]->getheight()>0);
+    }
     checkDefeatTransportDelay();
     checkFutureLayout();
     checkPlayerHealth();
@@ -520,11 +537,11 @@ int main() {
         for (size_t i=0; i<scene.m_enemies.size(); ++i) {
             const auto* wander=dynamic_cast<WanderEnemy*>(scene.m_enemies[i].get());
             assert((wander!=nullptr)==(i>=4));
-            assert(scene.m_bossEnemyHealth[i]==(wander ? 8 : 15));
+            assert(scene.m_bossEnemyHealth[i]==scene.m_enemies[i]->settings().maxHealth);
         }
         checkPosition(scene,scene.m_enemies[4]->getSRT().pos,{350,0,-350});
         checkPosition(scene,scene.m_enemies[5]->getSRT().pos,{-400,0,50});
-        scene.damageEnemy(4,7); assert(scene.m_bossEnemyHealth[4]==1);
+        scene.damageEnemy(4,scene.m_enemies[4]->settings().maxHealth-1); assert(scene.m_bossEnemyHealth[4]==1);
         scene.damageEnemy(4,.5f); scene.damageEnemy(4,.5f);
         assert(scene.m_collectibleItems.back()->getRequiredFollowerCount()==3);
         assert(scene.m_totalCollectibleItemCount==12 && scene.m_collectibleItems.size()==7);
@@ -543,7 +560,7 @@ int main() {
         for (size_t i=0;i<scene.m_enemies.size();++i) {
             const auto* wander=dynamic_cast<WanderEnemy*>(scene.m_enemies[i].get());
             assert((wander!=nullptr)==(i>=3));
-            assert(scene.m_bossEnemyHealth[i]==(wander ? 8 : 15));
+            assert(scene.m_bossEnemyHealth[i]==scene.m_enemies[i]->settings().maxHealth);
         }
         checkPosition(scene,scene.m_enemies[3]->getSRT().pos,{-250,0,350});
         checkPosition(scene,scene.m_enemies[4]->getSRT().pos,{250,0,200});
@@ -583,7 +600,7 @@ int main() {
         assert(scene.getLivingFollowerCount()==count);
         assert(scene.m_followerCarStates[2].attachedEnemyIndex==0);
         scene.updateAttachedFollowerAttacks(700000);
-        assert(scene.m_bossEnemyHealth[4]==8);
+        assert(scene.m_bossEnemyHealth[4]==scene.m_enemies[4]->settings().maxHealth);
         for(int frame=0;frame<150;++frame) {
             for(int i=0;i<2;++i) {
                 const auto& state=scene.m_followerCarStates[i];
@@ -601,11 +618,11 @@ int main() {
     scene.m_followerCarStates[0].attachedEnemyIndex=0;
     scene.m_followerCarStates[1].attachedEnemyIndex=0;
     scene.damageEnemy(0,1);
-    assert(scene.m_bossEnemyHealth[0]==14);
+    assert(scene.m_bossEnemyHealth[0]==enemy::getSettings().maxHealth-1);
     scene.updateAttachedFollowerAttacks(699999);
-    assert(scene.m_bossEnemyHealth[0]==14 && scene.m_collisionParticles.hits==0);
+    assert(scene.m_bossEnemyHealth[0]==enemy::getSettings().maxHealth-1 && scene.m_collisionParticles.hits==0);
     scene.updateAttachedFollowerAttacks(1);
-    assert(scene.m_bossEnemyHealth[0]==13 && scene.m_collisionParticles.hits==2); // Two independent half-damage hits.
+    assert(scene.m_bossEnemyHealth[0]==enemy::getSettings().maxHealth-2 && scene.m_collisionParticles.hits==2); // Two independent half-damage hits.
     const auto attackPosition=scene.m_followerCars[0]->getSRT().pos;
     scene.recall(attackPosition,0.01f,false);
     assert(scene.m_followerCarStates[0].attachedEnemyIndex==0);
@@ -614,11 +631,11 @@ int main() {
     assert(!scene.m_followerCarStates[0].isWaitingForRecall);
     assert(scene.m_followerCarStates[0].attackElapsedMicroseconds==0);
     scene.updateAttachedFollowerAttacks(700000);
-    assert(scene.m_bossEnemyHealth[0]==12.5f && scene.m_collisionParticles.hits==3);
+    assert(scene.m_bossEnemyHealth[0]==enemy::getSettings().maxHealth-2.5f && scene.m_collisionParticles.hits==3);
     scene.removeFollower(1);
     assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers()==1);
     scene.updateAttachedFollowerAttacks(700000);
-    assert(scene.m_bossEnemyHealth[0]==12.5f && scene.m_collisionParticles.hits==3);
+    assert(scene.m_bossEnemyHealth[0]==enemy::getSettings().maxHealth-2.5f && scene.m_collisionParticles.hits==3);
     scene.m_followerCarStates[2].attachedEnemyIndex=0;
     scene.m_followerCarStates[3].attachedEnemyIndex=0;
     scene.m_bossEnemyHealth[0]=0.5f;
@@ -685,12 +702,12 @@ declarations += "\nusing StageInitializer = void (WallScene::*)();\n" + declarat
 configuration = scene[scene.index("namespace {"):scene.index("\n\t// 底面")] + "\n}\n"
 configuration += enemy_logic() + "\n" + player_health_logic()
 configuration += "void enemy::update(uint64_t) {}\nvoid enemy::draw(uint64_t) {}\nvoid enemy::dispose() {}\n"
-configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (1,2,3,4))
+configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (0,1,2,3,4))
 configuration += "\n" + block(scene, "void updateBreakableWallHeight")
 configuration += "\n" + block(read("gameobject/player.cpp"), "namespace")
 configuration += "\n" + block(read("gameobject/player.cpp"), "const PlayerThrowSettings& player::getThrowSettings")
 methods = "\n".join(block(scene, marker) for marker in
-    ("void WallScene::updatePlayerContactDamage", "void WallScene::resetGame()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()",
+    ("void WallScene::updatePlayerContactDamage", "void WallScene::resetGame()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()",
      "void WallScene::initializeStage(", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
@@ -715,7 +732,7 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
     for name in ("DeliveryRewardNotice.h","Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FloorIntro.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())
-    for name in ("Stage.h","Stage1.h","Stage2.h","Stage3.h","Stage4.h"):
+    for name in ("Stage.h","Stage0.h","Stage1.h","Stage2.h","Stage3.h","Stage4.h"):
         (directory/"scene"/name).write_bytes((root/"scene"/name).read_bytes())
     (directory/"check.cpp").write_text(stubs)
     executable=directory/"check"
