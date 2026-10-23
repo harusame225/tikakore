@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include "Stage.h"
 
-// 配置のないテスト用マップ。プレイヤーだけを床の中央へ置く。
+// 障害物のないテスト用マップ。中央の自陣からプレイヤーと20台で開始する。
 class Stage0 final : public Stage
 {
 public:
