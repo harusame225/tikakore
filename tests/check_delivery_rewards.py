@@ -50,7 +50,7 @@ result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
 update = block(scene, "void WallScene::update(")
 result_input = block(update, "if (m_isResult)")
 title_input = block(update, "if (m_isTitle)")
-game_input = update[update.index("\tm_gameTimer.updateMicroseconds(deltatime);"):
+game_input = update[update.index("\tif (m_stageNumber != 0) m_gameTimer.updateMicroseconds(deltatime);"):
                     update.index("\n\t// Cキーを押した瞬間")]
 game_input = block(update, "if (!ImGui::GetIO().WantCaptureKeyboard)") + "\n" + block(update, "if (m_floorIntro.isActive())") + "\n" + block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
 # Run the same completion check that follows this frame's delivery/reward updates.
@@ -115,13 +115,14 @@ struct D2D1_RECT_F { float left,top,right,bottom; };
 namespace D2D1 { D2D1_RECT_F RectF(float l,float t,float r,float b){return {l,t,r,b};} }
 CONFIRM_BUTTON_RECT
 namespace ImGui { struct IO {bool WantCaptureKeyboard{};}; IO& GetIO(){static IO io;return io;} }
+constexpr int DIK_0=11;
 constexpr int DIK_1=2;
 constexpr int DIK_RETURN = 28;
 constexpr int DIK_N = 49;
 struct CInputManager {
     bool down{}, triggered{}, cancel{};
-    int digitDown{}, digitTriggered{};
-    void setDigit(int digit) {digitTriggered = digit!=digitDown ? digit:0;digitDown=digit;}
+    int digitDown{-1}, digitTriggered{-1};
+    void setDigit(int digit) {digitTriggered = digit!=digitDown ? digit:-1;digitDown=digit;}
     bool mouseDown{}, mouseTriggered{};
     int mouseX{}, mouseY{};
     static constexpr int MOUSE_LEFT=0;
@@ -131,7 +132,7 @@ struct CInputManager {
     int GetMouseY() const {return mouseY;}
     static CInputManager& GetInstance() { static CInputManager input; return input; }
     void setEnter(bool pressed) { triggered = pressed && !down; down = pressed; }
-    bool IsKeyTriggered(int key) const { return (key == DIK_RETURN && triggered) || (key == DIK_N && cancel) || (digitTriggered>=1 && digitTriggered<=4 && key==DIK_1+digitTriggered-1); }
+    bool IsKeyTriggered(int key) const { return (key == DIK_RETURN && triggered) || (key == DIK_N && cancel) || (digitTriggered>=0 && digitTriggered<=4 && key==(digitTriggered==0 ? DIK_0 : DIK_1+digitTriggered-1)); }
 };
 const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
 const Vector3 STAGE2_EXIT_POSITION(0,0,-450);
@@ -161,6 +162,7 @@ DECLARATIONS
     void resetGame();
     void initializeStage4() { resetProgress(7, 5, 4); }
     // Rendering is stubbed; actual lifecycle methods and per-stage object counts are exercised.
+    void initializeStage0() { resetProgress(0, 0, 0); }
     void initializeStage1() { resetProgress(1, 1, 1); }
     void initializeStage2() { resetProgress(4, 0, 2); }
     void initializeStage3() { resetProgress(6, 6, 3); }
@@ -434,7 +436,7 @@ int main() {
 
     // All four floors: collection unlocks the goal; only floor 4 finishes the run.
     WallScene nextStage;
-    assert(!nextStage.startStage(0) && !nextStage.startStage(5));
+    assert(!nextStage.startStage(-1) && !nextStage.startStage(5));
     auto& controls=CInputManager::GetInstance();
     const size_t itemCounts[]{1,4,6,7}, enemyCounts[]{1,0,6,5};
     for(const int casualties:{0,2}) {
@@ -493,7 +495,18 @@ int main() {
     // Debug digits are edge-triggered, reset stage state, and are ignored by title/result/UI input.
     nextStage.resetGame();controls.setDigit(3);nextStage.updateControls(0);
     assert(nextStage.m_isTitle && nextStage.m_stageNumber==1);
-    controls.setDigit(0);nextStage.startStage(1);
+    controls.setDigit(-1);nextStage.startStage(1);
+    controls.setDigit(0);nextStage.updateControls(0);
+    assert(nextStage.m_stageNumber==0 && !nextStage.m_floorIntro.isActive());
+    assert(nextStage.getLivingFollowerCount()==0 && !nextStage.m_isResult);
+    assert(!nextStage.isStageExitUnlocked());
+    const auto testTime=nextStage.m_gameTimer.getRemainingMilliseconds();
+    controls.setDigit(-1);nextStage.updateControls(600000000);
+    assert(!nextStage.m_isResult && !nextStage.m_exitConfirmationOpen);
+    assert(nextStage.m_gameTimer.getRemainingMilliseconds()==testTime);
+    // Explicit Enter still opens the result; a restart returns to normal floor 1.
+    controls.setEnter(true);nextStage.updateControls(0);assert(nextStage.m_isResult);
+    controls.setEnter(false);nextStage.resetGame();nextStage.startStage(1);
     for(int digit:{4,2,3,1,2}) {
         nextStage.m_exitConfirmationOpen=true;
         nextStage.m_followerCars[0].reset();nextStage.m_gameTimer.updateMicroseconds(10000000);
@@ -503,15 +516,15 @@ int main() {
         assert(!nextStage.m_exitConfirmationOpen && nextStage.m_gameTimer.getRemainingMilliseconds()==300000);
         controls.setDigit(digit);nextStage.updateControls(2200000);
         assert(!nextStage.m_floorIntro.isActive()); // Held digit does not restart introduction.
-        controls.setDigit(0);
+        controls.setDigit(-1);
     }
     ImGui::GetIO().WantCaptureKeyboard=true;controls.setDigit(4);nextStage.updateControls(0);
     assert(nextStage.m_stageNumber==2);
-    ImGui::GetIO().WantCaptureKeyboard=false;controls.setDigit(0);controls.setDigit(5);nextStage.updateControls(0);
+    ImGui::GetIO().WantCaptureKeyboard=false;controls.setDigit(-1);controls.setDigit(5);nextStage.updateControls(0);
     assert(nextStage.m_stageNumber==2);
-    controls.setDigit(0);nextStage.m_isResult=true;controls.setDigit(1);nextStage.updateControls(0);
+    controls.setDigit(-1);nextStage.m_isResult=true;controls.setDigit(1);nextStage.updateControls(0);
     assert(nextStage.m_stageNumber==2 && nextStage.m_isResult);
-    controls.setDigit(0);
+    controls.setDigit(-1);
     nextStage.resetGame();
     assert(nextStage.m_stageNumber == 1 && nextStage.getLivingFollowerCount() == 20);
     assert(nextStage.m_totalCollectibleItemCount == 2 && nextStage.getDeliveredItemCount() == 0);
@@ -591,7 +604,7 @@ int main() {
     // A fresh left click skips each phase on every floor without advancing gameplay that frame.
     {
         auto& skipInput=CInputManager::GetInstance();
-        skipInput.setEnter(false);skipInput.setDigit(0);
+        skipInput.setEnter(false);skipInput.setDigit(-1);
         for(int floor=1;floor<=4;++floor) for(uint64_t elapsed:{0ULL,800000ULL,1800000ULL}) {
             skipInput.setMouse(true,100,100); // Button already held when entering the floor.
             scene.startStage(floor);
@@ -676,7 +689,7 @@ int main() {
         auto corpse=std::make_unique<CollectibleItem>(&paused,3,CollectibleItem::VisualType::DefeatedEnemy,1000000);
         corpse->init();auto& delayed=*corpse;paused.m_collectibleItems.push_back(std::move(corpse));
         paused.m_totalCollectibleItemCount=1;
-        input.setEnter(false);input.setDigit(0);input.setMouse(false,0,0);
+        input.setEnter(false);input.setDigit(-1);input.setMouse(false,0,0);
         paused.updateControls(5000000);assert(delayed.isTransportLocked());
         input.setEnter(true);paused.updateControls(0);input.setEnter(false);
         paused.updateControls(5000000);assert(delayed.isTransportLocked() && !paused.m_floorIntro.isActive());

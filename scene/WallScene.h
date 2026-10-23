@@ -83,6 +83,7 @@ private:
 	size_t getDeliveredItemCount() const;
 	bool tryFinishGame(bool requestedByPlayer = false);
 	void resetGame();
+	void initializeStage0();
 	void initializeStage1();
 	void initializeStage2();
 	void initializeStage3();
@@ -98,8 +99,9 @@ private:
 	static constexpr int START_STAGE_NUMBER = 1;
 	static constexpr int FINAL_STAGE_NUMBER = 4;
 	using StageInitializer = void (WallScene::*)();
-	std::array<StageInitializer, FINAL_STAGE_NUMBER> m_stageInitializers
+	std::array<StageInitializer, FINAL_STAGE_NUMBER + 1> m_stageInitializers
 	{
+		&WallScene::initializeStage0,
 		&WallScene::initializeStage1,
 		&WallScene::initializeStage2,
 		&WallScene::initializeStage3,

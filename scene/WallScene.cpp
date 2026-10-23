@@ -8,6 +8,7 @@
 #include	<vector>
 #include	<cmath>
 #include	"WallScene.h"
+#include "Stage0.h"
 #include "Stage1.h"
 #include "Stage2.h"
 #include "../system/FollowerAttack.h"
@@ -1279,12 +1280,12 @@ void WallScene::update(uint64_t deltatime)
 		return;
 	}
 
-	// デバッグ移動。1〜4で各階を初期状態から開始（タイトル・リザルトでは無効）。
+	// デバッグ移動。0は床だけのテスト空間、1〜4は各階を初期状態から開始（タイトル・リザルトでは無効）。
 	if (!ImGui::GetIO().WantCaptureKeyboard)
 	{
-		for (int stageNumber = 1; stageNumber <= FINAL_STAGE_NUMBER; ++stageNumber)
+		for (int stageNumber = 0; stageNumber <= FINAL_STAGE_NUMBER; ++stageNumber)
 		{
-			if (CInputManager::GetInstance().IsKeyTriggered(DIK_1 + stageNumber - 1))
+			if (CInputManager::GetInstance().IsKeyTriggered(stageNumber == 0 ? DIK_0 : DIK_1 + stageNumber - 1))
 			{
 				startStage(stageNumber);
 				return;
@@ -1331,7 +1332,7 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	// 制限時間はゲーム中だけ進める。Enterを押した瞬間もリザルトへ切り替える。
-	m_gameTimer.updateMicroseconds(deltatime);
+	if (m_stageNumber != 0) m_gameTimer.updateMicroseconds(deltatime);
 	m_deliveryRewardNotice.updateMicroseconds(deltatime);
 	if (tryFinishGame(CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN)))
 	{
@@ -1805,7 +1806,7 @@ void WallScene::update(uint64_t deltatime)
 	// 赤い投擲・自動呼び戻し範囲は常時表示する。
 	auto& gameplayInput = CInputManager::GetInstance();
 	const bool isGameplayMouseInput = !ImGui::GetIO().WantCaptureMouse;
-	m_isThrowRangeVisible = true;
+	m_isThrowRangeVisible = m_stageNumber != 0;
 	m_isRecallRangeVisible =
 		isGameplayMouseInput &&
 		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_RIGHT) ||
@@ -2991,8 +2992,8 @@ bool WallScene::isPlayerTouchingStageExit() const
 bool WallScene::startStage(int stageNumber, bool carryFollowers)
 {
 	// 未登録のステージを開始せず、登録されたマップだけを読み込む。
-	if (stageNumber < 1 || stageNumber > FINAL_STAGE_NUMBER) return false;
-	const auto initialize = m_stageInitializers[stageNumber - 1];
+	if (stageNumber < 0 || stageNumber > FINAL_STAGE_NUMBER) return false;
+	const auto initialize = m_stageInitializers[stageNumber];
 	if (!initialize) return false;
 	// 消滅済みの空き枠は引き継がず、生存台数で新しい隊列を作る。
 	m_stageStartingFollowerCount = carryFollowers
@@ -3000,8 +3001,11 @@ bool WallScene::startStage(int stageNumber, bool carryFollowers)
 	(this->*initialize)();
 	m_stageNumber = stageNumber;
 	m_isTitle = false;
-	m_floorIntro.start(m_stageSettings.intro);
-	m_gameTimer.start();
+	if (stageNumber != 0)
+	{
+		m_floorIntro.start(m_stageSettings.intro);
+		m_gameTimer.start();
+	}
 	return true;
 }
 
@@ -3009,6 +3013,8 @@ bool WallScene::tryFinishGame(bool requestedByPlayer)
 {
 	if (m_isTitle || m_floorIntro.isActive()) return false;
 	if (m_isResult) return true;
+	// テスト空間は時間切れ・フォロワー0台・出口で終了しない。Enter終了は共通。
+	if (m_stageNumber == 0 && !requestedByPlayer) return false;
 
 	const bool failed = (m_player && m_player->isDead()) ||
         getLivingFollowerCount() == 0 || m_gameTimer.hasExpired();
@@ -3390,7 +3396,7 @@ void WallScene::draw(uint64_t deltatime)
 	};
 
 	// リスポーン地点を現在の自陣として、赤サークルの半分の白い円で常時表示する。
-	drawFollowerRangeCircle(
+	if (m_stageNumber != 0) drawFollowerRangeCircle(
 		m_playerRespawnPosition,
 		throwSelectionRadius * BASE_CIRCLE_RADIUS_MULTIPLIER,
 		Color(1.0f, 1.0f, 1.0f, 0.95f));
@@ -3693,6 +3699,7 @@ void WallScene::drawFloorIntro()
 
 void WallScene::drawStageExit()
 {
+	if (m_stageNumber == 0) return;
 	const bool unlocked = isStageExitUnlocked();
 	const Color color = unlocked ? Color(0.0f, 0.65f, 1.0f, 1.0f)
 		: Color(0.0f, 0.25f, 0.55f, 0.8f);
@@ -4222,6 +4229,11 @@ void WallScene::resetGame()
 	m_deliveryRewardNotice.reset();
 }
 
+void WallScene::initializeStage0()
+{
+	initializeStage(std::make_unique<Stage0>());
+}
+
 void WallScene::initializeStage1()
 {
 	initializeStage(std::make_unique<Stage1>());
@@ -4394,6 +4406,12 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 			}
 		}
 
+		// テスト空間は外周壁も無効にし、床だけを残す。
+		if (m_stageNumber == 0)
+		{
+			wallHeight = 0.0f;
+			m_walls[wcnt]->setwidth(0.0f);
+		}
 		m_walls[wcnt]->setheight(wallHeight);
 		m_walls[wcnt]->setSRT(wallSrt);
 		if (wallHeight > 0.0f && m_walls[wcnt]->getwidth() > 0.0f)
@@ -4515,7 +4533,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 	m_playerKnockbackVelocity = Vector3(0, 0, 0);
 	m_collisionParticles.Clear();
 	m_isAimingThrow = false;
-	m_isThrowRangeVisible = true;
+	m_isThrowRangeVisible = m_stageNumber != 0;
 	m_isRecallRangeVisible = false;
 	m_aimedFollowerIndex = -1;
 	m_throwAimPosition = Vector3(0, 0, 0);
@@ -4529,7 +4547,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 	const Vector3 initialGroupCenter =
 		initialPlayerSrt.pos +
 		initialBackDirection * followerSettings.followDistance;
-	spawnFollowerCars(m_stageStartingFollowerCount,
+	spawnFollowerCars(m_stageNumber == 0 ? 0 : m_stageStartingFollowerCount,
 		initialGroupCenter, initialPlayerSrt.rot, false);
 	// フォロワーの初期隊列も拠点を基準に反転し、反対側の壁へ埋まらないようにする。
 	for (auto& follower : m_followerCars)
@@ -4878,3 +4896,4 @@ void WallScene::DebugFieldUnduration() {
 
 	ImGui::End();
 }
+
