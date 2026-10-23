@@ -473,6 +473,8 @@ void checkWaterEscapeLifecycle() {
     assert(scene.m_enemies[0]->settings().scale==enemy::getSettings().scale);
     assert(scene.m_enemies[0]->movementDistance(16667)==enemy::getChaseMoveDistance(16667));
     assert(std::string(scene.m_enemies[0]->meshId())=="car_white.x");
+    const auto deathDelay = BreathEnemy::getFollowerDeathDelayMicroseconds();
+    assert(deathDelay > 1);
     // All attachments must release without losing other carriers or a car immediately.
     auto item=std::make_unique<CollectibleItem>(&scene,2);item->init();
     assert(item->tryAttachFollower(0) && item->tryAttachFollower(1));
@@ -487,31 +489,58 @@ void checkWaterEscapeLifecycle() {
         const auto& state=scene.m_followerCarStates[i];
         assert(state.isFleeing && !state.isThrown && !state.isWaitingForRecall);
         assert(state.attachedCollectibleIndex==-1 && state.attachedEnemyIndex==-1 && state.attachedBreakableWallSlot==-1);
-        assert(state.attackElapsedMicroseconds==0 && state.fleeRemainingMicroseconds==2000000);
+        assert(state.attackElapsedMicroseconds==0 && state.fleeRemainingMicroseconds==deathDelay);
         assert(std::abs(std::hypot(state.fleeDirection.x,state.fleeDirection.z)-1)<.001f);
     }
     assert(scene.getLivingFollowerCount()==20 && scene.m_deliveryRewardNotice.followers()==0);
     assert(scene.m_collectibleItems[0]->getAttachedFollowerCount()==1);
-    // Automatic/manual recall cannot cancel or postpone the specified two-second death.
-    scene.recall(scene.m_followerCars[0]->getSRT().pos,1000,true);
+    // Red automatic recall and repeated water cannot cancel or postpone death.
+    scene.recall(scene.m_followerCars[0]->getSRT().pos,1000,false);
     assert(scene.m_followerCarStates[0].isFleeing);
-    scene.advanceFollowerEscapeTimers(999999);
+    const auto firstStep = deathDelay / 2 - 1;
+    scene.advanceFollowerEscapeTimers(firstStep);
     scene.startFollowerEscape(0);
-    assert(scene.m_followerCarStates[0].fleeRemainingMicroseconds==1000001);
+    assert(scene.m_followerCarStates[0].fleeRemainingMicroseconds==deathDelay-firstStep);
     scene.startFollowerEscape(5); // Different first-hit time, independent lifetime.
-    scene.advanceFollowerEscapeTimers(1000000);
+    scene.advanceFollowerEscapeTimers(deathDelay-firstStep-1);
     assert(scene.getLivingFollowerCount()==20);
     scene.advanceFollowerEscapeTimers(1);
     assert(scene.getLivingFollowerCount()==16 && scene.m_followerCars[5]);
     assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers()==4);
-    scene.advanceFollowerEscapeTimers(999999);assert(scene.getLivingFollowerCount()==15);
+    scene.advanceFollowerEscapeTimers(firstStep);assert(scene.getLivingFollowerCount()==15);
+
+    // Blue recall rescues at the edge of the car, even just before expiration.
+    WallScene rescued;rescued.startStage(0);rescued.startFollowerEscape(0);
+    rescued.advanceFollowerEscapeTimers(deathDelay-1);
+    rescued.m_localbsplayer.center={2,0,-3}; // Model origin is not necessarily the car center.
+    const auto car = transformBSphere(rescued.m_localbsplayer,rescued.m_followerCars[0]->getSRT());
+    rescued.recall(car.center,1000,false);
+    assert(rescued.m_followerCarStates[0].isFleeing &&
+        rescued.m_followerCarStates[0].fleeRemainingMicroseconds==1);
+    const float blueRadius=10;
+    rescued.recall(car.center+Vector3(car.radius+blueRadius+.01f,0,0),blueRadius,true);
+    assert(rescued.m_followerCarStates[0].isFleeing); // Entire body outside the blue disk.
+    rescued.recall(car.center+Vector3(car.radius+blueRadius-.01f,0,0),blueRadius,true);
+    const auto& saved = rescued.m_followerCarStates[0];
+    assert(!saved.isFleeing && saved.fleeRemainingMicroseconds==0);
+    assert(saved.fleeDirection.x==0 && saved.fleeDirection.z==0);
+    assert(!saved.isWaitingForRecall && !saved.isThrown);
+    assert(saved.attachedCollectibleIndex==-1 && saved.attachedEnemyIndex==-1 && saved.attachedBreakableWallSlot==-1);
+    rescued.advanceFollowerEscapeTimers(deathDelay+1);
+    assert(rescued.getLivingFollowerCount()==20 && rescued.m_followerCars[0]);
+    assert(rescued.m_deliveryRewardNotice.followers()==0);
+    // A fresh hit after rescue starts a new full timer, independently of the old one.
+    rescued.startFollowerEscape(0);
+    assert(rescued.m_followerCarStates[0].fleeRemainingMicroseconds==deathDelay);
+    rescued.advanceFollowerEscapeTimers(deathDelay-1);assert(rescued.m_followerCars[0]);
+    rescued.advanceFollowerEscapeTimers(1);assert(!rescued.m_followerCars[0]);
     scene.startStage(0);assert(scene.getLivingFollowerCount()==20);
     for(const auto& state:scene.m_followerCarStates) assert(!state.isFleeing && state.fleeRemainingMicroseconds==0);
     scene.damageEnemy(0,1000);
     assert(scene.m_collectibleItems.back()->getRequiredFollowerCount()==7);
     assert(std::string(scene.m_collectibleItems.back()->getDefeatedEnemyMeshId())=="car_white.x");
     assert(scene.m_collectibleItems.back()->isTransportLocked());
-    std::cout<<"BreathEnemy scene integration: Stage0 spawn, seven carriers, white corpse, detach, two-second death, HUD loss and resets passed.\n";
+    std::cout<<"BreathEnemy scene integration: Stage0 spawn, seven carriers, white corpse, detach, timed death, blue-circle rescue, HUD loss and resets passed.\n";
 }
 
 int main() {

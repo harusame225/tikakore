@@ -2197,25 +2197,37 @@ void WallScene::update(uint64_t deltatime)
 			if (!m_followerCars[followerIndex]) continue;
 			FollowerCarState& followerState =
 				m_followerCarStates[followerIndex];
-            if (followerState.isFleeing) continue;
+            if (followerState.isFleeing && !recallCombat) continue;
 			if (!followerState.isWaitingForRecall &&
-				!(recallCombat && (followerState.attachedEnemyIndex >= 0 ||
+				!(recallCombat && (followerState.isFleeing || followerState.attachedEnemyIndex >= 0 ||
 					followerState.attachedBreakableWallSlot >= 0)))
 			{
 				continue;
 			}
 
-			Vector3 recallCenterToFollower =
-				m_followerCars[followerIndex]->getSRT().pos -
-				recallCenter;
+            const auto recallFollowerSphere = transformBSphere(m_localbsplayer,
+                m_followerCars[followerIndex]->getSRT());
+            Vector3 recallCenterToFollower =
+                (followerState.isFleeing ? recallFollowerSphere.center :
+                    m_followerCars[followerIndex]->getSRT().pos) - recallCenter;
 			recallCenterToFollower.y = 0.0f;
 			const float distanceSquared =
 				recallCenterToFollower.x * recallCenterToFollower.x +
 				recallCenterToFollower.z * recallCenterToFollower.z;
 
-			if (distanceSquared <= recallRadiusSquared)
-			{
-				releaseCombatFollower(followerIndex, false);
+            // 青サークルは逃走車の車体に触れれば救出する。赤の自動回収では解除しない。
+            float contactRadiusSquared = recallRadiusSquared;
+            if (followerState.isFleeing)
+            {
+                const float contactRadius = recallRadius + recallFollowerSphere.radius;
+                contactRadiusSquared = contactRadius * contactRadius;
+            }
+            if (distanceSquared <= contactRadiusSquared)
+            {
+                releaseCombatFollower(followerIndex, false);
+                followerState.isFleeing = false;
+                followerState.fleeDirection = Vector3(0, 0, 0);
+                followerState.fleeRemainingMicroseconds = 0;
 				followerState.isWaitingForRecall = false;
 				followerState.throwVelocity = Vector3(0, 0, 0);
 				followerState.throwTime = 0.0f;
