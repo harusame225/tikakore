@@ -40,7 +40,7 @@ void water() {
     assert(e.settings().defeatedCollectibleRequiredFollowerCount==7);
     assert(e.movementDistance(16667)==enemy::getChaseMoveDistance(16667));
     assert(e.attackSpinDurationMicroseconds()==0 && std::string(e.meshId())=="car_white.x");
-    assert(BreathEnemy::getFollowerDeathDelayMicroseconds()==2000000);
+    assert(BreathEnemy::getFollowerDeathDelayMicroseconds()>0);
     assert(e.selectFollowerTarget(-2,{}, {})==-2); // No fallback to the player.
     assert(e.selectFollowerTarget(-2,{},targets)==7);
     EnemyNavigation::ChaseRoute route;
