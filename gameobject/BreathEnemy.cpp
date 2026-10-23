@@ -20,7 +20,7 @@ namespace
         180.0f, // particleSpeed: 水粒の速度（単位/秒）
         2.5f,   // particleRadius: 水粒の大きさ・接触半径
         0.20f,  // spreadRadians: 水流が左右へ広がる角度（片側、ラジアン）
-        2.0f    // followerDeathDelaySeconds: 被水から消滅までの秒数
+        3.0f    // followerDeathDelaySeconds: 被水から消滅までの秒数
     };
 
     float lengthXZ(const Vector3& v) { return std::hypot(v.x, v.z); }
