@@ -498,7 +498,7 @@ int main() {
     controls.setDigit(-1);nextStage.startStage(1);
     controls.setDigit(0);nextStage.updateControls(0);
     assert(nextStage.m_stageNumber==0 && !nextStage.m_floorIntro.isActive());
-    assert(nextStage.getLivingFollowerCount()==0 && !nextStage.m_isResult);
+    assert(nextStage.getLivingFollowerCount()==20 && !nextStage.m_isResult);
     assert(!nextStage.isStageExitUnlocked());
     const auto testTime=nextStage.m_gameTimer.getRemainingMilliseconds();
     controls.setDigit(-1);nextStage.updateControls(600000000);

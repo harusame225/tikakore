@@ -1806,7 +1806,7 @@ void WallScene::update(uint64_t deltatime)
 	// 赤い投擲・自動呼び戻し範囲は常時表示する。
 	auto& gameplayInput = CInputManager::GetInstance();
 	const bool isGameplayMouseInput = !ImGui::GetIO().WantCaptureMouse;
-	m_isThrowRangeVisible = m_stageNumber != 0;
+	m_isThrowRangeVisible = true;
 	m_isRecallRangeVisible =
 		isGameplayMouseInput &&
 		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_RIGHT) ||
@@ -3396,7 +3396,7 @@ void WallScene::draw(uint64_t deltatime)
 	};
 
 	// リスポーン地点を現在の自陣として、赤サークルの半分の白い円で常時表示する。
-	if (m_stageNumber != 0) drawFollowerRangeCircle(
+	drawFollowerRangeCircle(
 		m_playerRespawnPosition,
 		throwSelectionRadius * BASE_CIRCLE_RADIUS_MULTIPLIER,
 		Color(1.0f, 1.0f, 1.0f, 0.95f));
@@ -4533,7 +4533,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 	m_playerKnockbackVelocity = Vector3(0, 0, 0);
 	m_collisionParticles.Clear();
 	m_isAimingThrow = false;
-	m_isThrowRangeVisible = m_stageNumber != 0;
+	m_isThrowRangeVisible = true;
 	m_isRecallRangeVisible = false;
 	m_aimedFollowerIndex = -1;
 	m_throwAimPosition = Vector3(0, 0, 0);
@@ -4547,7 +4547,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 	const Vector3 initialGroupCenter =
 		initialPlayerSrt.pos +
 		initialBackDirection * followerSettings.followDistance;
-	spawnFollowerCars(m_stageNumber == 0 ? 0 : m_stageStartingFollowerCount,
+	spawnFollowerCars(m_stageNumber == 0 ? FOLLOWER_CAR_INITIAL_COUNT : m_stageStartingFollowerCount,
 		initialGroupCenter, initialPlayerSrt.rot, false);
 	// フォロワーの初期隊列も拠点を基準に反転し、反対側の壁へ埋まらないようにする。
 	for (auto& follower : m_followerCars)

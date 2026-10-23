@@ -465,8 +465,11 @@ int main() {
         assert(test.m_stageNumber==0 && !test.m_isTitle && !test.m_isResult);
         assert(test.m_enemies.empty() && test.m_chaseEnemies.empty());
         assert(test.m_collectibleItems.empty() && test.m_totalCollectibleItemCount==0);
-        assert(test.getLivingFollowerCount()==0 && test.m_followerCarStates.empty());
-        assert(!test.m_floorIntro.isActive() && !test.m_isThrowRangeVisible);
+        assert(test.getLivingFollowerCount()==20 && test.m_followerCarStates.size()==20);
+        assert(!test.m_floorIntro.isActive() && test.m_isThrowRangeVisible);
+        sameXZ(test.m_playerRespawnPosition,{0,0,0});
+        test.m_followerCars[0].reset();assert(test.startStage(0,true));
+        assert(test.getLivingFollowerCount()==20);
         sameXZ(test.m_player->getSRT().pos,{0,0,0});
         for(const auto& w:test.m_walls) assert(w->getwidth()==0 && w->getheight()==0);
         assert(test.startStage(previous));
