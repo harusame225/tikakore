@@ -357,17 +357,18 @@ void checkDefeatParticles() {
     WallScene scene;scene.startStage(1);
     scene.damageEnemy(0,1);assert(scene.m_collisionParticles.defeatBursts==0);
     const auto center=transformBSphere(scene.m_localbsplayer,scene.m_enemies[0]->getSRT()).center;
-    scene.damageEnemy(0,100);assert(scene.m_collisionParticles.defeatBursts==1);
-    assert(scene.m_collisionParticles.lastDefeat.x==center.x && scene.m_collisionParticles.lastDefeat.y==center.y);
-    scene.damageEnemy(0,100);assert(scene.m_collisionParticles.defeatBursts==1);
+    scene.damageEnemy(0,100);assert(scene.m_collisionParticles.defeatBursts==static_cast<uint64_t>(ENEMY_DEFEAT_EFFECT_ENABLED));
+    if (ENEMY_DEFEAT_EFFECT_ENABLED)
+        assert(scene.m_collisionParticles.lastDefeat.x==center.x && scene.m_collisionParticles.lastDefeat.y==center.y);
+    scene.damageEnemy(0,100);assert(scene.m_collisionParticles.defeatBursts==static_cast<uint64_t>(ENEMY_DEFEAT_EFFECT_ENABLED));
     scene.startStage(3);assert(scene.m_collisionParticles.defeatBursts==0);
     bool found=false;
     for(size_t i=0;i<scene.m_enemies.size();++i)if(dynamic_cast<WanderEnemy*>(scene.m_enemies[i].get())) {
         scene.damageEnemy(i,100);found=true;break;
     }
-    assert(found && scene.m_collisionParticles.defeatBursts==1);
+    assert(found && scene.m_collisionParticles.defeatBursts==static_cast<uint64_t>(ENEMY_DEFEAT_EFFECT_ENABLED));
     scene.resetGame();assert(scene.m_collisionParticles.defeatBursts==0);
-    std::cout<<"Defeat emission passed: normal and WanderEnemy, once on death, correct position and stage reset.\n";
+    std::cout<<"Defeat effect setting passed: normal and WanderEnemy, optional emission and stage reset.\n";
 }
 
 
@@ -737,7 +738,7 @@ int main() {
     assert(scene.m_followerCarStates[3].isWaitingForRecall);
     scene.updateAttachedFollowerAttacks(700000);
     assert(scene.m_collectibleItems.size()==items+1 && scene.m_collisionParticles.hits==4);
-    assert(scene.m_collisionParticles.defeatBursts==1);
+    assert(scene.m_collisionParticles.defeatBursts==static_cast<uint64_t>(ENEMY_DEFEAT_EFFECT_ENABLED));
     scene.m_followerCarStates[4].attachedBreakableWallSlot=0;
     const float initialWallHealth=scene.m_breakableWallHealth[0];
     scene.damageBreakableWall(0,4);

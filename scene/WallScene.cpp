@@ -45,6 +45,8 @@ namespace {
 
 	constexpr int BOSS_TARGET_NONE = -2;
 	constexpr int BOSS_TARGET_PLAYER = -1;
+    // 敵撃破時の虹色パーティクル。trueにすると再表示する。
+    constexpr bool ENEMY_DEFEAT_EFFECT_ENABLED = false;
 	// マップ台紙とゲーム内の床で共有するフィールドサイズ。
 	constexpr float MAP_FIELD_SIZE_X = 1000.0f;
 	constexpr float MAP_FIELD_SIZE_Z = 1000.0f;
@@ -3898,9 +3900,12 @@ void WallScene::damageEnemy(size_t bossIndex, float damage)
 	if (previousHealth > 0 &&
 		m_bossEnemyHealth[bossIndex] <= 0)
 	{
-        // 空中撃破も、その瞬間の位置で一度だけ虹色の粒を出す。
-        const auto defeatSphere = transformBSphere(m_localbsplayer, m_enemies[bossIndex]->getSRT());
-        m_collisionParticles.EmitEnemyDefeat(defeatSphere.center);
+        if (ENEMY_DEFEAT_EFFECT_ENABLED)
+        {
+            // 空中撃破も、その瞬間の位置で一度だけ虹色の粒を出す。
+            const auto defeatSphere = transformBSphere(m_localbsplayer, m_enemies[bossIndex]->getSRT());
+            m_collisionParticles.EmitEnemyDefeat(defeatSphere.center);
+        }
 
 		// 敵AI側の移動・壁回避・追跡状態を破棄し、位置と見た目だけを引き継ぐ。
 		m_bossEnemyTargetIndices[bossIndex] = BOSS_TARGET_NONE;
