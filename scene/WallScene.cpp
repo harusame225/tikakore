@@ -45,8 +45,8 @@ namespace {
 
 	constexpr int BOSS_TARGET_NONE = -2;
 	constexpr int BOSS_TARGET_PLAYER = -1;
-    // 敵撃破時の虹色パーティクル。trueにすると再表示する。
-    constexpr bool ENEMY_DEFEAT_EFFECT_ENABLED = false;
+    // 敵撃破時の虹色パーティクル。
+    constexpr bool ENEMY_DEFEAT_EFFECT_ENABLED = true;
 	// マップ台紙とゲーム内の床で共有するフィールドサイズ。
 	constexpr float MAP_FIELD_SIZE_X = 1000.0f;
 	constexpr float MAP_FIELD_SIZE_Z = 1000.0f;
