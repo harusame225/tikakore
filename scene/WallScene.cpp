@@ -2439,7 +2439,7 @@ void WallScene::update(uint64_t deltatime)
 			m_followerAvoidSides[followerIndex] = 0;
 		}
 
-		// 納品が成立したフレームだけ、必要最低台数分の新しい車を自陣へ追加する。
+		// 納品時に必要最低台数分を上限まで追加し、実際の増加数を表示する。
 		// 接続台数には依存しない。運搬に使った車は上で解放し、そのまま残す。
 		const auto followersBeforeReward = m_followerCars.size();
 		spawnFollowerCars(requiredFollowerCount,
@@ -4697,9 +4697,14 @@ void WallScene::spawnFollowerCars(int count, const Vector3& center,
 		return;
 	}
 
+	// 消滅済みの空き枠は上限に含めない。既存の番号を保ったまま、生存台数で制限する。
+	const size_t livingCount = getLivingFollowerCount();
+	const size_t maximumCount = static_cast<size_t>(FOLLOWER_CAR_MAX_COUNT);
+	if (livingCount >= maximumCount) return;
+	const size_t spawnCount = std::min(static_cast<size_t>(count), maximumCount - livingCount);
+
 	const auto& followerSettings = FollowerCar::getSettings();
 	const size_t firstFollowerIndex = m_followerCars.size();
-	const size_t spawnCount = static_cast<size_t>(count);
 	const size_t newCount = firstFollowerIndex + spawnCount;
 	// この関数はフォロワーを走査するループの外から呼ぶ。
 	// 追加前に確保し、投擲・接続・敵の追跡対象が参照する既存の番号を保つ。

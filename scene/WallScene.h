@@ -42,6 +42,8 @@ public:
 		FIXED_INTERIOR_WALL_COUNT +
 		BREAKABLE_WALL_COUNT);
 	static constexpr int FOLLOWER_CAR_INITIAL_COUNT = 20;
+	// 待機・運搬・戦闘・逃走中も含めた、生存フォロワーの上限。
+	static constexpr int FOLLOWER_CAR_MAX_COUNT = 50;
 	static constexpr int COLLECTIBLE_ITEM_COUNT = 7;
 
 	explicit WallScene();
