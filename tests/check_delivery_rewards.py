@@ -98,6 +98,7 @@ harness = r'''
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <random>
 #include <vector>
@@ -241,7 +242,8 @@ void completeDelivery(WallScene& scene, int required, int attached) {
     const auto noticeFollowersBefore=scene.m_deliveryRewardNotice.followers();
     const auto noticeSecondsBefore=scene.m_deliveryRewardNotice.seconds();
     const auto timerBefore=scene.m_gameTimer.getRemainingMilliseconds();
-    const size_t reward = static_cast<size_t>(item.getRequiredFollowerCount());
+    const size_t reward = std::min(static_cast<size_t>(item.getRequiredFollowerCount()),
+        static_cast<size_t>(WallScene::FOLLOWER_CAR_MAX_COUNT)-scene.getLivingFollowerCount());
     assert(item.isTransporting());
     scene.deliver(item, {});
     assert(scene.m_followerCars.size() == before); // Still away from home.
@@ -289,7 +291,52 @@ void attachMinimum(CollectibleItem& item, int extra = 0) {
     for (int i = 0; i < item.getRequiredFollowerCount() + extra; ++i) assert(item.tryAttachFollower(i));
 }
 
+void checkFollowerCap() {
+    static_assert(WallScene::FOLLOWER_CAR_MAX_COUNT==50);
+    WallScene capped;capped.resetProgress(0,1);
+    capped.m_isTitle=false;capped.m_gameTimer.start();
+    capped.spawnFollowerCars(29,capped.m_playerRespawnPosition,{},true);
+    assert(capped.getLivingFollowerCount()==49);
+    // Every living state counts, including cars away from the player's formation.
+    capped.m_followerCarStates[12].isWaitingForRecall=true;
+    capped.m_followerCarStates[13].attachedCollectibleIndex=0;
+    capped.m_followerCarStates[14].attachedEnemyIndex=0;
+    capped.m_followerCarStates[15].isThrown=true;
+    capped.m_followerCarStates[16].isFleeing=true;
+    auto* original=capped.m_followerCars[14].get();
+    completeDelivery(capped,3,4);
+    assert(capped.getLivingFollowerCount()==50 && capped.m_deliveryRewardNotice.followers()==1);
+    capped.m_deliveryRewardNotice.reset();
+    const auto timeBefore=capped.m_gameTimer.getRemainingMilliseconds();
+    completeDelivery(capped,7,10);
+    assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
+    assert(capped.m_deliveryRewardNotice.followers()==0 && capped.m_deliveryRewardNotice.followerOpacity()==0);
+    assert(capped.m_gameTimer.getRemainingMilliseconds()==timeBefore+Timer::getSettings().deliveryBonusSeconds*1000);
+    // Dead slots are kept for stable IDs, but they no longer consume the living cap.
+    for(int i:{20,35,48}) capped.m_followerCars[i].reset();
+    assert(capped.getLivingFollowerCount()==47);
+    completeDelivery(capped,7,10);
+    assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==53);
+    assert(capped.m_deliveryRewardNotice.followers()==3);
+    for(int i:{20,35,48}) assert(!capped.m_followerCars[i]);
+    assert(capped.m_followerCars[14].get()==original);
+    assert(capped.m_followerCarStates[12].isWaitingForRecall);
+    assert(capped.m_followerCarStates[13].attachedCollectibleIndex==0);
+    assert(capped.m_followerCarStates[14].attachedEnemyIndex==0);
+    assert(capped.m_followerCarStates[15].isThrown && capped.m_followerCarStates[16].isFleeing);
+    // Carry-over compacts dead slots and keeps all 50 survivors; new games start at 20.
+    assert(capped.startStage(5,true));
+    assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
+    capped.resetGame();assert(capped.getLivingFollowerCount()==20);
+    // Even a large direct spawn request is bounded before reserving memory.
+    capped.spawnFollowerCars(std::numeric_limits<int>::max(),{}, {},false);
+    assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
+    for(int amount:{0,-1,3}) capped.spawnFollowerCars(amount,{}, {},false);
+    assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
+    std::cout<<"Follower cap passed: 49+3=50, full-cap delivery/timer, casualties/refill, stable IDs, all states, carry-over and reset.\n";
+}
 int main() {
+    checkFollowerCap();
     {
         WallScene healthScene;healthScene.startStage(1);healthScene.m_floorIntro.reset();
         healthScene.m_player->takeContactDamage(10);
@@ -299,7 +346,8 @@ int main() {
     }
     const int normalRequired = CollectibleItem::getSettings().requiredFollowerCount;
     const int enemyRequired = ENEMY_REQUIRED;
-    const size_t fullMapFollowers = 20 + 7 * normalRequired + 5 * enemyRequired;
+    const size_t fullMapFollowers = std::min(WallScene::FOLLOWER_CAR_MAX_COUNT,
+        WallScene::FOLLOWER_CAR_INITIAL_COUNT + 7 * normalRequired + 5 * enemyRequired);
     WallScene scene;
     scene.m_enemies.resize(5);
     scene.resetFollowers();
@@ -464,7 +512,8 @@ int main() {
                 nextStage.m_enemies[i].reset();nextStage.addCargo(enemyRequired);
                 auto& cargo=*nextStage.m_collectibleItems.back();attachMinimum(cargo);nextStage.deliver(cargo,{-100,0,0});
             }
-            living+=itemCounts[floor-1]*normalRequired+enemyCounts[floor-1]*enemyRequired;
+            living=std::min(static_cast<size_t>(WallScene::FOLLOWER_CAR_MAX_COUNT),
+                living+itemCounts[floor-1]*normalRequired+enemyCounts[floor-1]*enemyRequired);
             assert(nextStage.getLivingFollowerCount()==living && nextStage.isStageExitUnlocked());
             assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000+
                 (itemCounts[floor-1]+enemyCounts[floor-1])*bonusMilliseconds);
@@ -718,7 +767,7 @@ for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME
     harness = harness.replace(marker, value)
 
 state_declarations = "\n".join(declaration(name) for name in
-    ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
+    ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
      "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_followerCars", "m_enemies",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount"))

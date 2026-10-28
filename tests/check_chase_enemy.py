@@ -552,6 +552,7 @@ state_names = ("m_deliveryRewardNotice", "m_stageReflection", "m_stageStartingFo
                "m_bossEnemyTargetIndices", "m_aimedFollowerIndex", "m_isAimingThrow")
 declarations = re.search(r"[^\n]*BREAKABLE_WALL_COUNT =[^;]+;", header)[0] + "\n"
 declarations += re.search(r"[^\n]*FOLLOWER_CAR_INITIAL_COUNT[^;]+;", header)[0] + "\n"
+declarations += re.search(r"[^\n]*FOLLOWER_CAR_MAX_COUNT[^;]+;", header)[0] + "\n"
 declarations += block(header, "struct FollowerCarState") + ";\n"
 declarations += "\n".join(re.search(r"[^\n]*\b" + name + r"[^;]*;", header)[0] for name in state_names)
 reset = block(scene, "void WallScene::initializeStage(")
