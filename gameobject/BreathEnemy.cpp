@@ -100,7 +100,7 @@ void BreathEnemy::emitWater(const GM31::GE::Collision::BoundingSphere& ownSphere
     const float speed = std::max(config.particleSpeed, 0.0f);
     // 車体前方の中央から噴射。接触判定も同じ水粒の移動線分を使う。
     particle.position = ownSphere.center + m_direction * ownSphere.radius;
-    particle.velocity = Vector3(std::cos(angle) * speed, m_direction.y * speed, std::sin(angle) * speed);
+    particle.velocity = Vector3(std::cos(angle) * speed, 0.0f, std::sin(angle) * speed);
     particle.life = speed > 0 ? std::max(config.range - ownSphere.radius, 0.0f) / speed : 0;
     particle.initialLife = particle.life;
     particle.active = particle.life > 0;
@@ -174,7 +174,8 @@ std::vector<int> BreathEnemy::updateBreath(uint64_t delta,
         {
             const auto offset=nearest->sphere.center-ownSphere.center;
             const float length=lengthXZ(offset);
-            m_direction=length>.0001f ? Vector3(offset.x/length,offset.y/length,offset.z/length) : Vector3(0,0,-1);
+            // 高低差は狙いに含めず、近距離でも車体前方へ水平に噴射する。
+            m_direction=length>.0001f ? Vector3(offset.x/length,0.0f,offset.z/length) : Vector3(0,0,-1);
             m_srt.rot.y=std::atan2(-m_direction.x,-m_direction.z);
             m_phase=Phase::Windup;m_phaseSeconds=0;
             // このフレームで攻撃へ移行。移行前の経過時間は待機1秒へ加えない。
