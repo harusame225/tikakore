@@ -1,6 +1,8 @@
 """Compile real breath/flee logic, including swept water and randomized wall bounces."""
 from pathlib import Path
 import ast
+import math
+import re
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -14,12 +16,22 @@ update=scene[scene.index('void WallScene::update('):scene.index('size_t WallScen
 for pause in ('if (m_isTitle)','if (m_floorIntro.isActive())','if (m_exitConfirmationOpen)'):
     assert update.index(pause)<update.index('advanceFollowerEscapeTimers(deltatime);')
 assert update.index('advanceFollowerEscapeTimers(deltatime);')<update.index('breathEnemy->updateBreath(')
+# WallScene builds every car's collision sphere from car000.x, then applies its scale.
+# Use those mesh bounds here instead of invented enemy/follower heights.
+mesh=(root/'assets/model/car000.x').read_text()
+start=re.search(r'\nMesh\s*\{\s*(\d+);',mesh)
+vertices=[tuple(map(float,row)) for row in re.findall(
+    r'([-\d.]+);([-\d.]+);([-\d.]+);',mesh[start.end():])[:int(start[1])]]
+center=tuple((min(v[a] for v in vertices)+max(v[a] for v in vertices))/2 for a in range(3))
+radius=max(math.dist(center,v) for v in vertices)
+model_sphere='const Sphere modelSphere{{'+','.join(f'{v:.9f}f' for v in center)+'},'+f'{radius:.9f}f'+'};'
 harness=r'''
 #include <cassert>
 #include <iostream>
 #include <string>
 #include <type_traits>
 #include "gameobject/BreathEnemy.h"
+#include "gameobject/FollowerCar.h"
 #include "system/FollowerEscape.h"
 ENEMY_CODE
 void enemy::update(uint64_t) {}
@@ -30,10 +42,11 @@ using Point=TransportNavigation::Point;
 using Phase=BreathEnemy::Phase;
 bool near(float a,float b) {return std::abs(a-b)<.001f;}
 size_t count(const BreathEnemy& e) {size_t n=0;for(const auto& p:e.waterParticles()) n+=p.active;return n;}
+float emissionY(const BreathEnemy& e) {return e.getSRT().pos.y+std::max(BreathEnemy::getBreathSettings().emissionHeight,0.0f);}
 void water() {
     static_assert(std::is_base_of_v<enemy,BreathEnemy>);
     BreathEnemy e(nullptr);e.init();
-    const Sphere own{{0,9,0},10}; // A horizontal stream overlaps the grounded followers' spheres.
+    const Sphere own{{0,9,0},10};
     const std::vector<EnemyFollowerTarget> targets{{7,{{50,3,0},4}}, {8,{{50,3,0},4}}};
     assert(e.settings().maxHealth==enemy::getSettings().maxHealth);
     assert(e.settings().scale==enemy::getSettings().scale);
@@ -99,7 +112,7 @@ void horizontalWater() {
                 const Point aim=distance>.0001f ? direction : Point{0,-1};
                 for (const auto& p:e.waterParticles()) if (p.active) {
                     assert(std::isfinite(p.position.x) && std::isfinite(p.position.z));
-                    assert(near(p.position.y,own.center.y) && p.velocity.y==0.0f);
+                    assert(near(p.position.y,emissionY(e)) && p.velocity.y==0.0f);
                     assert(near(std::hypot(p.velocity.x,p.velocity.z),BreathEnemy::getBreathSettings().particleSpeed));
                     // Only the configured horizontal spread may change the direction.
                     assert((p.velocity.x*aim.x+p.velocity.z*aim.z) /
@@ -119,10 +132,42 @@ void horizontalWater() {
             const auto hit=e.updateBreath(10000,own,targets,{});
             touched=touched || std::find(hit.begin(),hit.end(),7)!=hit.end();
             for (const auto& p:e.waterParticles()) if (p.active) {
-                assert(p.velocity.y==0.0f && near(p.position.y,own.center.y));
+                assert(p.velocity.y==0.0f && near(p.position.y,emissionY(e)));
             }
         }
         assert(touched);
+    }
+}
+void groundedFollowerWater() {
+    MODEL_SPHERE
+    const float followerScale=FollowerCar::getSettings().followerScale;
+    // The actual 2.0-scale enemy must reach the much smaller 0.4-scale follower.
+    // Also check that emission height follows terrain/vehicle Y, not world Y=2.
+    for (float ground : {0.0f, 30.0f, -15.0f}) {
+        for (float distance : {26.0f, 60.0f, 110.0f}) {
+            BreathEnemy e(nullptr);e.init();
+            auto pose=e.getSRT();pose.pos={20,ground,-40};
+            pose.scale={e.settings().scale,e.settings().scale,e.settings().scale};e.setSRT(pose);
+            const Sphere own{pose.pos+modelSphere.center*pose.scale.x,modelSphere.radius*pose.scale.x};
+            const Vector3 followerPosition=pose.pos+Vector3(distance,0,0);
+            const Sphere follower{followerPosition+modelSphere.center*followerScale,modelSphere.radius*followerScale};
+            const std::vector<EnemyFollowerTarget> targets{{7,follower}};
+            e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
+            bool touched=false;
+            for (int i=0;i<120;++i) {
+                const auto hit=e.updateBreath(10000,own,targets,{});
+                touched=touched || std::find(hit.begin(),hit.end(),7)!=hit.end();
+                for (const auto& p:e.waterParticles()) if (p.active) {
+                    assert(near(p.position.y,emissionY(e)) && p.velocity.y==0.0f);
+                }
+            }
+            assert(touched);
+            // The same grounded follower remains protected by a wall.
+            e.init();e.setSRT(pose);
+            const std::vector<Wall> walls{{{pose.pos.x+(own.radius+distance)*.5f,pose.pos.z},0,1,100,100,false}};
+            e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
+            assert(e.updateBreath(1200000,own,targets,walls).empty());
+        }
     }
 }
 void fleeing() {
@@ -162,8 +207,8 @@ void fleeing() {
     assert(move.bounced && TransportNavigation::isClear(move.position,move.position,2,diagonal));
     assert(TransportNavigation::distance({-70,0},move.position)<=100.01f);
 }
-int main() { water();horizontalWater();fleeing();std::cout<<"BreathEnemy: horizontal water at all distances/heights, delay, swept hits, walls, lifetime, resets and straight/random-reflection fleeing passed.\n"; }
-'''.replace('ENEMY_CODE',enemy_logic())
+int main() { water();horizontalWater();groundedFollowerWater();fleeing();std::cout<<"BreathEnemy: low horizontal water, real mesh/scales, terrain heights, delay, swept hits, walls, lifetime, resets and straight/random-reflection fleeing passed.\n"; }
+'''.replace('ENEMY_CODE',enemy_logic()).replace('MODEL_SPHERE',model_sphere)
 for project in root.glob('*.vcxproj*'):
     entries=[n.attrib.get('Include') for n in ET.parse(project).iter()]
     for name in ('gameobject\\BreathEnemy.cpp','gameobject\\BreathEnemy.h','system\\FollowerEscape.h'):
@@ -176,12 +221,12 @@ with tempfile.TemporaryDirectory(prefix='breath-enemy-') as temp:
     (d/'gameobject/gameobject.h').write_text(engine)
     for name in ('IScene.h','commontypes.h','collision.h'):
         (d/'system'/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
-    for name in ('enemy.h','BreathEnemy.h','BreathEnemy.cpp'):
+    for name in ('enemy.h','BreathEnemy.h','BreathEnemy.cpp','FollowerCar.h','FollowerCar.cpp'):
         (d/'gameobject'/name).write_bytes((root/'gameobject'/name).read_bytes())
     for name in ('EnemyNavigation.h','TransportNavigation.h','FollowerEscape.h'):
         (d/'system'/name).write_bytes((root/'system'/name).read_bytes())
     (d/'check.cpp').write_text(harness)
     subprocess.run(['g++','-std=c++20','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-Wno-unused-const-variable',
         '-fsanitize=address,undefined','-fno-omit-frame-pointer','-I',temp,str(d/'check.cpp'),
-        str(d/'gameobject/BreathEnemy.cpp'),'-o',str(d/'check')],check=True)
+        str(d/'gameobject/BreathEnemy.cpp'),str(d/'gameobject/FollowerCar.cpp'),'-o',str(d/'check')],check=True)
     subprocess.run([str(d/'check')],check=True)
