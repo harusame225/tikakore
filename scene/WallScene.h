@@ -92,6 +92,7 @@ private:
 	void initializeStage2();
 	void initializeStage3();
 	void initializeStage4();
+	void initializeStage5();
 	void initializeStage(std::unique_ptr<Stage> stage);
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
@@ -99,9 +100,9 @@ private:
 	void drawStageExit();
 	void drawFloorIntro();
 	void respondToStageExitConfirmation(bool proceed);
-	// ステージ1→2→3→4の順に進む。
+	// 地下1階→2階→3階→4階→5階の順に進む。
 	static constexpr int START_STAGE_NUMBER = 1;
-	static constexpr int FINAL_STAGE_NUMBER = 4;
+	static constexpr int FINAL_STAGE_NUMBER = 5;
 	using StageInitializer = void (WallScene::*)();
 	std::array<StageInitializer, FINAL_STAGE_NUMBER + 1> m_stageInitializers
 	{
@@ -109,7 +110,8 @@ private:
 		&WallScene::initializeStage1,
 		&WallScene::initializeStage2,
 		&WallScene::initializeStage3,
-		&WallScene::initializeStage4
+		&WallScene::initializeStage4,
+		&WallScene::initializeStage5
 	};
 	std::unique_ptr<Stage> m_stage;
 	// Stageは元の配置。描画・当たり判定・経路探索には反転済みの配置を使う。

@@ -167,6 +167,7 @@
     <ClInclude Include="scene\Stage2.h" />
     <ClInclude Include="scene\Stage3.h" />
     <ClInclude Include="scene\Stage4.h" />
+    <ClInclude Include="scene\Stage5.h" />
     <ClInclude Include="system\AimOrientation.h" />
     <ClInclude Include="system\AssimpPerse.h" />
     <ClInclude Include="system\BoneCombMatrix.h" />
@@ -257,6 +258,7 @@
     <ClCompile Include="scene\Stage2.cpp" />
     <ClCompile Include="scene\Stage3.cpp" />
     <ClCompile Include="scene\Stage4.cpp" />
+    <ClCompile Include="scene\Stage5.cpp" />
     <ClCompile Include="system\AssimpPerse.cpp" />
     <ClCompile Include="system\BoneCombMatrix.cpp" />
     <ClCompile Include="system\BoxDrawer.cpp" />
