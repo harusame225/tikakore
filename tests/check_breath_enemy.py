@@ -33,7 +33,7 @@ size_t count(const BreathEnemy& e) {size_t n=0;for(const auto& p:e.waterParticle
 void water() {
     static_assert(std::is_base_of_v<enemy,BreathEnemy>);
     BreathEnemy e(nullptr);e.init();
-    const Sphere own{{0,10,0},10};
+    const Sphere own{{0,9,0},10}; // A horizontal stream overlaps the grounded followers' spheres.
     const std::vector<EnemyFollowerTarget> targets{{7,{{50,3,0},4}}, {8,{{50,3,0},4}}};
     assert(e.settings().maxHealth==enemy::getSettings().maxHealth);
     assert(e.settings().scale==enemy::getSettings().scale);
@@ -83,6 +83,48 @@ void water() {
     assert(touched);
     e.init();assert(count(e)==0);
 }
+void horizontalWater() {
+    const Sphere own{{30,9,-20},10};
+    // Different mesh heights must not tilt the stream, even with overlapping XZ centers.
+    for (float distance : {0.0f, .00005f, 12.0f, 40.0f, 110.0f}) {
+        for (float height : {0.0f, 3.0f, 9.0f, 20.0f}) {
+            for (const Point direction : {Point{1,0}, Point{-1,0}, Point{0,1}, Point{0,-1}, Point{.6f,.8f}}) {
+                BreathEnemy e(nullptr);e.init();
+                const std::vector<EnemyFollowerTarget> targets{{7,{{own.center.x+direction.x*distance,
+                    height,own.center.z+direction.z*distance},4}}};
+                e.updateBreath(0,own,targets,{});
+                e.updateBreath(1000000,own,targets,{});
+                e.updateBreath(16667,own,targets,{});
+                assert(count(e)>0);
+                const Point aim=distance>.0001f ? direction : Point{0,-1};
+                for (const auto& p:e.waterParticles()) if (p.active) {
+                    assert(std::isfinite(p.position.x) && std::isfinite(p.position.z));
+                    assert(near(p.position.y,own.center.y) && p.velocity.y==0.0f);
+                    assert(near(std::hypot(p.velocity.x,p.velocity.z),BreathEnemy::getBreathSettings().particleSpeed));
+                    // Only the configured horizontal spread may change the direction.
+                    assert((p.velocity.x*aim.x+p.velocity.z*aim.z) /
+                        BreathEnemy::getBreathSettings().particleSpeed >=
+                        std::cos(BreathEnemy::getBreathSettings().spreadRadians)-.0001f);
+                }
+            }
+        }
+    }
+    // A lower grounded follower is still touched at close, medium and long distances.
+    for (float distance : {12.0f, 40.0f, 110.0f}) {
+        BreathEnemy e(nullptr);e.init();
+        const std::vector<EnemyFollowerTarget> targets{{7,{{own.center.x+distance,3,own.center.z},4}}};
+        e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
+        bool touched=false;
+        for (int i=0;i<120;++i) {
+            const auto hit=e.updateBreath(10000,own,targets,{});
+            touched=touched || std::find(hit.begin(),hit.end(),7)!=hit.end();
+            for (const auto& p:e.waterParticles()) if (p.active) {
+                assert(p.velocity.y==0.0f && near(p.position.y,own.center.y));
+            }
+        }
+        assert(touched);
+    }
+}
 void fleeing() {
     std::mt19937 random(7);
     const Point dir=FollowerEscape::randomDirection(random);
@@ -120,7 +162,7 @@ void fleeing() {
     assert(move.bounced && TransportNavigation::isClear(move.position,move.position,2,diagonal));
     assert(TransportNavigation::distance({-70,0},move.position)<=100.01f);
 }
-int main() { water();fleeing();std::cout<<"BreathEnemy: delay, swept water, walls, lifetime, resets and straight/random-reflection fleeing passed.\n"; }
+int main() { water();horizontalWater();fleeing();std::cout<<"BreathEnemy: horizontal water at all distances/heights, delay, swept hits, walls, lifetime, resets and straight/random-reflection fleeing passed.\n"; }
 '''.replace('ENEMY_CODE',enemy_logic())
 for project in root.glob('*.vcxproj*'):
     entries=[n.attrib.get('Include') for n in ET.parse(project).iter()]
