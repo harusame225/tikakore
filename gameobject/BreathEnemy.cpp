@@ -20,7 +20,8 @@ namespace
         180.0f, // particleSpeed: 水粒の速度（単位/秒）
         2.5f,   // particleRadius: 水粒の大きさ・接触半径
         0.20f,  // spreadRadians: 水流が左右へ広がる角度（片側、ラジアン）
-        3.0f    // followerDeathDelaySeconds: 被水から消滅までの秒数
+        3.0f,   // followerDeathDelaySeconds: 被水から消滅までの秒数
+        2.0f    // emissionHeight: 車体原点（地面）からの発射高さ。小さいほど低く飛ぶ
     };
 
     float lengthXZ(const Vector3& v) { return std::hypot(v.x, v.z); }
@@ -98,8 +99,9 @@ void BreathEnemy::emitWater(const GM31::GE::Collision::BoundingSphere& ownSphere
     const float angle = std::atan2(m_direction.z, m_direction.x) +
         std::uniform_real_distribution<float>(-spread, spread)(m_waterRandom);
     const float speed = std::max(config.particleSpeed, 0.0f);
-    // 車体前方の中央から噴射。接触判定も同じ水粒の移動線分を使う。
+    // 車体前方の低い位置から水平に噴射。接触判定も同じ水粒の移動線分を使う。
     particle.position = ownSphere.center + m_direction * ownSphere.radius;
+    particle.position.y = m_srt.pos.y + std::max(config.emissionHeight, 0.0f);
     particle.velocity = Vector3(std::cos(angle) * speed, 0.0f, std::sin(angle) * speed);
     particle.life = speed > 0 ? std::max(config.range - ownSphere.radius, 0.0f) / speed : 0;
     particle.initialLife = particle.life;

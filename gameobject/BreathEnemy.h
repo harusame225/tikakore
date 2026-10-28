@@ -14,6 +14,7 @@ struct BreathAttackSettings
     float particleRadius;
     float spreadRadians;
     float followerDeathDelaySeconds;
+    float emissionHeight; // 車体原点（地面）からの発射高さ
 };
 
 // 水に触れた車を逃走させる敵。通常敵の即死範囲攻撃は使わない。
