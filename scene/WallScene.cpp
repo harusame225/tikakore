@@ -14,6 +14,7 @@
 #include "../system/FollowerAttack.h"
 #include "Stage3.h"
 #include "Stage4.h"
+#include "Stage5.h"
 #include "../gameobject/WanderEnemy.h"
 #include	"../system/CShader.h"
 #include	"../system/MeshManager.h"
@@ -1284,7 +1285,7 @@ void WallScene::update(uint64_t deltatime)
 		return;
 	}
 
-	// デバッグ移動。0は床だけのテスト空間、1〜4は各階を初期状態から開始（タイトル・リザルトでは無効）。
+	// デバッグ移動。0はテスト空間、1〜5は各階を初期状態から開始（タイトル・リザルトでは無効）。
 	if (!ImGui::GetIO().WantCaptureKeyboard)
 	{
 		for (int stageNumber = 0; stageNumber <= FINAL_STAGE_NUMBER; ++stageNumber)
@@ -4369,6 +4370,11 @@ void WallScene::initializeStage3()
 void WallScene::initializeStage4()
 {
 	initializeStage(std::make_unique<Stage4>());
+}
+
+void WallScene::initializeStage5()
+{
+	initializeStage(std::make_unique<Stage5>());
 }
 
 // 配置はステージ別、タイマー・運搬・戦闘・隊列の初期化は共通。
