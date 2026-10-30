@@ -120,8 +120,10 @@ constexpr int DIK_0=11;
 constexpr int DIK_1=2;
 constexpr int DIK_RETURN = 28;
 constexpr int DIK_N = 49;
+constexpr int DIK_G = 34;
 struct CInputManager {
     bool down{}, triggered{}, cancel{};
+    bool gDown{}, gTriggered{};
     int digitDown{-1}, digitTriggered{-1};
     void setDigit(int digit) {digitTriggered = digit!=digitDown ? digit:-1;digitDown=digit;}
     bool mouseDown{}, mouseTriggered{};
@@ -133,7 +135,8 @@ struct CInputManager {
     int GetMouseY() const {return mouseY;}
     static CInputManager& GetInstance() { static CInputManager input; return input; }
     void setEnter(bool pressed) { triggered = pressed && !down; down = pressed; }
-    bool IsKeyTriggered(int key) const { return (key == DIK_RETURN && triggered) || (key == DIK_N && cancel) || (digitTriggered>=0 && digitTriggered<=5 && key==(digitTriggered==0 ? DIK_0 : DIK_1+digitTriggered-1)); }
+    void setG(bool pressed) { gTriggered=pressed && !gDown;gDown=pressed; }
+    bool IsKeyTriggered(int key) const { return (key == DIK_RETURN && triggered) || (key == DIK_N && cancel) || (key == DIK_G && gTriggered) || (digitTriggered>=0 && digitTriggered<=5 && key==(digitTriggered==0 ? DIK_0 : DIK_1+digitTriggered-1)); }
 };
 const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
 const Vector3 STAGE2_EXIT_POSITION(0,0,-450);
@@ -335,7 +338,42 @@ void checkFollowerCap() {
     assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
     std::cout<<"Follower cap passed: 49+3=50, full-cap delivery/timer, casualties/refill, stable IDs, all states, carry-over and reset.\n";
 }
+void checkGClear() {
+    auto& input=CInputManager::GetInstance();
+    input.setEnter(false);input.setDigit(-1);input.setMouse(false,0,0);
+    for(int floor=0;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) for(int phase=0;phase<3;++phase) {
+        WallScene scene;input.setG(false);assert(scene.startStage(floor));scene.m_floorIntro.reset();
+        scene.addCargo(1);++scene.m_totalCollectibleItemCount;
+        auto& cargo=*scene.m_collectibleItems.back();attachMinimum(cargo);scene.deliver(cargo,{-100,0,0});
+        assert(scene.getDeliveredItemCount()==1 && !scene.m_isResult);
+        if(phase==1) scene.m_floorIntro.start(scene.m_stageSettings.intro);
+        if(phase==2) scene.m_exitConfirmationOpen=true;
+        const auto time=scene.m_gameTimer.getRemainingMilliseconds();
+        input.setG(true);scene.updateControls(1000000);
+        assert(scene.m_isResult && scene.m_isClear && !scene.m_isTitle);
+        assert(std::string(scene.getResultTitle())==EXPECTED_CLEAR && scene.m_resultCollectedItemCount==1);
+        assert(!scene.m_floorIntro.isActive() && !scene.m_exitConfirmationOpen);
+        assert(scene.m_stageNumber==floor && scene.m_gameTimer.getRemainingMilliseconds()==time);
+        input.setG(true);scene.updateControls(1000000);
+        assert(scene.m_isResult && scene.m_isClear && scene.m_resultCollectedItemCount==1);
+        assert(scene.m_gameTimer.getRemainingMilliseconds()==time);
+    }
+    WallScene scene;scene.resetGame();input.setG(false);input.setG(true);scene.updateControls(0);
+    assert(scene.m_isTitle && !scene.m_isResult); // Title ignores G.
+    input.setG(false);scene.startStage(1);scene.m_floorIntro.reset();
+    ImGui::GetIO().WantCaptureKeyboard=true;input.setG(true);scene.updateControls(0);
+    assert(!scene.m_isResult); // Editing debug UI must not trigger the shortcut.
+    ImGui::GetIO().WantCaptureKeyboard=false;input.setG(true);scene.updateControls(0);
+    assert(!scene.m_isResult); // Holding a previously captured G does not count as a new press.
+    input.setG(false);input.setEnter(true);scene.updateControls(0);
+    assert(scene.m_isResult && !scene.m_isClear);
+    input.setEnter(false);input.setG(true);scene.updateControls(0);
+    assert(scene.m_isResult && !scene.m_isClear); // An existing result is not overwritten.
+    input.setG(false);
+    std::cout<<"G clear shortcut passed: all floors, paused overlays, partial collection, held key, title/result guards and UI capture.\n";
+}
 int main() {
+    checkGClear();
     checkFollowerCap();
     {
         WallScene healthScene;healthScene.startStage(1);healthScene.m_floorIntro.reset();

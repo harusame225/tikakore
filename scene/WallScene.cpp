@@ -1288,6 +1288,16 @@ void WallScene::update(uint64_t deltatime)
 	// デバッグ移動。0はテスト空間、1〜5は各階を初期状態から開始（タイトル・リザルトでは無効）。
 	if (!ImGui::GetIO().WantCaptureKeyboard)
 	{
+		// Gを押した瞬間に、現在の回収数でクリア画面へ切り替える。
+		if (CInputManager::GetInstance().IsKeyTriggered(DIK_G))
+		{
+			m_floorIntro.reset();
+			m_exitConfirmationOpen = false;
+			m_isResult = true;
+			m_isClear = true;
+			m_resultCollectedItemCount = getDeliveredItemCount();
+			return;
+		}
 		for (int stageNumber = 0; stageNumber <= FINAL_STAGE_NUMBER; ++stageNumber)
 		{
 			if (CInputManager::GetInstance().IsKeyTriggered(stageNumber == 0 ? DIK_0 : DIK_1 + stageNumber - 1))
