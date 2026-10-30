@@ -18,6 +18,8 @@ jobs:
         run: python3 tests/check_stage_initialization.py
       - name: Delivery, goal and follower carry-over
         run: python3 tests/check_delivery_rewards.py
+      - name: Result layout
+        run: python3 tests/check_result_layout.py
       - name: Transport and enemy navigation
         run: python3 tests/check_transport_navigation.py
       - name: WanderEnemy patrol and wall jumps

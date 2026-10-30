@@ -242,6 +242,7 @@ void completeDelivery(WallScene& scene, int required, int attached) {
         scene.m_followerCarStates[i].attachedCollectibleIndex = 0;
         scene.m_followerCarStates[i].isWaitingForRecall = false;
     }
+    const auto totalAddedBefore=scene.m_totalFollowersAdded;
     const auto noticeFollowersBefore=scene.m_deliveryRewardNotice.followers();
     const auto noticeSecondsBefore=scene.m_deliveryRewardNotice.seconds();
     const auto timerBefore=scene.m_gameTimer.getRemainingMilliseconds();
@@ -284,6 +285,7 @@ void completeDelivery(WallScene& scene, int required, int attached) {
     }
     for (int frame = 0; frame < 120; ++frame) scene.deliver(item, {});
     assert(scene.m_followerCars.size() == before + reward); // Reward only once.
+    assert(scene.m_totalFollowersAdded==totalAddedBefore+reward);
     assert(scene.m_deliveryRewardNotice.followers()==noticeFollowersBefore+reward);
     assert(scene.m_deliveryRewardNotice.seconds()==noticeSecondsBefore+
         (scene.m_gameTimer.getRemainingMilliseconds()-timerBefore)/1000);
@@ -299,7 +301,7 @@ void checkFollowerCap() {
     WallScene capped;capped.resetProgress(0,1);
     capped.m_isTitle=false;capped.m_gameTimer.start();
     capped.spawnFollowerCars(29,capped.m_playerRespawnPosition,{},true);
-    assert(capped.getLivingFollowerCount()==49);
+    assert(capped.getLivingFollowerCount()==49 && capped.m_totalFollowersAdded==0);
     // Every living state counts, including cars away from the player's formation.
     capped.m_followerCarStates[12].isWaitingForRecall=true;
     capped.m_followerCarStates[13].attachedCollectibleIndex=0;
@@ -309,18 +311,20 @@ void checkFollowerCap() {
     auto* original=capped.m_followerCars[14].get();
     completeDelivery(capped,3,4);
     assert(capped.getLivingFollowerCount()==50 && capped.m_deliveryRewardNotice.followers()==1);
+    assert(capped.m_totalFollowersAdded==1);
     capped.m_deliveryRewardNotice.reset();
     const auto timeBefore=capped.m_gameTimer.getRemainingMilliseconds();
     completeDelivery(capped,7,10);
     assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
     assert(capped.m_deliveryRewardNotice.followers()==0 && capped.m_deliveryRewardNotice.followerOpacity()==0);
+    assert(capped.m_totalFollowersAdded==1);
     assert(capped.m_gameTimer.getRemainingMilliseconds()==timeBefore+Timer::getSettings().deliveryBonusSeconds*1000);
     // Dead slots are kept for stable IDs, but they no longer consume the living cap.
     for(int i:{20,35,48}) capped.m_followerCars[i].reset();
-    assert(capped.getLivingFollowerCount()==47);
+    assert(capped.getLivingFollowerCount()==47 && capped.m_totalFollowersAdded==1);
     completeDelivery(capped,7,10);
     assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==53);
-    assert(capped.m_deliveryRewardNotice.followers()==3);
+    assert(capped.m_deliveryRewardNotice.followers()==3 && capped.m_totalFollowersAdded==4);
     for(int i:{20,35,48}) assert(!capped.m_followerCars[i]);
     assert(capped.m_followerCars[14].get()==original);
     assert(capped.m_followerCarStates[12].isWaitingForRecall);
@@ -330,7 +334,8 @@ void checkFollowerCap() {
     // Carry-over compacts dead slots and keeps all 50 survivors; new games start at 20.
     assert(capped.startStage(5,true));
     assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
-    capped.resetGame();assert(capped.getLivingFollowerCount()==20);
+    assert(capped.m_totalFollowersAdded==4);
+    capped.resetGame();assert(capped.getLivingFollowerCount()==20 && capped.m_totalFollowersAdded==0);
     // Even a large direct spawn request is bounded before reserving memory.
     capped.spawnFollowerCars(std::numeric_limits<int>::max(),{}, {},false);
     assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
@@ -530,10 +535,10 @@ int main() {
     for(const int casualties:{0,2}) {
         nextStage.resetGame();assert(nextStage.m_isTitle);
         assert(nextStage.startStage(1));
-        size_t living=20;
+        size_t living=20, addedTotal=0;
         for(int floor=1;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) {
             assert(nextStage.m_stageNumber==floor && !nextStage.m_isResult);
-            assert(nextStage.getLivingFollowerCount()==living);
+            assert(nextStage.getLivingFollowerCount()==living && nextStage.m_totalFollowersAdded==addedTotal);
             assert(nextStage.getDeliveredItemCount()==0);
             assert(nextStage.m_totalCollectibleItemCount==itemCounts[floor-1]+enemyCounts[floor-1]);
             assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000);
@@ -543,6 +548,7 @@ int main() {
             auto pose=nextStage.m_player->getSRT();pose.pos=nextStage.m_stageExitPosition;nextStage.m_player->setSRT(pose);
             assert(!nextStage.tryFinishGame());
             pose.pos=nextStage.m_playerRespawnPosition;nextStage.m_player->setSRT(pose);
+            const auto livingBeforeDeliveries=living;
             for(size_t i=0;i<itemCounts[floor-1];++i) {
                 auto& cargo=*nextStage.m_collectibleItems[i];attachMinimum(cargo);nextStage.deliver(cargo,{-100,0,0});
             }
@@ -552,7 +558,9 @@ int main() {
             }
             living=std::min(static_cast<size_t>(WallScene::FOLLOWER_CAR_MAX_COUNT),
                 living+itemCounts[floor-1]*normalRequired+enemyCounts[floor-1]*enemyRequired);
+            addedTotal+=living-livingBeforeDeliveries;
             assert(nextStage.getLivingFollowerCount()==living && nextStage.isStageExitUnlocked());
+            assert(nextStage.m_totalFollowersAdded==addedTotal);
             assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000+
                 (itemCounts[floor-1]+enemyCounts[floor-1])*bonusMilliseconds);
             assert(!nextStage.tryFinishGame()); // Collection alone never advances a floor.
@@ -808,7 +816,7 @@ state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
      "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_followerCars", "m_enemies",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
-     "m_totalCollectibleItemCount", "m_resultCollectedItemCount"))
+     "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_totalFollowersAdded"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
 state_declarations += "\n" + block(header, "struct FollowerCarState") + ";\n"
 state_declarations += "\n".join(declaration(name) for name in ("m_followerCarStates", "m_followerAvoidSides"))

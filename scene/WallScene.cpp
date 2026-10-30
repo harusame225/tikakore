@@ -2454,7 +2454,9 @@ void WallScene::update(uint64_t deltatime)
 		const auto followersBeforeReward = m_followerCars.size();
 		spawnFollowerCars(requiredFollowerCount,
 			m_playerRespawnPosition, collectibleSrt.rot, true);
-		m_deliveryRewardNotice.add(m_followerCars.size() - followersBeforeReward,
+		const size_t addedFollowers = m_followerCars.size() - followersBeforeReward;
+		m_totalFollowersAdded += addedFollowers;
+		m_deliveryRewardNotice.add(addedFollowers,
 			(m_gameTimer.getRemainingMilliseconds() - timerBeforeReward) / 1000);
 	}
 
@@ -3066,6 +3068,7 @@ bool WallScene::startStage(int stageNumber, bool carryFollowers)
 	if (stageNumber < 0 || stageNumber > FINAL_STAGE_NUMBER) return false;
 	const auto initialize = m_stageInitializers[stageNumber];
 	if (!initialize) return false;
+	if (!carryFollowers) m_totalFollowersAdded = 0;
 	// 消滅済みの空き枠は引き継がず、生存台数で新しい隊列を作る。
 	m_stageStartingFollowerCount = carryFollowers
 		? static_cast<int>(getLivingFollowerCount()) : FOLLOWER_CAR_INITIAL_COUNT;
@@ -3117,6 +3120,49 @@ void WallScene::respondToStageExitConfirmation(bool proceed)
 	}
 }
 
+void WallScene::drawResult()
+{
+	if (!m_resultDisplayTextRenderer) return;
+	const float width = static_cast<float>(Application::GetWidth());
+	const float height = static_cast<float>(Application::GetHeight());
+	// 1280×720を基準に、全て同じ書体・大きさ・中央揃えで表示する。
+	const float fontSize = std::max(1.0f, 48.0f * std::min(width / 1280.0f, height / 720.0f));
+	if (m_resultDisplayFontSize != fontSize)
+	{
+		FontData font;
+		font.font = FontList::FontName::Google;
+		font.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
+		font.fontSize = fontSize;
+		font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
+		font.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
+		font.Color = D2D1::ColorF(D2D1::ColorF::White);
+		m_resultDisplayTextRenderer->SetFont(font);
+		m_resultDisplayFontSize = fontSize;
+	}
+	m_resultDisplayTextRenderer->DrawFadedOverlay("", D2D1::RectF(0, 0, width, height), 0.0f, 1.0f);
+	const auto drawText = [&](const std::string& text, float left, float top, float right, float bottom)
+	{
+		m_resultDisplayTextRenderer->DrawString(text,
+			D2D1::RectF(width * left, height * top, width * right, height * bottom),
+			D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+	};
+	const char* resultTitle = m_isClear ? "クリア" :
+		((m_player && m_player->isDead()) || getLivingFollowerCount() == 0 ? "ゲームオーバー" :
+			(m_gameTimer.hasExpired() ? "タイムアップ" : "FINISHED"));
+	drawText(resultTitle, 0.0f, 0.02f, 1.0f, 0.16f);
+	const std::array<std::string, 3> labels{"回収数", "残り時間", "増やした仲間"};
+	const std::array<std::string, 3> values{
+		std::to_string(m_resultCollectedItemCount) + "/" + std::to_string(m_totalCollectibleItemCount),
+		m_gameTimer.getDisplayText(), std::to_string(m_totalFollowersAdded)};
+	for (size_t column = 0; column < labels.size(); ++column)
+	{
+		const float left = 0.02f + static_cast<float>(column) * 0.33f;
+		drawText(labels[column], left, 0.27f, left + 0.30f, 0.40f);
+		drawText(values[column], left, 0.41f, left + 0.30f, 0.55f);
+	}
+	drawText("ENTERでタイトルへ", 0.0f, 0.86f, 1.0f, 0.98f);
+}
+
 void WallScene::draw(uint64_t deltatime)
 {
     // タイトル・開始演出・リザルトでは通常光に戻す。点滅の時計はゲーム更新と共に止まる。
@@ -3130,23 +3176,7 @@ void WallScene::draw(uint64_t deltatime)
 	// 全回収・フォロワー全滅・時間切れ・Enterによる終了のリザルトを表示する。
 	if (m_isResult)
 	{
-		drawTimer();
-		if (m_resultTextRenderer)
-		{
-			const float width = static_cast<float>(Application::GetWidth());
-			const float height = static_cast<float>(Application::GetHeight());
-			const char* resultTitle = m_isClear ? "	クリア" :
-				((m_player && m_player->isDead()) || getLivingFollowerCount() == 0 ? "ゲームオーバー" :
-					(m_gameTimer.hasExpired() ? "タイムアップ" : "FINISHED"));
-			const std::string resultText = std::string("リザルト\n\n") +
-				resultTitle + "\n\n回収数: " +
-				std::to_string(m_resultCollectedItemCount) + "/" +
-				std::to_string(m_totalCollectibleItemCount) +
-				"\n\nENTERでタイトルへ";
-			m_resultTextRenderer->DrawString(resultText,
-				D2D1::RectF(0.0f, height * 0.25f, width, height),
-				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
-		}
+		drawResult();
 		return;
 	}
 
@@ -4237,6 +4267,15 @@ void WallScene::init()
 	{
 		m_resultTextRenderer.reset();
 	}
+	// リザルト専用。階層移動の確認表示とは別に、画面サイズに合わせて調整する。
+	FontData resultDisplayFont = resultFont;
+	resultDisplayFont.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
+	m_resultDisplayTextRenderer = std::make_unique<DirectWrite>(resultDisplayFont);
+	if (FAILED(m_resultDisplayTextRenderer->Init(Renderer::GetSwapChain())))
+	{
+		m_resultDisplayTextRenderer.reset();
+	}
+	m_resultDisplayFontSize = resultDisplayFont.fontSize;
 
 	// 開始表示専用のフォント。文字サイズは各階の設定を初回描画時に適用する。
 	m_floorIntroTextRenderer = std::make_unique<DirectWrite>(resultFont);
@@ -4769,6 +4808,7 @@ void WallScene::dispose()
 	m_timerRewardTextRenderer.reset();
 	m_followerRewardTextRenderer.reset();
 	m_floorIntroTextRenderer.reset();
+	m_resultDisplayTextRenderer.reset();
 	if (m_collectionProgressTextRenderer)
 	{
 		m_collectionProgressTextRenderer->Shutdown();
