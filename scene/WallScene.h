@@ -68,6 +68,7 @@ public:
 
 private:
 	void drawTimer();
+	void drawResult();
     void drawPlayerHealth();
     void updatePlayerContactDamage(const GM31::GE::Collision::BoundingSphere& beforePlayer,
         const std::vector<TransportNavigation::Wall>& walls);
@@ -139,12 +140,16 @@ private:
 	float m_floorIntroFontSize{0.0f};
 	size_t m_totalCollectibleItemCount{};
 	size_t m_resultCollectedItemCount{};
+	// プレイ開始から運搬報酬で実際に追加した台数。初期車両・階層移動時の再配置は含めない。
+	size_t m_totalFollowersAdded{};
+	float m_resultDisplayFontSize{0.0f};
 	std::unique_ptr<DirectWrite> m_timerTextRenderer;
 	std::unique_ptr<DirectWrite> m_timerRewardTextRenderer;
 	std::unique_ptr<DirectWrite> m_followerRewardTextRenderer;
 	std::unique_ptr<DirectWrite> m_followerCountTextRenderer;
 	std::unique_ptr<DirectWrite> m_collectionProgressTextRenderer;
 	std::unique_ptr<DirectWrite> m_resultTextRenderer;
+	std::unique_ptr<DirectWrite> m_resultDisplayTextRenderer;
 	std::unique_ptr<DirectWrite> m_floorIntroTextRenderer;
 	std::unique_ptr<CSprite> m_titleSprite;
 	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;
