@@ -3338,9 +3338,6 @@ void WallScene::draw(uint64_t deltatime)
 					proceed == m_exitConfirmationProceed ? ">【" + label + "】<" : "【" + label + "】",
 					rect, D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 			}
-			m_resultTextRenderer->DrawString("W/Sで選択　ENTERで決定",
-				D2D1::RectF(0.0f, height * 0.84f, width, height * 0.96f),
-				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 		}
 		return;
 	}

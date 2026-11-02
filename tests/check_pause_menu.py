@@ -139,10 +139,9 @@ int main(){
             auto& confirmation=*scene.m_resultTextRenderer;confirmation.draws.clear();
             scene.m_exitConfirmationProceed=proceed;scene.drawExitConfirmation();
             const auto& lines=confirmation.draws;
-            assert(lines.size()==4 && lines[0].text=="地下2階へ進みますか？");
+            assert(lines.size()==3 && lines[0].text=="地下2階へ進みますか？");
             assert(lines[1].text==(proceed?">【進む】<":"【進む】"));
             assert(lines[2].text==(proceed?"【戻る】":">【戻る】<"));
-            assert(lines[3].text=="W/Sで選択　ENTERで決定");
             for(size_t row=0;row<lines.size();++row){
                 const auto r=lines[row].rect;
                 assert(near((r.left+r.right)*.5f,static_cast<float>(size[0])*.5f));
