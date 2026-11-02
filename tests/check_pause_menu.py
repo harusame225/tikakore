@@ -18,7 +18,11 @@ for marker in ('if (!ImGui::GetIO().WantCaptureKeyboard)', 'if (m_floorIntro.isA
                'updateAttachedFollowerAttacks(', 'm_collisionParticles.Update('):
     assert pause < update.index(marker), marker
 draw = block(scene, 'void WallScene::draw(')
-assert 'if (m_exitConfirmationOpen && !m_isPaused)' in draw
+assert 'if (m_exitConfirmationOpen && !m_isPaused)' not in draw
+confirmation_at = draw.index('else if (m_exitConfirmationOpen) drawStageExitConfirmation();')
+for marker in ('m_field->draw(', 'drawTimer();', 'drawCollectionProgress();', 'drawFollowerCount();', 'drawPlayerHealth();', 'drawDeliveryRewards();'):
+    assert draw.index(marker) < confirmation_at, marker
+assert draw.index('if (m_isPaused) drawPauseMenu();') < confirmation_at
 assert draw.index('m_field->draw(') < draw.index('if (m_isPaused) drawPauseMenu();')
 assert 'else drawFloorIntro();' in draw
 
@@ -32,7 +36,6 @@ harness = r'''
 #include <string>
 #include <vector>
 struct D2D1_RECT_F {float left,top,right,bottom;};
-D2D1_RECT_F getExitConfirmationButtonRect(float,float,bool);
 namespace D2D1 {
     D2D1_RECT_F RectF(float l,float t,float r,float b){return {l,t,r,b};}
     struct ColorF {enum Enum {White};Enum value;ColorF(Enum v):value(v){}};
@@ -51,14 +54,15 @@ struct DirectWrite {
     FontData font;
     int fontChanges{};
     std::vector<Draw> draws;
+    std::vector<std::string> operations;
     D2D1_RECT_F background{};
     float backgroundOpacity{};
     void SetFont(FontData f){font=f;++fontChanges;}
     void DrawString(const std::string& s,D2D1_RECT_F r,int options,bool shadow){
-        assert(options==D2D1_DRAW_TEXT_OPTIONS_NONE && shadow);draws.push_back({s,r});
+        assert(options==D2D1_DRAW_TEXT_OPTIONS_NONE && shadow);draws.push_back({s,r});operations.push_back("text");
     }
     void DrawFadedOverlay(const std::string& s,D2D1_RECT_F r,float text,float opacity){
-        assert(s.empty() && text==0);background=r;backgroundOpacity=opacity;
+        assert(s.empty() && text==0);background=r;backgroundOpacity=opacity;operations.push_back("overlay");
     }
 };
 struct Application {
@@ -80,11 +84,7 @@ struct WallScene {
     bool m_exitConfirmationOpen=true,m_isPaused{},m_exitConfirmationProceed=true;
     int m_stageNumber=1;
     std::unique_ptr<DirectWrite> m_resultTextRenderer=std::make_unique<DirectWrite>();
-    void drawTimer(){} void drawCollectionProgress(){} void drawFollowerCount(){}
-    void drawPlayerHealth(){} void drawDeliveryRewards(){}
-    void drawExitConfirmation(){
-CONFIRMATION_DRAW
-    }
+    void drawStageExitConfirmation();
     void drawPauseMenu();
     void drawResult();
 };
@@ -137,8 +137,15 @@ int main(){
         // The actual exit-confirmation drawing reflects keyboard selection, not a stationary cursor.
         for(bool proceed:{true,false}){
             auto& confirmation=*scene.m_resultTextRenderer;confirmation.draws.clear();
-            scene.m_exitConfirmationProceed=proceed;scene.drawExitConfirmation();
+            confirmation.operations.clear();
+            scene.m_exitConfirmationProceed=proceed;scene.drawStageExitConfirmation();
             const auto& lines=confirmation.draws;
+            assert(confirmation.operations==std::vector<std::string>({"overlay","text","text","text"}));
+            assert(near(confirmation.backgroundOpacity,.65f));
+            const auto bg=confirmation.background;
+            assert(bg.left==0 && bg.top==0 && bg.right==size[0] && bg.bottom==size[1]);
+            renderer.draws.clear();scene.drawPauseMenu();
+            assert(confirmation.backgroundOpacity==renderer.backgroundOpacity);
             assert(lines.size()==3 && lines[0].text=="地下2階へ進みますか？");
             assert(lines[1].text==(proceed?">【進む】<":"【進む】"));
             assert(lines[2].text==(proceed?"【戻る】":">【戻る】<"));
@@ -151,11 +158,12 @@ int main(){
         }
     }
     WallScene absent;absent.m_resultDisplayTextRenderer.reset();absent.drawPauseMenu();
+    absent.m_resultTextRenderer.reset();absent.drawStageExitConfirmation();
 }
-'''.replace('CONFIRMATION_DRAW', block(draw, 'if (m_exitConfirmationOpen && !m_isPaused)'))
+'''
 harness = harness.replace('FUNCTIONS', '\n'.join(block(scene, marker) for marker in (
     'D2D1_RECT_F getPauseMenuButtonRect', 'D2D1_RECT_F getExitConfirmationButtonRect', 'bool containsExitConfirmationButton',
-    'void WallScene::drawPauseMenu()', 'void WallScene::drawResult()')))
+    'void WallScene::drawPauseMenu()', 'void WallScene::drawResult()', 'void WallScene::drawStageExitConfirmation()')))
 with tempfile.TemporaryDirectory(prefix='pause-menu-') as temporary:
     directory = Path(temporary)
     source = directory / 'check.cpp'
@@ -169,4 +177,4 @@ with tempfile.TemporaryDirectory(prefix='pause-menu-') as temporary:
             text, *values = line.split('\t')
             records.append(dict(text=text, rect=list(map(float, values[:4])), fontSize=float(values[4])))
         Path(os.environ['PAUSE_LAYOUT_CAPTURE']).write_text(json.dumps(records, ensure_ascii=False, indent=2))
-print('Pause menu passed: update freeze boundary, centered result font, dimming, selection marks, shared hit boxes and six resolutions.')
+print('Pause menu passed: update freeze boundary, centered result font, dimming, selection marks, shared hit boxes, confirmation overlay order/opacity and six resolutions.')

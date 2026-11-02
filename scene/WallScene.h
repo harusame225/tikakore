@@ -104,6 +104,7 @@ private:
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
 	void drawStageExit();
+	void drawStageExitConfirmation();
 	void drawFloorIntro();
 	void respondToStageExitConfirmation(bool proceed);
 	// 地下1階→2階→3階→4階→5階の順に進む。
