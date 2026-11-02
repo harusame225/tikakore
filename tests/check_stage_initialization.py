@@ -178,7 +178,8 @@ COLLECTIBLE_TIMER_UPDATE
     void initializeStage3();
     void initializeStage4();
     void initializeStage5();
-    void initializeStage(std::unique_ptr<Stage>);
+    void initializeStage(std::unique_ptr<Stage>, bool chooseReflection=true);
+    void restartCurrentStage();
     bool startStage(int, bool carryFollowers = false);
     size_t getLivingFollowerCount() const;
     void spawnFollowerCars(int, const Vector3&, const Vector3&, bool);
@@ -584,6 +585,24 @@ void checkWaterEscapeLifecycle() {
 }
 
 int main() {
+    // Retry the real initializer on every floor and reflection, retaining the floor-entry checkpoint.
+    for(int floor=0;floor<=5;++floor) for(int pattern=0;pattern<4;++pattern) {
+        WallScene retry;chooseNextReflection(retry,pattern);assert(retry.startStage(floor));
+        retry.m_stageStartingFollowerCount=31;retry.m_stageStartingFollowersAdded=11;
+        retry.m_totalFollowersAdded=18;retry.m_isPaused=true;
+        retry.m_followerCars[0].reset();
+        const auto position=retry.m_playerRespawnPosition;
+        const auto random=retry.m_stageRandom;
+        retry.restartCurrentStage();
+        assert(retry.m_stageNumber==floor && !retry.m_isPaused && !retry.m_isTitle && !retry.m_isResult);
+        assert(retry.m_stageReflection==static_cast<StageReflection>(pattern) && retry.m_stageRandom==random);
+        sameXZ(position,retry.m_playerRespawnPosition);
+        assert(retry.getLivingFollowerCount()==(floor==0?20:31));
+        assert(retry.m_totalFollowersAdded==11);
+        assert(retry.m_floorIntro.isActive()==(floor!=0));
+        checkMirroredInitialization(retry,pattern);
+    }
+
     checkWaterEscapeLifecycle();
     // Empty test floor also clears objects left by a populated floor.
     for (int previous=1;previous<=WallScene::FINAL_STAGE_NUMBER;++previous) {
@@ -845,7 +864,7 @@ int main() {
 '''
 names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COUNT",
          "BREAKABLE_WALL_FIRST_INDEX", "WALLNUM", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "COLLECTIBLE_ITEM_COUNT",
-         "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount",
+         "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY",
          "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
          "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_totalFollowersAdded", "m_isTopDownCamera",
          "m_pendingTopDownCameraWheelSteps", "m_topDownCameraAngleDegrees", "m_playerRespawnPosition",
@@ -871,7 +890,7 @@ configuration += "\n" + block(read("gameobject/player.cpp"), "const PlayerThrowS
 configuration += "\n" + block(read("gameobject/player.cpp"), "float player::getFollowerEscapeSpeedMultiplier")
 methods = "\n".join(block(scene, marker) for marker in
     ("void WallScene::updatePlayerContactDamage", "void WallScene::resetGame()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
-     "void WallScene::initializeStage(", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
+     "void WallScene::initializeStage(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"

@@ -1214,6 +1214,14 @@ namespace {
 		return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 	}
 
+	// リザルトと同じ48サイズ。描画とマウス判定で中央揃えの矩形を共有する。
+	D2D1_RECT_F getPauseMenuButtonRect(float width, float height, int selection)
+	{
+		const float centerY = height * (0.37f + 0.18f * static_cast<float>(selection));
+		return D2D1::RectF(width * 0.25f, centerY - height * 0.06f,
+			width * 0.75f, centerY + height * 0.06f);
+	}
+
 }
 
 WallScene::WallScene()
@@ -1284,6 +1292,9 @@ void WallScene::update(uint64_t deltatime)
 		// タイトル中はゲームを更新しない
 		return;
 	}
+
+	// 開閉・決定したフレームもゲームへ入力を渡さず、全てのゲーム更新より先に止める。
+	if (updatePauseMenu()) return;
 
 	// デバッグ移動。0はテスト空間、1〜5は各階を初期状態から開始（タイトル・リザルトでは無効）。
 	if (!ImGui::GetIO().WantCaptureKeyboard)
@@ -3069,6 +3080,7 @@ bool WallScene::startStage(int stageNumber, bool carryFollowers)
 	const auto initialize = m_stageInitializers[stageNumber];
 	if (!initialize) return false;
 	if (!carryFollowers) m_totalFollowersAdded = 0;
+	m_stageStartingFollowersAdded = m_totalFollowersAdded;
 	// 消滅済みの空き枠は引き継がず、生存台数で新しい隊列を作る。
 	m_stageStartingFollowerCount = carryFollowers
 		? static_cast<int>(getLivingFollowerCount()) : FOLLOWER_CAR_INITIAL_COUNT;
@@ -3085,7 +3097,7 @@ bool WallScene::startStage(int stageNumber, bool carryFollowers)
 
 bool WallScene::tryFinishGame(bool requestedByPlayer)
 {
-	if (m_isTitle || m_floorIntro.isActive()) return false;
+	if (m_isTitle || m_isPaused || m_floorIntro.isActive()) return false;
 	if (m_isResult) return true;
 	// テスト空間は時間切れ・フォロワー0台・出口で終了しない。Enter終了は共通。
 	if (m_stageNumber == 0 && !requestedByPlayer) return false;
@@ -3117,6 +3129,105 @@ void WallScene::respondToStageExitConfirmation(bool proceed)
 	for (int nextStage = m_stageNumber + 1; nextStage <= FINAL_STAGE_NUMBER; ++nextStage)
 	{
 		if (startStage(nextStage, true)) return;
+	}
+}
+
+bool WallScene::updatePauseMenu()
+{
+	auto& input = CInputManager::GetInstance();
+	const auto& io = ImGui::GetIO();
+	if (!io.WantCaptureKeyboard && input.IsKeyTriggered(DIK_ESCAPE))
+	{
+		m_isPaused = !m_isPaused;
+		m_pauseMenuSelection = 0;
+		m_pauseMouseX = input.GetMouseX();
+		m_pauseMouseY = input.GetMouseY();
+		m_pendingTopDownCameraWheelSteps = 0.0f;
+		return true;
+	}
+	if (!m_isPaused) return false;
+	m_pendingTopDownCameraWheelSteps = 0.0f;
+
+	// 動かしていないカーソルでW/Sの選択が上書きされないようにする。
+	const int mouseX = input.GetMouseX();
+	const int mouseY = input.GetMouseY();
+	const bool mouseMoved = mouseX != m_pauseMouseX || mouseY != m_pauseMouseY;
+	m_pauseMouseX = mouseX;
+	m_pauseMouseY = mouseY;
+	const bool clicked = !io.WantCaptureMouse &&
+		input.IsMouseTriggered(CInputManager::MOUSE_LEFT);
+	bool clickedButton = false;
+	if (!io.WantCaptureMouse && (mouseMoved || clicked))
+	{
+		for (int selection = 0; selection < 3; ++selection)
+		{
+			if (containsExitConfirmationButton(getPauseMenuButtonRect(
+				static_cast<float>(Application::GetWidth()), static_cast<float>(Application::GetHeight()), selection),
+				static_cast<float>(mouseX), static_cast<float>(mouseY)))
+			{
+				m_pauseMenuSelection = selection;
+				clickedButton = clicked;
+				break;
+			}
+		}
+	}
+	if (!io.WantCaptureKeyboard && !clickedButton)
+	{
+		if (input.IsKeyTriggered(DIK_W)) m_pauseMenuSelection = (m_pauseMenuSelection + 2) % 3;
+		else if (input.IsKeyTriggered(DIK_S)) m_pauseMenuSelection = (m_pauseMenuSelection + 1) % 3;
+	}
+	if (clickedButton || (!io.WantCaptureKeyboard && input.IsKeyTriggered(DIK_RETURN)))
+	{
+		switch (m_pauseMenuSelection)
+		{
+		case 0: m_isPaused = false; break;
+		case 1: restartCurrentStage(); break;
+		case 2: resetGame(); break;
+		}
+	}
+	return true;
+}
+
+void WallScene::restartCurrentStage()
+{
+	if (!m_stage) return;
+	// 現在の階の報酬・消滅だけを戻し、前の階までの増加数と入場時の台数・反転配置を保つ。
+	m_totalFollowersAdded = m_stageStartingFollowersAdded;
+	initializeStage(std::move(m_stage), false);
+	m_isTitle = false;
+	if (m_stageNumber != 0)
+	{
+		m_floorIntro.start(m_stageSettings.intro);
+		m_gameTimer.start();
+	}
+}
+
+void WallScene::drawPauseMenu()
+{
+	if (!m_resultDisplayTextRenderer) return;
+	const float width = static_cast<float>(Application::GetWidth());
+	const float height = static_cast<float>(Application::GetHeight());
+	const float fontSize = std::max(1.0f, 48.0f * std::min(width / 1280.0f, height / 720.0f));
+	if (m_resultDisplayFontSize != fontSize)
+	{
+		FontData font;
+		font.font = FontList::FontName::Google;
+		font.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
+		font.fontSize = fontSize;
+		font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
+		font.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
+		font.Color = D2D1::ColorF(D2D1::ColorF::White);
+		m_resultDisplayTextRenderer->SetFont(font);
+		m_resultDisplayFontSize = fontSize;
+	}
+	m_resultDisplayTextRenderer->DrawFadedOverlay("", D2D1::RectF(0, 0, width, height), 0.0f, 0.65f);
+	const std::array<std::string, 3> labels{ "続ける", "やり直す", "タイトルに戻る" };
+	for (int selection = 0; selection < 3; ++selection)
+	{
+		const std::string text = selection == m_pauseMenuSelection
+			? "> " + labels[selection] + " <" : labels[selection];
+		m_resultDisplayTextRenderer->DrawString(text, getPauseMenuButtonRect(width, height, selection),
+			D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 	}
 }
 
@@ -3180,7 +3291,7 @@ void WallScene::draw(uint64_t deltatime)
 		return;
 	}
 
-	if (m_exitConfirmationOpen)
+	if (m_exitConfirmationOpen && !m_isPaused)
 	{
 		drawTimer();
 		drawCollectionProgress();
@@ -3788,7 +3899,8 @@ void WallScene::draw(uint64_t deltatime)
 	drawFollowerCount();
 	drawPlayerHealth();
 	drawDeliveryRewards();
-	drawFloorIntro();
+	if (m_isPaused) drawPauseMenu();
+	else drawFloorIntro();
 }
 
 void WallScene::drawFloorIntro()
@@ -4376,7 +4488,7 @@ void WallScene::init()
 
 	// ImGuiがホイール入力を更新した直後に保存し、次のゲーム更新で1度だけ使う。
 	DebugUI::RedistDebugFunction([this]() {
-		m_pendingTopDownCameraWheelSteps = m_isTopDownCamera
+		m_pendingTopDownCameraWheelSteps = m_isTopDownCamera && !m_isPaused
 			? ImGui::GetIO().MouseWheel
 			: 0.0f;
 		});
@@ -4427,13 +4539,17 @@ void WallScene::initializeStage5()
 }
 
 // 配置はステージ別、タイマー・運搬・戦闘・隊列の初期化は共通。
-void WallScene::initializeStage(std::unique_ptr<Stage> stage)
+void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflection)
 {
 	m_floorIntro.reset();
 	m_stage = std::move(stage);
 	// 入場・再挑戦・デバッグ移動ごとに一度だけ、各25%で配置を選ぶ。
-	m_stageReflection = static_cast<StageReflection>(
-		std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
+	// ポーズからのやり直しは、直前と同じマップの向きで再開する。
+	if (chooseReflection)
+	{
+		m_stageReflection = static_cast<StageReflection>(
+			std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
+	}
 	m_stageSettings = reflectStageSettings(m_stage->getSettings(), m_stageReflection);
 	const StageSettings& stageSettings = m_stageSettings;
 	m_stageNumber = stageSettings.number;
@@ -4444,6 +4560,10 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage)
 	m_isTitle = true;
 	m_isResult = false;
 	m_isClear = false;
+	m_isPaused = false;
+	m_pauseMenuSelection = 0;
+	m_pauseMouseX = 0;
+	m_pauseMouseY = 0;
 	m_totalCollectibleItemCount = 0;
 	m_resultCollectedItemCount = 0;
 	m_gameTimer.reset();

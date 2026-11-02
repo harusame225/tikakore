@@ -69,6 +69,9 @@ public:
 private:
 	void drawTimer();
 	void drawResult();
+	bool updatePauseMenu();
+	void drawPauseMenu();
+	void restartCurrentStage();
     void drawPlayerHealth();
     void updatePlayerContactDamage(const GM31::GE::Collision::BoundingSphere& beforePlayer,
         const std::vector<TransportNavigation::Wall>& walls);
@@ -96,7 +99,7 @@ private:
 	void initializeStage3();
 	void initializeStage4();
 	void initializeStage5();
-	void initializeStage(std::unique_ptr<Stage> stage);
+	void initializeStage(std::unique_ptr<Stage> stage, bool chooseReflection = true);
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
@@ -123,6 +126,7 @@ private:
 	std::mt19937 m_stageRandom{ std::random_device{}() };
 	int m_stageNumber{ START_STAGE_NUMBER };
 	int m_stageStartingFollowerCount{ FOLLOWER_CAR_INITIAL_COUNT };
+	size_t m_stageStartingFollowersAdded{};
 	Vector3 m_stageExitPosition{150.0f, 0.0f, -250.0f};
 	float m_stageExitRadius{32.0f};
 	bool m_exitConfirmationOpen{ false };
@@ -134,6 +138,10 @@ private:
 	bool m_isTitle = true;
 	bool m_isResult{ false };
 	bool m_isClear{ false };
+	bool m_isPaused{ false };
+	int m_pauseMenuSelection{ 0 };
+	int m_pauseMouseX{};
+	int m_pauseMouseY{};
 	Timer m_gameTimer;
 	DeliveryRewardNotice m_deliveryRewardNotice;
 	FloorIntro m_floorIntro;
