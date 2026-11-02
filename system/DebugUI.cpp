@@ -1,5 +1,45 @@
 #include "DebugUI.h"
 
+namespace
+{
+    // Keep ImGui input in native client pixels, then render into the fixed game back buffer.
+    // This backend predates DisplayFramebufferScale support.
+    void RenderAtGameResolution(ImDrawData* data)
+    {
+        if (!data || data->DisplaySize.x <= 0 || data->DisplaySize.y <= 0 ||
+            Application::GetWidth() == 0 || Application::GetHeight() == 0) return;
+        const float scaleX = static_cast<float>(Application::GetWidth()) / data->DisplaySize.x;
+        const float scaleY = static_cast<float>(Application::GetHeight()) / data->DisplaySize.y;
+        const ImVec2 displayPos = data->DisplayPos;
+        const ImVec2 displaySize = data->DisplaySize;
+        const ImVec2 framebufferScale = data->FramebufferScale;
+        const auto scaleDrawData = [&](float x, float y)
+        {
+            for (int list = 0; list < data->CmdListsCount; ++list)
+                for (auto& vertex : data->CmdLists[list]->VtxBuffer)
+                {
+                    vertex.pos.x *= x;
+                    vertex.pos.y *= y;
+                }
+            data->ScaleClipRects(ImVec2(x, y));
+            data->DisplayPos.x *= x;
+            data->DisplayPos.y *= y;
+            data->DisplaySize.x *= x;
+            data->DisplaySize.y *= y;
+        };
+        scaleDrawData(scaleX, scaleY);
+        data->FramebufferScale = ImVec2(1, 1);
+        ImGui_ImplDX11_RenderDrawData(data);
+        // Restore the CPU data for any later consumer of ImGui draw data.
+        scaleDrawData(1.0f / scaleX, 1.0f / scaleY);
+        data->DisplayPos = displayPos;
+        data->DisplaySize = displaySize;
+        data->FramebufferScale = framebufferScale;
+    }
+}
+
+
+
 std::vector<std::function<void(void)>> DebugUI::m_debugfunction;
 
 void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context) 
@@ -70,5 +110,5 @@ void DebugUI::Render() {
 
     // フレームのレンダリングを完了
     ImGui::Render();
-    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    RenderAtGameResolution(ImGui::GetDrawData());
 }

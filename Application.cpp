@@ -3,6 +3,7 @@
 //-----------------------------------------------------------------------------
 #include <Windows.h>
 #include <cstdint>
+#include <cmath>
 #include "Application.h"
 #include "game.h"
 #include "system/imgui/imgui.h"
@@ -20,6 +21,10 @@ HINSTANCE  Application::m_hInst;        //!< インスタンスハンドルで�
 HWND       Application::m_hWnd;         //!< ウィンドウハンドルです.
 uint32_t   Application::m_Width;        //!< ウィンドウの横幅です.
 uint32_t   Application::m_Height;       //!< ウィンドウの縦幅です.
+bool       Application::m_isFullscreen = false;
+LONG_PTR   Application::m_windowedStyle{};
+LONG_PTR   Application::m_windowedExtendedStyle{};
+WINDOWPLACEMENT Application::m_windowedPlacement{sizeof(WINDOWPLACEMENT)};
 
 // ImGuiのWin32プロシージャハンドラ(マウス対応)
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -49,6 +54,78 @@ Application::Application(uint32_t width, uint32_t height)
 Application::~Application()
 {
     timeEndPeriod(1);
+}
+
+bool Application::ToggleFullscreen()
+{
+    if (!m_hWnd) return false;
+    const auto setAttributes = [&](LONG_PTR style, LONG_PTR extendedStyle)
+    {
+        SetLastError(ERROR_SUCCESS);
+        const bool styled = SetWindowLongPtr(m_hWnd, GWL_STYLE, style) != 0 || GetLastError() == ERROR_SUCCESS;
+        SetLastError(ERROR_SUCCESS);
+        const bool extended = SetWindowLongPtr(m_hWnd, GWL_EXSTYLE, extendedStyle) != 0 || GetLastError() == ERROR_SUCCESS;
+        return styled && extended;
+    };
+    const auto refreshFrame = [&]()
+    {
+        return SetWindowPos(m_hWnd, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED) != FALSE;
+    };
+    const LONG_PTR previousStyle = GetWindowLongPtr(m_hWnd, GWL_STYLE);
+    const LONG_PTR previousExtendedStyle = GetWindowLongPtr(m_hWnd, GWL_EXSTYLE);
+    if (m_isFullscreen)
+    {
+        RECT fullscreenBounds{};
+        if (!GetWindowRect(m_hWnd, &fullscreenBounds)) return false;
+        if (!setAttributes(m_windowedStyle, m_windowedExtendedStyle) ||
+            !SetWindowPlacement(m_hWnd, &m_windowedPlacement) || !refreshFrame())
+        {
+            setAttributes(previousStyle, previousExtendedStyle);
+            SetWindowPos(m_hWnd, HWND_TOP, fullscreenBounds.left, fullscreenBounds.top,
+                fullscreenBounds.right - fullscreenBounds.left, fullscreenBounds.bottom - fullscreenBounds.top,
+                SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            return false;
+        }
+        m_isFullscreen = false;
+        return true;
+    }
+
+    WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    if (!GetWindowPlacement(m_hWnd, &placement) ||
+        !GetMonitorInfo(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
+    const RECT bounds = monitor.rcMonitor;
+    if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) return false;
+    const LONG_PTR fullscreenStyle = (previousStyle & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW)) | WS_POPUP;
+    const LONG_PTR fullscreenExtendedStyle = previousExtendedStyle &
+        ~static_cast<LONG_PTR>(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE);
+    if (!setAttributes(fullscreenStyle, fullscreenExtendedStyle) ||
+        !SetWindowPos(m_hWnd, HWND_TOP, bounds.left, bounds.top,
+            bounds.right - bounds.left, bounds.bottom - bounds.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW))
+    {
+        setAttributes(previousStyle, previousExtendedStyle);
+        SetWindowPlacement(m_hWnd, &placement);
+        refreshFrame();
+        return false;
+    }
+    m_windowedStyle = previousStyle;
+    m_windowedExtendedStyle = previousExtendedStyle;
+    m_windowedPlacement = placement;
+    m_isFullscreen = true;
+    return true;
+}
+
+POINT Application::ClientToRenderPoint(POINT point)
+{
+    RECT client{};
+    if (!m_hWnd || !GetClientRect(m_hWnd, &client)) return point;
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    if (width <= 0 || height <= 0 || m_Width == 0 || m_Height == 0) return point;
+    point.x = static_cast<LONG>(std::floor(static_cast<double>(point.x) * m_Width / width));
+    point.y = static_cast<LONG>(std::floor(static_cast<double>(point.y) * m_Height / height));
+    return point;
 }
 
 /**
@@ -183,6 +260,7 @@ void Application::TermWnd()
 
     m_hInst = nullptr;
     m_hWnd = nullptr;
+    m_isFullscreen = false;
 }
 
 /**
@@ -223,7 +301,15 @@ void Application::MainLoop()
  */
 LRESULT CALLBACK Application::WndProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
 {
-    if (ImGui_ImplWin32_WndProcHandler(hWnd, msg, wp, lp))
+    const bool imguiHandled = ImGui_ImplWin32_WndProcHandler(hWnd, msg, wp, lp) != 0;
+    // 長押しの自動リピートと、デバッグUIへの文字入力では切り替えない。
+    if (msg == WM_KEYDOWN && wp == 'F' && (lp & (static_cast<LPARAM>(1) << 30)) == 0 &&
+        (!ImGui::GetCurrentContext() || !ImGui::GetIO().WantCaptureKeyboard))
+    {
+        ToggleFullscreen();
+        return 0;
+    }
+    if (imguiHandled)
         return true;
 
     switch (msg)

@@ -1,5 +1,6 @@
 #pragma once
 #include	<dinput.h>
+#include "../Application.h"
 
 #pragma comment(lib,"dinput8.lib")
 #pragma comment(lib,"dxguid.lib")	
@@ -131,6 +132,7 @@ public:
 
 		GetCursorPos(&m_MousePoint);
 		ScreenToClient(m_hwnd, &m_MousePoint);
+		m_MousePoint = Application::ClientToRenderPoint(m_MousePoint);
 
 		// デバイスの認識
 		hr = m_dimouse->Acquire();
