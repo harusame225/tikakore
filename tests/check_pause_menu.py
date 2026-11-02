@@ -32,6 +32,7 @@ harness = r'''
 #include <string>
 #include <vector>
 struct D2D1_RECT_F {float left,top,right,bottom;};
+D2D1_RECT_F getExitConfirmationButtonRect(float,float,bool);
 namespace D2D1 {
     D2D1_RECT_F RectF(float l,float t,float r,float b){return {l,t,r,b};}
     struct ColorF {enum Enum {White};Enum value;ColorF(Enum v):value(v){}};
@@ -76,6 +77,14 @@ struct WallScene {
     size_t getLivingFollowerCount()const{return 20;}
     float m_resultDisplayFontSize{};
     std::unique_ptr<DirectWrite> m_resultDisplayTextRenderer=std::make_unique<DirectWrite>();
+    bool m_exitConfirmationOpen=true,m_isPaused{},m_exitConfirmationProceed=true;
+    int m_stageNumber=1;
+    std::unique_ptr<DirectWrite> m_resultTextRenderer=std::make_unique<DirectWrite>();
+    void drawTimer(){} void drawCollectionProgress(){} void drawFollowerCount(){}
+    void drawPlayerHealth(){} void drawDeliveryRewards(){}
+    void drawExitConfirmation(){
+CONFIRMATION_DRAW
+    }
     void drawPauseMenu();
     void drawResult();
 };
@@ -125,11 +134,28 @@ int main(){
             }
         }
         renderer.draws.clear();scene.drawResult();assert(renderer.fontChanges==1);
+        // The actual exit-confirmation drawing reflects keyboard selection, not a stationary cursor.
+        for(bool proceed:{true,false}){
+            auto& confirmation=*scene.m_resultTextRenderer;confirmation.draws.clear();
+            scene.m_exitConfirmationProceed=proceed;scene.drawExitConfirmation();
+            const auto& lines=confirmation.draws;
+            assert(lines.size()==4 && lines[0].text=="地下2階へ進みますか？");
+            assert(lines[1].text==(proceed?">【進む】<":"【進む】"));
+            assert(lines[2].text==(proceed?"【戻る】":">【戻る】<"));
+            assert(lines[3].text=="W/Sで選択　ENTERで決定");
+            for(size_t row=0;row<lines.size();++row){
+                const auto r=lines[row].rect;
+                assert(near((r.left+r.right)*.5f,static_cast<float>(size[0])*.5f));
+                assert(r.top>=0 && r.bottom<=size[1]);
+                if(row)assert(lines[row-1].rect.bottom<=r.top);
+            }
+        }
     }
     WallScene absent;absent.m_resultDisplayTextRenderer.reset();absent.drawPauseMenu();
 }
-'''.replace('FUNCTIONS', '\n'.join(block(scene, marker) for marker in (
-    'D2D1_RECT_F getPauseMenuButtonRect', 'bool containsExitConfirmationButton',
+'''.replace('CONFIRMATION_DRAW', block(draw, 'if (m_exitConfirmationOpen && !m_isPaused)'))
+harness = harness.replace('FUNCTIONS', '\n'.join(block(scene, marker) for marker in (
+    'D2D1_RECT_F getPauseMenuButtonRect', 'D2D1_RECT_F getExitConfirmationButtonRect', 'bool containsExitConfirmationButton',
     'void WallScene::drawPauseMenu()', 'void WallScene::drawResult()')))
 with tempfile.TemporaryDirectory(prefix='pause-menu-') as temporary:
     directory = Path(temporary)

@@ -131,6 +131,9 @@ private:
 	float m_stageExitRadius{32.0f};
 	bool m_exitConfirmationOpen{ false };
 	bool m_exitConfirmationDismissed{ false };
+	bool m_exitConfirmationProceed{ true };
+	int m_exitConfirmationMouseX{};
+	int m_exitConfirmationMouseY{};
 
 	void spawnFollowerCars(int count, const Vector3& center,
 		const Vector3& rotation, bool waitingForRecall);

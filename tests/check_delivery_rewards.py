@@ -670,9 +670,14 @@ int main() {
             const auto remaining=nextStage.m_gameTimer.getRemainingMilliseconds();
             controls.setMouse(true,10,10);nextStage.updateControls(1000000);
             assert(nextStage.m_exitConfirmationOpen && nextStage.m_gameTimer.getRemainingMilliseconds()==remaining);
-            controls.setMouse(false,640,480);
-            if(casualties==0) controls.setMouse(true,640,480); else controls.cancel=true;
-            nextStage.updateControls(1000000);controls.cancel=false;controls.setMouse(false,640,480);
+            if(casualties==0) {
+                controls.setMouse(false,640,480);controls.setMouse(true,640,480);
+            } else {
+                controls.setMouse(false,10,10);controls.next=true;nextStage.updateControls(1000000);controls.next=false;
+                assert(!nextStage.m_exitConfirmationProceed && nextStage.m_exitConfirmationOpen);
+                controls.setEnter(true);
+            }
+            nextStage.updateControls(1000000);controls.setEnter(false);controls.setMouse(false,640,480);
             assert(!nextStage.m_exitConfirmationOpen && nextStage.m_stageNumber==floor);
             assert(!nextStage.tryFinishGame());
             pose.pos=nextStage.m_playerRespawnPosition;nextStage.m_player->setSRT(pose);nextStage.tryFinishGame();
@@ -686,6 +691,49 @@ int main() {
             assert(!nextStage.m_exitConfirmationOpen && !nextStage.m_exitConfirmationDismissed);
         }
     }
+    // Exit confirmation uses W/S selection + Enter, keeps mouse support and freezes the game.
+    for(int floor=1;floor<WallScene::FINAL_STAGE_NUMBER;++floor) {
+        WallScene confirm;confirm.startStage(floor);confirm.m_floorIntro.reset();
+        confirm.m_totalCollectibleItemCount=1;confirm.m_enemies.clear();confirm.m_collectibleItems.clear();
+        confirm.addCargo(0);auto& item=*confirm.m_collectibleItems.back();attachMinimum(item);
+        confirm.deliver(item,{-100,0,0});
+        auto pose=confirm.m_player->getSRT();pose.pos=confirm.m_stageExitPosition;confirm.m_player->setSRT(pose);
+        controls.setEnter(false);controls.setMouse(false,640,360);
+        assert(confirm.tryFinishGame() && confirm.m_exitConfirmationOpen && confirm.m_exitConfirmationProceed);
+        const auto remaining=confirm.m_gameTimer.getRemainingMilliseconds();
+        controls.cancel=true;confirm.updateControls(1000000);controls.cancel=false;
+        assert(confirm.m_exitConfirmationOpen && confirm.m_exitConfirmationProceed); // N no longer dismisses.
+        controls.next=true;confirm.updateControls(1000000);controls.next=false;
+        assert(!confirm.m_exitConfirmationProceed);
+        confirm.updateControls(1000000); // Stationary pointer over Proceed cannot override keyboard selection.
+        assert(!confirm.m_exitConfirmationProceed && confirm.m_gameTimer.getRemainingMilliseconds()==remaining);
+        controls.up=true;confirm.updateControls(0);controls.up=false;
+        assert(confirm.m_exitConfirmationProceed);
+        controls.up=true;confirm.updateControls(0);controls.up=false;
+        assert(!confirm.m_exitConfirmationProceed); // W wraps between the two choices.
+        ImGui::GetIO().WantCaptureKeyboard=true;
+        controls.next=true;controls.setEnter(true);confirm.updateControls(1000000);
+        controls.next=false;controls.setEnter(false);ImGui::GetIO().WantCaptureKeyboard=false;
+        assert(confirm.m_exitConfirmationOpen && !confirm.m_exitConfirmationProceed);
+        ImGui::GetIO().WantCaptureMouse=true;
+        controls.setMouse(true,640,360);confirm.updateControls(1000000);
+        assert(confirm.m_exitConfirmationOpen && !confirm.m_exitConfirmationProceed);
+        controls.setMouse(false,640,360);ImGui::GetIO().WantCaptureMouse=false;
+        controls.setEnter(true);confirm.updateControls(1000000);controls.setEnter(false);
+        assert(!confirm.m_exitConfirmationOpen && confirm.m_stageNumber==floor && !confirm.m_isResult);
+        assert(!confirm.tryFinishGame()); // Remain on the circle after selecting Back.
+        pose.pos=confirm.m_playerRespawnPosition;confirm.m_player->setSRT(pose);confirm.tryFinishGame();
+        pose.pos=confirm.m_stageExitPosition;confirm.m_player->setSRT(pose);assert(confirm.tryFinishGame());
+        assert(confirm.m_exitConfirmationProceed); // Every fresh confirmation starts on Proceed.
+        controls.setMouse(false,640,480);confirm.updateControls(0);assert(!confirm.m_exitConfirmationProceed);
+        controls.setMouse(false,640,360);confirm.updateControls(0);assert(confirm.m_exitConfirmationProceed);
+        const auto living=confirm.getLivingFollowerCount();
+        controls.setEnter(true);confirm.updateControls(1000000);
+        assert(confirm.m_stageNumber==floor+1 && confirm.getLivingFollowerCount()==living);
+        controls.setEnter(true);confirm.updateControls(0);controls.setEnter(false);
+        assert(confirm.m_floorIntro.isActive() && !confirm.m_isResult);
+    }
+    std::cout<<"Exit confirmation passed: W/S wrap, selected Enter action, mouse, N removal, UI capture, pause and all floor transitions.\n";
     // Debug digits are edge-triggered, reset stage state, and are ignored by title/result/UI input.
     nextStage.resetGame();controls.setDigit(3);nextStage.updateControls(0);
     assert(nextStage.m_isTitle && nextStage.m_stageNumber==1);
@@ -911,7 +959,7 @@ for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME
 
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
-     "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_followerCars", "m_enemies",
+     "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_totalFollowersAdded"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
