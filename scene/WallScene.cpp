@@ -3920,7 +3920,29 @@ void WallScene::draw(uint64_t deltatime)
 	drawPlayerHealth();
 	drawDeliveryRewards();
 	if (m_isPaused) drawPauseMenu();
+	else if (m_exitConfirmationOpen) drawStageExitConfirmation();
 	else drawFloorIntro();
+}
+
+void WallScene::drawStageExitConfirmation()
+{
+	if (!m_resultTextRenderer) return;
+	const float width = static_cast<float>(Application::GetWidth());
+	const float height = static_cast<float>(Application::GetHeight());
+	m_resultTextRenderer->DrawFadedOverlay("", D2D1::RectF(0, 0, width, height), 0.0f, 0.65f);
+	const std::string text = "地下" + std::to_string(m_stageNumber + 1) +
+		"階へ進みますか？";
+	m_resultTextRenderer->DrawString(text,
+		D2D1::RectF(0.0f, height * 0.25f, width, height * 0.42f),
+		D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+	for (bool proceed : {true, false})
+	{
+		const auto rect = getExitConfirmationButtonRect(width, height, proceed);
+		const std::string label = proceed ? "進む" : "戻る";
+		m_resultTextRenderer->DrawString(
+			proceed == m_exitConfirmationProceed ? ">【" + label + "】<" : "【" + label + "】",
+			rect, D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+	}
 }
 
 void WallScene::drawFloorIntro()
