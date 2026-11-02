@@ -44,7 +44,7 @@ reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size
 progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
 progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame(")
 progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCount()")
-for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(", "void WallScene::resetGame()", "void WallScene::respondToStageExitConfirmation(") :
+for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(", "void WallScene::resetGame()", "void WallScene::respondToStageExitConfirmation(", "bool WallScene::updatePauseMenu()", "void WallScene::restartCurrentStage()") :
     progress_methods += "\n" + block(scene, marker)
 result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
 update = block(scene, "void WallScene::update(")
@@ -52,7 +52,7 @@ result_input = block(update, "if (m_isResult)")
 title_input = block(update, "if (m_isTitle)")
 game_input = update[update.index("\tif (m_stageNumber != 0) m_gameTimer.updateMicroseconds(deltatime);"):
                     update.index("\n\t// Cキーを押した瞬間")]
-game_input = block(update, "if (!ImGui::GetIO().WantCaptureKeyboard)") + "\n" + block(update, "if (m_floorIntro.isActive())") + "\n" + block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
+game_input = "if (updatePauseMenu()) return;\n" + block(update, "if (!ImGui::GetIO().WantCaptureKeyboard)") + "\n" + block(update, "if (m_floorIntro.isActive())") + "\n" + block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
 # Run the same completion check that follows this frame's delivery/reward updates.
 finish_update = re.search(r"\n\t(tryFinishGame\(\);)\n}$", update)[1]
 reset_growth = "\n".join(re.search(name + r"\.clear\(\);", reset)[0] for name in
@@ -115,14 +115,16 @@ struct Application { static int GetWidth(){return 1280;} static int GetHeight(){
 struct D2D1_RECT_F { float left,top,right,bottom; };
 namespace D2D1 { D2D1_RECT_F RectF(float l,float t,float r,float b){return {l,t,r,b};} }
 CONFIRM_BUTTON_RECT
-namespace ImGui { struct IO {bool WantCaptureKeyboard{};}; IO& GetIO(){static IO io;return io;} }
+namespace ImGui { struct IO {bool WantCaptureKeyboard{},WantCaptureMouse{};}; IO& GetIO(){static IO io;return io;} }
 constexpr int DIK_0=11;
 constexpr int DIK_1=2;
 constexpr int DIK_RETURN = 28;
 constexpr int DIK_N = 49;
 constexpr int DIK_G = 34;
+constexpr int DIK_ESCAPE=1, DIK_W=17, DIK_S=31;
 struct CInputManager {
     bool down{}, triggered{}, cancel{};
+    bool escape{},up{},next{};
     bool gDown{}, gTriggered{};
     int digitDown{-1}, digitTriggered{-1};
     void setDigit(int digit) {digitTriggered = digit!=digitDown ? digit:-1;digitDown=digit;}
@@ -136,7 +138,7 @@ struct CInputManager {
     static CInputManager& GetInstance() { static CInputManager input; return input; }
     void setEnter(bool pressed) { triggered = pressed && !down; down = pressed; }
     void setG(bool pressed) { gTriggered=pressed && !gDown;gDown=pressed; }
-    bool IsKeyTriggered(int key) const { return (key == DIK_RETURN && triggered) || (key == DIK_N && cancel) || (key == DIK_G && gTriggered) || (digitTriggered>=0 && digitTriggered<=5 && key==(digitTriggered==0 ? DIK_0 : DIK_1+digitTriggered-1)); }
+    bool IsKeyTriggered(int key) const { return (key==DIK_ESCAPE && escape) || (key==DIK_W && up) || (key==DIK_S && next) || (key == DIK_RETURN && triggered) || (key == DIK_N && cancel) || (key == DIK_G && gTriggered) || (digitTriggered>=0 && digitTriggered<=5 && key==(digitTriggered==0 ? DIK_0 : DIK_1+digitTriggered-1)); }
 };
 const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
 const Vector3 STAGE2_EXIT_POSITION(0,0,-450);
@@ -165,6 +167,13 @@ DECLARATIONS
     bool tryFinishGame(bool requestedByPlayer = false);
     void respondToStageExitConfirmation(bool);
     void resetGame();
+    bool updatePauseMenu();
+    void restartCurrentStage();
+    void initializeStage(std::unique_ptr<Stage> stage,bool chooseReflection=true) {
+        const int number=stage->getSettings().number;
+        const size_t items[]{0,1,4,6,7,4}, enemies[]{1,1,0,6,5,6};
+        resetProgress(items[number],enemies[number],number,chooseReflection);
+    }
     void initializeStage4() { resetProgress(7, 5, 4); }
     void initializeStage5() { resetProgress(4, 6, 5); }
     // Rendering is stubbed; actual lifecycle methods and per-stage object counts are exercised.
@@ -184,7 +193,7 @@ RESULT_TITLE
     void checkAfterGameplay() {
 FINISH_UPDATE
     }
-    void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 5) {
+    void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 5,bool chooseReflection=true) {
         auto stage = std::make_unique<TestStage>(stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : (stageNumber == 2 ? STAGE2_EXIT_POSITION : (stageNumber == 3 ? STAGE3_EXIT_POSITION : (stageNumber == 4 ? STAGE4_EXIT_POSITION : STAGE5_EXIT_POSITION))));
 RESET_PROGRESS
         m_player->resetHealth();
@@ -378,6 +387,94 @@ void checkGClear() {
     std::cout<<"G clear shortcut passed: all floors, paused overlays, partial collection, held key, title/result guards and UI capture.\n";
 }
 int main() {
+    // Pause on every floor (including the test floor), in the intro and at the exit.
+    auto& pauseInput=CInputManager::GetInstance();
+    for(int floor=0;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) {
+        WallScene paused;paused.startStage(floor);paused.m_floorIntro.reset();
+        paused.m_gameTimer.updateMicroseconds(20000000);
+        const auto remaining=paused.m_gameTimer.getRemainingMilliseconds();
+        paused.m_deliveryRewardNotice.add(3,10000);
+        pauseInput.escape=true;paused.updateControls(5000000);pauseInput.escape=false;
+        assert(paused.m_isPaused && paused.m_pauseMenuSelection==0);
+        paused.m_pendingTopDownCameraWheelSteps=3;
+        pauseInput.setG(true);pauseInput.setDigit(5);paused.updateControls(60000000);
+        assert(paused.m_isPaused && !paused.m_isResult && paused.m_stageNumber==floor);
+        assert(paused.m_gameTimer.getRemainingMilliseconds()==remaining);
+        assert(paused.m_pendingTopDownCameraWheelSteps==0);
+        assert(!paused.tryFinishGame(true));
+        pauseInput.setG(false);pauseInput.setDigit(-1);
+        // Stationary cursor over Continue must not overwrite keyboard selection.
+        pauseInput.setMouse(false,640,266);paused.updateControls(0);
+        pauseInput.next=true;paused.updateControls(0);pauseInput.next=false;
+        assert(paused.m_pauseMenuSelection==1);
+        paused.updateControls(0);assert(paused.m_pauseMenuSelection==1);
+        pauseInput.up=true;paused.updateControls(0);pauseInput.up=false;
+        assert(paused.m_pauseMenuSelection==0);
+        pauseInput.up=true;paused.updateControls(0);pauseInput.up=false;
+        assert(paused.m_pauseMenuSelection==2); // W wraps upward.
+        pauseInput.next=true;paused.updateControls(0);pauseInput.next=false;
+        assert(paused.m_pauseMenuSelection==0); // S wraps downward.
+        pauseInput.setEnter(true);paused.updateControls(5000000);pauseInput.setEnter(false);
+        assert(!paused.m_isPaused && !paused.m_isResult);
+        assert(paused.m_gameTimer.getRemainingMilliseconds()==remaining); // Resume frame consumed.
+        // Mouse hover and click share the rendered rectangles. Outside clicks do nothing.
+        pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
+        pauseInput.setMouse(true,10,10);paused.updateControls(0);
+        assert(paused.m_isPaused);
+        pauseInput.setMouse(false,640,526);paused.updateControls(0);
+        assert(paused.m_pauseMenuSelection==2);
+        ImGui::GetIO().WantCaptureMouse=true;
+        pauseInput.setMouse(true,640,526);paused.updateControls(0);
+        assert(paused.m_isPaused && !paused.m_isTitle);
+        ImGui::GetIO().WantCaptureMouse=false;
+        pauseInput.setMouse(false,640,266);paused.updateControls(0);
+        pauseInput.setMouse(true,640,266);paused.updateControls(0);
+        assert(!paused.m_isPaused && !paused.m_isResult);
+        pauseInput.setMouse(false,0,0);
+        // Esc resumes without advancing time or releasing the pending game action.
+        pauseInput.escape=true;paused.updateControls(0);paused.updateControls(0);pauseInput.escape=false;
+        assert(!paused.m_isPaused);
+        // Debug text editing does not open the menu.
+        ImGui::GetIO().WantCaptureKeyboard=true;pauseInput.escape=true;paused.updateControls(0);
+        pauseInput.escape=false;ImGui::GetIO().WantCaptureKeyboard=false;
+        assert(!paused.m_isPaused);
+    }
+    {
+        WallScene paused;paused.startStage(3);paused.m_floorIntro.reset();
+        paused.spawnFollowerCars(7,{}, {},false);paused.m_totalFollowersAdded=7;
+        paused.startStage(4,true);
+        assert(paused.m_stageStartingFollowerCount==27 && paused.m_stageStartingFollowersAdded==7);
+        const auto reflection=paused.m_stageReflection;
+        paused.m_floorIntro.reset();paused.spawnFollowerCars(5,{}, {},true);
+        paused.m_followerCars[0].reset();paused.m_totalFollowersAdded=12;
+        paused.m_gameTimer.updateMicroseconds(99000000);
+        pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
+        pauseInput.next=true;paused.updateControls(0);pauseInput.next=false;
+        pauseInput.setEnter(true);paused.updateControls(90000000);pauseInput.setEnter(false);
+        assert(!paused.m_isPaused && !paused.m_isTitle && !paused.m_isResult && paused.m_stageNumber==4);
+        assert(paused.getLivingFollowerCount()==27 && paused.m_totalFollowersAdded==7);
+        assert(paused.m_stageReflection==reflection && paused.getDeliveredItemCount()==0);
+        assert(paused.m_floorIntro.isActive() && paused.m_gameTimer.getRemainingMilliseconds()==300000);
+        // Intro stays frozen underneath the pause; Esc restores it.
+        pauseInput.escape=true;paused.updateControls(10000000);pauseInput.escape=false;
+        const auto opacity=paused.m_floorIntro.opacity();paused.updateControls(10000000);
+        assert(paused.m_floorIntro.isActive() && paused.m_floorIntro.opacity()==opacity);
+        pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
+        assert(!paused.m_isPaused && paused.m_floorIntro.isActive());
+        paused.m_floorIntro.reset();paused.m_exitConfirmationOpen=true;
+        pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
+        paused.updateControls(10000000);assert(paused.m_exitConfirmationOpen && paused.m_isPaused);
+        // Mouse title action resets the whole run and cannot also start gameplay.
+        pauseInput.setMouse(true,640,526);paused.updateControls(10000000);pauseInput.setMouse(false,0,0);
+        assert(paused.m_isTitle && !paused.m_isPaused && paused.m_stageNumber==1);
+        assert(paused.getLivingFollowerCount()==20 && paused.m_totalFollowersAdded==0);
+        pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
+        assert(paused.m_isTitle && !paused.m_isPaused);
+        paused.m_isTitle=false;paused.m_isResult=true;
+        pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
+        assert(paused.m_isResult && !paused.m_isPaused);
+    }
+
     checkGClear();
     checkFollowerCap();
     {
@@ -814,13 +911,13 @@ for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME
 
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
-     "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_followerCars", "m_enemies",
+     "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_followerCars", "m_enemies",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_totalFollowersAdded"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
 state_declarations += "\n" + block(header, "struct FollowerCarState") + ";\n"
 state_declarations += "\n".join(declaration(name) for name in ("m_followerCarStates", "m_followerAvoidSides"))
-for marker, code in {"PLAYER_HEALTH_CODE": player_health_logic(), "CONFIRM_BUTTON_RECT": block(scene,"D2D1_RECT_F getExitConfirmationButtonRect") + "\n" + block(scene,"bool containsExitConfirmationButton"), "DECLARATIONS": state_declarations, "RESET": reset_growth,
+for marker, code in {"PLAYER_HEALTH_CODE": player_health_logic(), "CONFIRM_BUTTON_RECT": block(scene,"D2D1_RECT_F getExitConfirmationButtonRect") + "\n" + block(scene,"bool containsExitConfirmationButton") + "\n" + block(scene,"D2D1_RECT_F getPauseMenuButtonRect"), "DECLARATIONS": state_declarations, "RESET": reset_growth,
                      "MINIMUM": minimum, "DELIVERY": delivery, "SPAWN": spawn,
                      "RESET_PROGRESS": reset_progress, "RESET_TOTAL": reset_total,
                      "FINISH_UPDATE": finish_update, "PROGRESS_METHODS": progress_methods,
