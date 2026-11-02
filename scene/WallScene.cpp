@@ -3335,7 +3335,7 @@ void WallScene::draw(uint64_t deltatime)
 				const auto rect = getExitConfirmationButtonRect(width, height, proceed);
 				const std::string label = proceed ? "進む" : "戻る";
 				m_resultTextRenderer->DrawString(
-					proceed == m_exitConfirmationProceed ? ">【" + label + "】<" : "【" + label + "】",
+					proceed == m_exitConfirmationProceed ? "> " + label + " <" : "" + label + "",
 					rect, D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 			}
 		}
