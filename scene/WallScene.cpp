@@ -1338,21 +1338,38 @@ void WallScene::update(uint64_t deltatime)
 	if (m_exitConfirmationOpen)
 	{
 		auto& input = CInputManager::GetInstance();
-		if (input.IsKeyTriggered(DIK_N)) respondToStageExitConfirmation(false);
-		else if (input.IsKeyTriggered(DIK_RETURN)) respondToStageExitConfirmation(true);
-		else if (input.IsMouseTriggered(CInputManager::MOUSE_LEFT))
+		const auto& io = ImGui::GetIO();
+		const int mouseX = input.GetMouseX();
+		const int mouseY = input.GetMouseY();
+		const bool mouseMoved = mouseX != m_exitConfirmationMouseX || mouseY != m_exitConfirmationMouseY;
+		m_exitConfirmationMouseX = mouseX;
+		m_exitConfirmationMouseY = mouseY;
+		const bool clicked = !io.WantCaptureMouse && input.IsMouseTriggered(CInputManager::MOUSE_LEFT);
+		bool clickedButton = false;
+		// マウスを動かしたときだけ選択を変え、W/Sの選択を静止カーソルで上書きしない。
+		if (!io.WantCaptureMouse && (mouseMoved || clicked))
 		{
 			const float width = static_cast<float>(Application::GetWidth());
 			const float height = static_cast<float>(Application::GetHeight());
 			for (bool proceed : {true, false})
 			{
 				if (containsExitConfirmationButton(getExitConfirmationButtonRect(width, height, proceed),
-					static_cast<float>(input.GetMouseX()), static_cast<float>(input.GetMouseY())))
+					static_cast<float>(mouseX), static_cast<float>(mouseY)))
 				{
-					respondToStageExitConfirmation(proceed);
+					m_exitConfirmationProceed = proceed;
+					clickedButton = clicked;
 					break;
 				}
 			}
+		}
+		if (!io.WantCaptureKeyboard && !clickedButton &&
+			(input.IsKeyTriggered(DIK_W) || input.IsKeyTriggered(DIK_S)))
+		{
+			m_exitConfirmationProceed = !m_exitConfirmationProceed;
+		}
+		if (clickedButton || (!io.WantCaptureKeyboard && input.IsKeyTriggered(DIK_RETURN)))
+		{
+			respondToStageExitConfirmation(m_exitConfirmationProceed);
 		}
 		return;
 	}
@@ -3109,7 +3126,13 @@ bool WallScene::tryFinishGame(bool requestedByPlayer)
 	if (!isPlayerTouchingStageExit()) m_exitConfirmationDismissed = false;
 	if (reachedExit && m_stageNumber < FINAL_STAGE_NUMBER)
 	{
-		if (!m_exitConfirmationDismissed) m_exitConfirmationOpen = true;
+		if (!m_exitConfirmationDismissed && !m_exitConfirmationOpen)
+		{
+			m_exitConfirmationOpen = true;
+			m_exitConfirmationProceed = true;
+			m_exitConfirmationMouseX = CInputManager::GetInstance().GetMouseX();
+			m_exitConfirmationMouseY = CInputManager::GetInstance().GetMouseY();
+		}
 		return m_exitConfirmationOpen;
 	}
 	if (!requestedByPlayer && !reachedExit && !failed) return false;
@@ -3307,17 +3330,17 @@ void WallScene::draw(uint64_t deltatime)
 			m_resultTextRenderer->DrawString(text,
 				D2D1::RectF(0.0f, height * 0.25f, width, height * 0.42f),
 				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
-			auto& input = CInputManager::GetInstance();
 			for (bool proceed : {true, false})
 			{
 				const auto rect = getExitConfirmationButtonRect(width, height, proceed);
-				const bool hovered = containsExitConfirmationButton(rect,
-					static_cast<float>(input.GetMouseX()), static_cast<float>(input.GetMouseY()));
-				const std::string label = proceed ?  "進む（ENTER）" : "戻る（N）";
+				const std::string label = proceed ? "進む" : "戻る";
 				m_resultTextRenderer->DrawString(
-					hovered ? ">【" + label + "】<" : "【" + label + "】",
+					proceed == m_exitConfirmationProceed ? ">【" + label + "】<" : "【" + label + "】",
 					rect, D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 			}
+			m_resultTextRenderer->DrawString("W/Sで選択　ENTERで決定",
+				D2D1::RectF(0.0f, height * 0.84f, width, height * 0.96f),
+				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 		}
 		return;
 	}
@@ -4557,6 +4580,9 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	m_stageExitRadius = stageSettings.exitRadius;
 	m_exitConfirmationOpen = false;
 	m_exitConfirmationDismissed = false;
+	m_exitConfirmationProceed = true;
+	m_exitConfirmationMouseX = 0;
+	m_exitConfirmationMouseY = 0;
 	m_isTitle = true;
 	m_isResult = false;
 	m_isClear = false;
