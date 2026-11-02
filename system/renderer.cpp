@@ -73,6 +73,13 @@ void Renderer::Init()
         &m_FeatureLevel,
         m_DeviceContext.GetAddressOf());
 
+    // Fullscreen is controlled by the window's F shortcut, not DXGI Alt+Enter.
+    ComPtr<IDXGIFactory> factory;
+    if (m_SwapChain && SUCCEEDED(m_SwapChain->GetParent(IID_PPV_ARGS(factory.GetAddressOf()))))
+    {
+        factory->MakeWindowAssociation(Application::GetWindow(), DXGI_MWA_NO_ALT_ENTER);
+    }
+
     ComPtr<ID3D11Texture2D> renderTarget;
     hr = m_SwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(renderTarget.GetAddressOf()));
     if (SUCCEEDED(hr) && renderTarget) {
