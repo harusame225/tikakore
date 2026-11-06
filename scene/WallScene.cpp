@@ -1649,11 +1649,33 @@ void WallScene::update(uint64_t deltatime)
 			followerTargets.push_back({ static_cast<int>(followerIndex),
 				transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()) });
 		}
+		// 接続位置はワールド座標で固定されるので、現在の正面に最も近い車を選ぶ。
+		const auto selectAttachedTarget = [&]()
+		{
+			if (bossEnemy->isAirborne()) return BOSS_TARGET_NONE;
+			const float forwardX = -std::sin(beforeBossSrt.rot.y);
+			const float forwardZ = -std::cos(beforeBossSrt.rot.y);
+			float bestAlignment = -2.0f;
+			int selected = BOSS_TARGET_NONE;
+			int attachedCount = 0;
+			for (const auto& target : followerTargets)
+			{
+				const auto& state = m_followerCarStates[target.index];
+				if (state.attachedEnemyIndex != static_cast<int>(bossIndex)) continue;
+				++attachedCount;
+				const Vector3 direction = normalizeXZ(state.combatAttachmentOffset);
+				const float alignment = direction.x * forwardX + direction.z * forwardZ;
+				if (alignment > bestAlignment)
+				{
+					bestAlignment = alignment;
+					selected = target.index;
+				}
+			}
+			return attachedCount >= 2 ? selected : BOSS_TARGET_NONE;
+		};
+		int attachedTarget = BOSS_TARGET_NONE;
 		if (!bossEnemy->isReturningHome())
 		{
-            if (breathEnemy)
-                for (int hit : breathEnemy->updateBreath(deltatime, beforeBossSphere,
-                    followerTargets, enemyNavigationWalls)) startFollowerEscape(static_cast<size_t>(hit));
             const int attackedFollower = breathEnemy ? -1 : bossEnemy->updateFollowerAttack(
                 deltatime, beforeBossSphere.center, followerTargets, enemyNavigationWalls);
 			if (attackedFollower >= 0)
@@ -1663,14 +1685,26 @@ void WallScene::update(uint64_t deltatime)
 					[&](const EnemyFollowerTarget& target) { return target.index == attackedFollower; }),
 					followerTargets.end());
 			}
-            followerTargets.erase(std::remove_if(followerTargets.begin(), followerTargets.end(),
-                [&](const EnemyFollowerTarget& target) { return breathEnemy &&
-                    m_followerCarStates[target.index].isFleeing; }), followerTargets.end());
-            const int nextTarget = breathEnemy
-                ? breathEnemy->selectFollowerTarget(targetIndex, beforeBossSphere.center, followerTargets)
-                : enemy::selectChaseTarget(targetIndex, beforeBossSphere.center,
-                    transformBSphere(m_localbsplayer, m_player->getSRT()), followerTargets,
-                    bossEnemy->visionRange(), bossEnemy->chaseReleaseDistance());
+			attachedTarget = selectAttachedTarget();
+			if (breathEnemy)
+			{
+				const auto hits = breathEnemy->updateBreath(deltatime, beforeBossSphere,
+					followerTargets, enemyNavigationWalls, attachedTarget);
+				if (!hits.empty())
+				{
+					for (int hit : hits) startFollowerEscape(static_cast<size_t>(hit));
+					followerTargets.erase(std::remove_if(followerTargets.begin(), followerTargets.end(),
+						[&](const EnemyFollowerTarget& target) {
+							return m_followerCarStates[target.index].isFleeing;
+						}), followerTargets.end());
+					attachedTarget = selectAttachedTarget();
+				}
+			}
+			const int nextTarget = attachedTarget >= 0 ? attachedTarget : (breathEnemy
+				? breathEnemy->selectFollowerTarget(targetIndex, beforeBossSphere.center, followerTargets)
+				: enemy::selectChaseTarget(targetIndex, beforeBossSphere.center,
+					transformBSphere(m_localbsplayer, m_player->getSRT()), followerTargets,
+					bossEnemy->visionRange(), bossEnemy->chaseReleaseDistance()));
 			if (nextTarget != targetIndex) m_enemyChaseRoutes[bossIndex].reset();
 			targetIndex = nextTarget;
 			hasChaseTarget = loadChaseTarget(targetIndex);
@@ -1696,8 +1730,11 @@ void WallScene::update(uint64_t deltatime)
 			static_cast<float>(deltatime) / (1000.0f / 60.0f),
 			0.0f,
 			4.0f);
+		// 接続車は敵と一緒に移動するため、複数接続中はその場を追跡の到着点にする。
+		const auto* navigationTarget = attachedTarget >= 0 ? &beforeBossSphere :
+			(hasChaseTarget ? &chaseTargetSphere : nullptr);
 		const TransportNavigation::Point routeMove = bossEnemy->navigate(
-			deltatime, beforeBossSphere, hasChaseTarget ? &chaseTargetSphere : nullptr,
+			deltatime, beforeBossSphere, navigationTarget,
 			enemyNavigationWalls, m_enemyChaseRoutes[bossIndex]);
 		Vector3 jumpStartPosition;
 		if (bossEnemy->consumeJumpStart(jumpStartPosition))
@@ -1749,11 +1786,15 @@ void WallScene::update(uint64_t deltatime)
 				wallToBoss);
 		}
 
-		const Vector3 moveDirection = normalizeXZ(bossMove);
-		if (lengthXZ(moveDirection) > 0.0001f)
+		const Vector3 facingDirection = attachedTarget >= 0
+			? m_followerCarStates[attachedTarget].combatAttachmentOffset : bossMove;
+		const bool breathAimLocked = breathEnemy &&
+			(breathEnemy->phase() == BreathEnemy::Phase::Windup ||
+				breathEnemy->phase() == BreathEnemy::Phase::Spraying);
+		if (!breathAimLocked && lengthXZ(facingDirection) > 0.0001f)
 		{
 			const float targetRotation =
-				std::atan2(-moveDirection.x, -moveDirection.z);
+				std::atan2(-facingDirection.x, -facingDirection.z);
 			float rotationDifference =
 				targetRotation - afterBossSrt.rot.y;
 			while (rotationDifference > PI)
@@ -1765,7 +1806,7 @@ void WallScene::update(uint64_t deltatime)
 				rotationDifference += PI * 2.0f;
 			}
 
-			// 1フレームに一度だけ、実際に進む方向へ回転する。
+			// 複数接続中は正面の接続車、それ以外は移動方向へ回転する。
 			const float turnRate = 1.0f -
 				std::pow(1.0f - std::clamp(enemySettings.turnRate, 0.0f, 1.0f), bossFrameScale);
 			afterBossSrt.rot.y = std::remainder(

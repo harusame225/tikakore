@@ -155,7 +155,7 @@ void BreathEnemy::advanceWater(float seconds, const std::vector<EnemyFollowerTar
 std::vector<int> BreathEnemy::updateBreath(uint64_t delta,
     const GM31::GE::Collision::BoundingSphere& ownSphere,
     const std::vector<EnemyFollowerTarget>& followers,
-    const std::vector<TransportNavigation::Wall>& walls)
+    const std::vector<TransportNavigation::Wall>& walls, int preferredFollower)
 {
     std::vector<int> hit;
     const auto& config=getBreathSettings();
@@ -165,6 +165,7 @@ std::vector<int> BreathEnemy::updateBreath(uint64_t delta,
         float best=std::numeric_limits<float>::max();
         for (const auto& target:followers)
         {
+            if (preferredFollower >= 0 && target.index != preferredFollower) continue;
             const auto offset=target.sphere.center-ownSphere.center;
             const float distance=lengthXZ(offset);
             if (distance>config.range+target.sphere.radius || distance>=best ||

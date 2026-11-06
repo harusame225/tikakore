@@ -36,7 +36,7 @@ public:
     std::vector<int> updateBreath(uint64_t deltaMicroseconds,
         const GM31::GE::Collision::BoundingSphere& ownSphere,
         const std::vector<EnemyFollowerTarget>& followers,
-        const std::vector<TransportNavigation::Wall>& walls);
+        const std::vector<TransportNavigation::Wall>& walls, int preferredFollower = -1);
     TransportNavigation::Point navigate(uint64_t delta,
         const GM31::GE::Collision::BoundingSphere& ownSphere,
         const GM31::GE::Collision::BoundingSphere* target,
