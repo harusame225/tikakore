@@ -115,11 +115,19 @@ float Camera::clampTopDownAngle(float angleDegrees)
 	return std::clamp(angleDegrees, minimumAngle, maximumAngle);
 }
 
-Vector3 Camera::calculateTopDownOffset(float angleDegrees)
+void Camera::SetFollowHeight(float height)
 {
-	const float height = std::max(
-		GAMEPLAY_CAMERA_SETTINGS.topDownHeight,
-		1.0f);
+	if (std::isfinite(height)) m_followHeight = std::max(height, 1.0f);
+}
+
+void Camera::SetTopDownHeight(float height)
+{
+	if (std::isfinite(height)) m_topDownHeight = std::max(height, 1.0f);
+}
+
+Vector3 Camera::calculateTopDownOffset(float angleDegrees) const
+{
+	const float height = std::max(m_topDownHeight, 1.0f);
 	const float angleRadians =
 		clampTopDownAngle(angleDegrees) * PI / 180.0f;
 	const float horizontalDistance =
@@ -161,7 +169,7 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 		// 旋回角は位置とは別に保持し、移動や壁の押し出しで変わらないようにする。
 		const float distance = std::max(settings.followDistance, 1.0f);
 		const Vector3 back(std::sin(m_followYaw), 0.0f, std::cos(m_followYaw));
-		const Vector3 offset = back * distance + Vector3(0.0f, settings.followHeight, 0.0f);
+		const Vector3 offset = back * distance + Vector3(0.0f, m_followHeight, 0.0f);
 		const float clearance = std::max(settings.followWallClearance, 0.0f);
 		const auto range = findCameraBoomRange(playerPosition, offset, walls, clearance,
 			std::max(settings.nearPlane, 0.01f) + 0.05f);
@@ -176,7 +184,7 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 		else
 		{
 			// 密着して後方に空間がない場合は、壁の上に退避する。
-			m_position = playerPosition + back + Vector3(0.0f, std::max(settings.followHeight, 1.0f), 0.0f);
+			m_position = playerPosition + back + Vector3(0.0f, std::max(m_followHeight, 1.0f), 0.0f);
 			for (const auto& wall : walls)
 			{
 				if (wall.width > 0.0f && wall.height > 0.0f && wall.depth > 0.0f)

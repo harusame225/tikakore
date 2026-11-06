@@ -1453,27 +1453,7 @@ void WallScene::update(uint64_t deltatime)
 	GM31::GE::Collision::BoundingSphere afterPlayerSphere =
 		transformBSphere(m_localbsplayer, afterPlayerSrt);
 
-	Vector3 playerInputMove =
-		afterPlayerSphere.center - beforePlayerSphere.center;
-
-	// 入力による移動とは別に、前フレームまでの衝突速度を加える。
-	Vector3 playerMove =
-		playerInputMove + m_playerKnockbackVelocity;
-
-	// 60fps時の1フレームを基準に減衰させ、フレームレート差を抑える。
-	const float knockbackFrameCount =
-		std::max(static_cast<float>(deltatime) / (1000.0f / 60.0f), 0.0f);
-	const float knockbackDamping =
-		std::pow(std::clamp(m_knockbackDamping, 0.0f, 1.0f),
-			knockbackFrameCount);
-
-	m_playerKnockbackVelocity =
-		m_playerKnockbackVelocity * knockbackDamping;
-
-	if (lengthXZ(m_playerKnockbackVelocity) < 0.01f)
-	{
-		m_playerKnockbackVelocity = Vector3(0, 0, 0);
-	}
+	const Vector3 playerMove = afterPlayerSphere.center - beforePlayerSphere.center;
 
 	// 壁滑りで位置を補正する前に、プレイヤーが実際に当たろうとした壁を取得する。
 	// 接触開始時だけ火花を出し、壁へ押し続けても毎フレーム増殖しないようにする。
@@ -1509,40 +1489,6 @@ void WallScene::update(uint64_t deltatime)
 				// 壁面と完全に同じ位置を避け、火花を見えやすくする。
 				sparkPosition.y += beforePlayerSphere.radius * 0.15f;
 				m_collisionParticles.Emit(sparkPosition, wallToPlayer);
-
-				// 壁面からプレイヤー側へ向く法線方向へ吹き飛ばす。
-				Vector3 knockbackDirection = normalizeXZ(wallToPlayer);
-
-				// 球中心が壁OBB内にあり最近接点との差が0になる場合は、
-				// 壁の平面法線を現在いる側へ向けて使用する。
-				if (lengthXZ(knockbackDirection) <= 0.0001f)
-				{
-					PLANEINFO planeInfo =
-						collision.walldata.plane.GetPlaneInfo();
-
-					knockbackDirection = normalizeXZ(Vector3(
-						planeInfo.plane.a,
-						0.0f,
-						planeInfo.plane.c));
-
-					float signedDistance =
-						planeInfo.plane.a * beforePlayerSphere.center.x +
-						planeInfo.plane.b * beforePlayerSphere.center.y +
-						planeInfo.plane.c * beforePlayerSphere.center.z +
-						planeInfo.plane.d;
-
-					if (signedDistance < 0.0f)
-					{
-						knockbackDirection =
-							knockbackDirection * -1.0f;
-					}
-				}
-
-				if (lengthXZ(knockbackDirection) > 0.0001f)
-				{
-					m_playerKnockbackVelocity =
-						knockbackDirection * m_wallKnockbackPower;
-				}
 			}
 
 			break;
@@ -4509,11 +4455,6 @@ void WallScene::init()
 		DebugWalls();
 		});
 
-	// プレイヤーの吹き飛び強度を実行中に調整する。
-	DebugUI::RedistDebugFunction([this]() {
-		DebugKnockback();
-		});
-
 	// 9側のフリーカメラ
 	DebugUI::RedistDebugFunction([this]() {
 		DebugFreeCamera();
@@ -4870,7 +4811,6 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	m_followerCarStates.clear();
 	m_followerAvoidSides.clear();
 	m_playerWallCollisionStates.fill(0);
-	m_playerKnockbackVelocity = Vector3(0, 0, 0);
 	m_collisionParticles.Clear();
 	m_isAimingThrow = false;
 	m_isThrowRangeVisible = true;
@@ -5092,30 +5032,18 @@ void WallScene::DebugWalls()
 	ImGui::End();
 }
 
-// プレイヤーの吹き飛びパラメータ調整
-void WallScene::DebugKnockback()
-{
-	ImGui::Begin("Debug Player Knockback");
-
-	ImGui::SliderFloat(
-		"Wall knockback power",
-		&m_wallKnockbackPower,
-		0.0f,
-		50.0f);
-
-
-	ImGui::SliderFloat(
-		"Knockback damping",
-		&m_knockbackDamping,
-		0.0f,
-		0.99f);
-
-	ImGui::End();
-}
-
 void WallScene::DebugFreeCamera()
 {
 	ImGui::Begin("Debug Free Camera");
+
+	float followHeight = m_camera.GetFollowHeight();
+	if (ImGui::SliderFloat("Follow height", &followHeight, 10.0f, 500.0f))
+		m_camera.SetFollowHeight(followHeight);
+
+	float topDownHeight = m_camera.GetTopDownHeight();
+	if (ImGui::SliderFloat("Top-down height", &topDownHeight, 50.0f, 1200.0f))
+		m_camera.SetTopDownHeight(topDownHeight);
+	ImGui::Separator();
 
 	static struct {
 		bool initialized = false;

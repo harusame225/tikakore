@@ -39,6 +39,9 @@ struct CameraWall
 };
 
 class Camera {
+	// プレイ中の調整値。ステージ初期化では初期値に戻さない。
+	float m_followHeight{getSettings().followHeight};
+	float m_topDownHeight{getSettings().topDownHeight};
 	float m_followYaw{};
 	float m_followDistanceFraction{1.0f};
 	bool m_rearFollowActive{};
@@ -60,7 +63,11 @@ public:
 
 	static const GameplayCameraSettings& getSettings();
 	static float clampTopDownAngle(float angleDegrees);
-	static Vector3 calculateTopDownOffset(float angleDegrees);
+	Vector3 calculateTopDownOffset(float angleDegrees) const;
+	float GetFollowHeight() const { return m_followHeight; }
+	float GetTopDownHeight() const { return m_topDownHeight; }
+	void SetFollowHeight(float height);
+	void SetTopDownHeight(float height);
 	void FollowPlayer(const Vector3& playerPosition, float playerYaw,
 		bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
 		std::span<const CameraWall> walls = {}, bool snap = false);
