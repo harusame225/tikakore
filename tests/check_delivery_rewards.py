@@ -2,7 +2,7 @@
 
 Compiles CollectibleItem/FollowerCar plus the actual WallScene delivery block,
 spawn method, state declarations and reset statements with small engine stubs.
-Also covers the actual progress/result methods and Timer with real item deliveries.
+Also covers intake, reward launch, the actual progress/result methods, and Timer.
 Requires Python 3 and g++; address/undefined sanitizers check vector growth.
 Without /proc access, run with ASAN_OPTIONS=detect_leaks=0 to skip LeakSanitizer.
 """
@@ -46,6 +46,8 @@ progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame(")
 progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCount()")
 for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(", "void WallScene::resetGame()", "void WallScene::respondToStageExitConfirmation(", "bool WallScene::updatePauseMenu()", "void WallScene::restartCurrentStage()") :
     progress_methods += "\n" + block(scene, marker)
+for marker in ("void WallScene::updateRewardLaunches(", "bool WallScene::getFollowerDrawSRT("):
+    progress_methods += "\n" + block(scene, marker)
 result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
 update = block(scene, "void WallScene::update(")
 result_input = block(update, "if (m_isResult)")
@@ -53,6 +55,7 @@ title_input = block(update, "if (m_isTitle)")
 game_input = update[update.index("\tif (m_stageNumber != 0) m_gameTimer.updateMicroseconds(deltatime);"):
                     update.index("\n\t// Cキーを押した瞬間")]
 game_input = "if (updatePauseMenu()) return;\n" + block(update, "if (!ImGui::GetIO().WantCaptureKeyboard)") + "\n" + block(update, "if (m_floorIntro.isActive())") + "\n" + block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
+game_input += "\n" + re.search(r"\bupdateRewardLaunches\(deltatime\);", update)[0]
 # Run the same completion check that follows this frame's delivery/reward updates.
 finish_update = re.search(r"\n\t(tryFinishGame\(\);)\n}$", update)[1]
 reset_growth = "\n".join(re.search(name + r"\.clear\(\);", reset)[0] for name in
@@ -111,6 +114,11 @@ PLAYER_HEALTH_CODE
 #include "system/FloorIntro.h"
 struct enemy {};
 struct field { float GetHeight2(Vector3) const { return 7.0f; } };
+struct RewardParticles {
+    int bursts{};
+    Vector3 position{};
+    void EmitDeliveryReward(Vector3 origin) { ++bursts; position = origin; }
+};
 struct Application { static int GetWidth(){return 1280;} static int GetHeight(){return 720;} };
 struct D2D1_RECT_F { float left,top,right,bottom; };
 namespace D2D1 { D2D1_RECT_F RectF(float l,float t,float r,float b){return {l,t,r,b};} }
@@ -156,8 +164,11 @@ DECLARATIONS
     std::unique_ptr<field> m_field = std::make_unique<field>();
     std::unique_ptr<player> m_player = std::make_unique<player>(this);
     Vector3 m_playerRespawnPosition{-250,7,-250};
+    RewardParticles m_collisionParticles;
     void spawnFollowerCars(int count, const Vector3& center,
                            const Vector3& rotation, bool waitingForRecall);
+    void updateRewardLaunches(uint64_t deltaMicroseconds);
+    bool getFollowerDrawSRT(size_t followerIndex, SRT& pose) const;
     Sphere m_localbsplayer{};
     bool isStageExitUnlocked() const;
     bool isPlayerTouchingStageExit() const;
@@ -305,6 +316,57 @@ void attachMinimum(CollectibleItem& item, int extra = 0) {
     for (int i = 0; i < item.getRequiredFollowerCount() + extra; ++i) assert(item.tryAttachFollower(i));
 }
 
+void checkDeliveryEffects() {
+    WallScene scene;
+    assert(scene.startStage(0));
+    scene.addCargo(3);
+    auto& item = *scene.m_collectibleItems.back();
+    const Vector3 base = scene.m_playerRespawnPosition;
+    auto cargo = item.getSRT();
+    cargo.pos = base + Vector3(100, 0, 4);
+    cargo.scale = {2, 3, 4};
+    item.setSRT(cargo);
+    attachMinimum(item);
+    const auto firstReward = scene.m_followerCars.size();
+    scene.deliver(item, {-92,0,0});
+    assert(scene.getDeliveredItemCount() == 1 && scene.getLivingFollowerCount() == firstReward + 3);
+    assert(item.getSRT().pos.x == base.x && item.getSRT().pos.z == base.z);
+
+    SRT pose;
+    assert(item.getDrawSRT(pose) && pose.pos.x == base.x + 8 && pose.pos.z == base.z + 4);
+    assert(pose.scale.x == 2 && pose.scale.y == 3 && pose.scale.z == 4);
+    constexpr auto absorb = CollectibleItem::DELIVERY_ABSORB_DURATION_MICROSECONDS;
+    scene.m_isPaused = true;
+    scene.updateControls(absorb);
+    assert(item.getDrawSRT(pose) && pose.pos.x == base.x + 8 && pose.scale.x == 2);
+    scene.m_isPaused = false;
+    scene.updateControls(absorb / 2);
+    assert(item.getDrawSRT(pose) && base.x < pose.pos.x && pose.pos.x < base.x + 8);
+    assert(base.z < pose.pos.z && pose.pos.z < base.z + 4 && 0 < pose.scale.x && pose.scale.x < 2);
+    scene.updateControls(absorb - absorb / 2 - 1);
+    assert(item.getDrawSRT(pose) && scene.m_collisionParticles.bursts == 0);
+    for (size_t i = firstReward; i < scene.m_followerCars.size(); ++i)
+        assert(!scene.getFollowerDrawSRT(i, pose));
+
+    scene.updateControls(1);
+    assert(!item.getDrawSRT(pose) && scene.m_collisionParticles.bursts == 1);
+    assert(scene.m_collisionParticles.position.x == base.x && scene.m_collisionParticles.position.z == base.z);
+    for (size_t i = firstReward; i < scene.m_followerCars.size(); ++i)
+        assert(scene.getFollowerDrawSRT(i, pose) && pose.pos.x == base.x && pose.pos.y == base.y && pose.pos.z == base.z);
+    constexpr auto launch = WallScene::REWARD_LAUNCH_DURATION_MICROSECONDS;
+    const auto landing = scene.m_followerCars[firstReward]->getSRT();
+    scene.updateControls(launch / 2);
+    assert(scene.getFollowerDrawSRT(firstReward, pose) && pose.pos.y > landing.pos.y);
+    const auto radialDistance = [&](Vector3 p) { return std::hypot(p.x - base.x, p.z - base.z); };
+    assert(0 < radialDistance(pose.pos) && radialDistance(pose.pos) < radialDistance(landing.pos));
+    scene.updateControls(launch - launch / 2);
+    assert(scene.getFollowerDrawSRT(firstReward, pose));
+    assert(pose.pos.x == landing.pos.x && pose.pos.y == landing.pos.y && pose.pos.z == landing.pos.z);
+    assert(pose.scale.x == landing.scale.x && !scene.m_followerCarStates[firstReward].isLaunchingReward());
+    assert(scene.m_collisionParticles.bursts == 1);
+    std::cout << "Delivery effects passed: intake, paused timing, center launch, landing, and one burst.\n";
+}
+
 void checkFollowerCap() {
     static_assert(WallScene::FOLLOWER_CAR_MAX_COUNT==50);
     WallScene capped;capped.resetProgress(0,1);
@@ -321,6 +383,8 @@ void checkFollowerCap() {
     completeDelivery(capped,3,4);
     assert(capped.getLivingFollowerCount()==50 && capped.m_deliveryRewardNotice.followers()==1);
     assert(capped.m_totalFollowersAdded==1);
+    capped.updateRewardLaunches(std::numeric_limits<uint64_t>::max());
+    assert(capped.m_collisionParticles.bursts==1);
     capped.m_deliveryRewardNotice.reset();
     const auto timeBefore=capped.m_gameTimer.getRemainingMilliseconds();
     completeDelivery(capped,7,10);
@@ -328,6 +392,8 @@ void checkFollowerCap() {
     assert(capped.m_deliveryRewardNotice.followers()==0 && capped.m_deliveryRewardNotice.followerOpacity()==0);
     assert(capped.m_totalFollowersAdded==1);
     assert(capped.m_gameTimer.getRemainingMilliseconds()==timeBefore+Timer::getSettings().deliveryBonusSeconds*1000);
+    capped.updateRewardLaunches(std::numeric_limits<uint64_t>::max());
+    assert(capped.m_collisionParticles.bursts==1); // A full cap emits no additional burst.
     // Dead slots are kept for stable IDs, but they no longer consume the living cap.
     for(int i:{20,35,48}) capped.m_followerCars[i].reset();
     assert(capped.getLivingFollowerCount()==47 && capped.m_totalFollowersAdded==1);
@@ -476,6 +542,7 @@ int main() {
     }
 
     checkGClear();
+    checkDeliveryEffects();
     checkFollowerCap();
     {
         WallScene healthScene;healthScene.startStage(1);healthScene.m_floorIntro.reset();
@@ -958,7 +1025,7 @@ for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME
     harness = harness.replace(marker, value)
 
 state_declarations = "\n".join(declaration(name) for name in
-    ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER",
+    ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "REWARD_LAUNCH_DURATION_MICROSECONDS",
      "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_totalFollowersAdded"))

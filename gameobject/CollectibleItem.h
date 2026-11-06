@@ -35,6 +35,7 @@ public:
 	};
 
 	static const CollectibleItemSettings& getSettings();
+	static constexpr uint64_t DELIVERY_ABSORB_DURATION_MICROSECONDS = 420000;
 
 	explicit CollectibleItem(
 		IScene* scene,
@@ -64,6 +65,7 @@ public:
 	bool isTransportLocked() const { return m_transportDelayRemainingMicroseconds > 0; }
 	bool isTransporting() const;
 	bool isDelivered() const;
+	bool getDrawSRT(SRT& pose) const;
 	const char* getDefeatedEnemyMeshId() const { return m_defeatedEnemyMeshId; }
     void setDefeatedEnemyMeshId(const char* id) { m_defeatedEnemyMeshId = id; }
 
@@ -87,11 +89,15 @@ public:
 	}
 
 private:
+	void completeDelivery(const Vector3& targetPosition);
+
 	State m_state{ State::WaitingForFollowers };
 	int m_requiredFollowerCount{ 0 };
 	VisualType m_visualType{ VisualType::Humanoid };
     const char* m_defeatedEnemyMeshId{"car000.x"};
 	uint64_t m_initialTransportDelayMicroseconds{};
 	uint64_t m_transportDelayRemainingMicroseconds{};
+	SRT m_deliveryStartPose{};
+	uint64_t m_deliveryAbsorbRemainingMicroseconds{};
 	std::vector<size_t> m_attachedFollowerIndices;
 };

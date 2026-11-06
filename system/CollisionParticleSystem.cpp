@@ -16,18 +16,21 @@ namespace
 	constexpr float ATTACK_LIFE_SCALE = 0.5f;
 	constexpr float ATTACK_SIZE_SCALE = 0.5f;
 
-    // 撃破時のふわっとした広がり。粒数・速度・寿命・大きさはここで調整する。
+    // 納品報酬の虹色粒は、敵撃破時より少数・小さめ・短時間にする。
     constexpr int DEFEAT_PARTICLE_COUNT = 42;
-    constexpr float DEFEAT_MIN_SPEED = 24.0f;
-    constexpr float DEFEAT_MAX_SPEED = 42.0f;
-    constexpr float DEFEAT_MIN_RISE_SPEED = 10.0f;
-    constexpr float DEFEAT_MAX_RISE_SPEED = 20.0f;
-    constexpr float DEFEAT_MIN_LIFE = 1.5f;
-    constexpr float DEFEAT_MAX_LIFE = 2.0f;
-    constexpr float DEFEAT_MIN_SIZE = 2.0f;
-    constexpr float DEFEAT_MAX_SIZE = 3.5f;
-    constexpr float DEFEAT_DRAG = 1.1f;
-    const std::array<Vector3, 7> DEFEAT_COLORS
+    constexpr int DELIVERY_REWARD_PARTICLE_COUNT = 7;
+    constexpr float DELIVERY_REWARD_LIFE_SCALE = 0.4f;
+    constexpr float DELIVERY_REWARD_SIZE_SCALE = 0.55f;
+    constexpr float RAINBOW_MIN_SPEED = 24.0f;
+    constexpr float RAINBOW_MAX_SPEED = 42.0f;
+    constexpr float RAINBOW_MIN_RISE_SPEED = 10.0f;
+    constexpr float RAINBOW_MAX_RISE_SPEED = 20.0f;
+    constexpr float RAINBOW_MIN_LIFE = 1.5f;
+    constexpr float RAINBOW_MAX_LIFE = 2.0f;
+    constexpr float RAINBOW_MIN_SIZE = 2.0f;
+    constexpr float RAINBOW_MAX_SIZE = 3.5f;
+    constexpr float RAINBOW_DRAG = 1.1f;
+    const std::array<Vector3, 7> RAINBOW_COLORS
     {{
         {1.0f, 0.12f, 0.16f}, // 赤
         {1.0f, 0.48f, 0.08f}, // 橙
@@ -81,7 +84,19 @@ void CollisionParticleSystem::EmitAttachedAttack(
 
 void CollisionParticleSystem::EmitEnemyDefeat(const Vector3& position)
 {
-    const int count = std::clamp(DEFEAT_PARTICLE_COUNT, 0, static_cast<int>(PARTICLE_MAX));
+    EmitRainbowBurst(position, DEFEAT_PARTICLE_COUNT, 1.0f, 1.0f);
+}
+
+void CollisionParticleSystem::EmitDeliveryReward(const Vector3& position)
+{
+    EmitRainbowBurst(position, DELIVERY_REWARD_PARTICLE_COUNT,
+        DELIVERY_REWARD_LIFE_SCALE, DELIVERY_REWARD_SIZE_SCALE);
+}
+
+void CollisionParticleSystem::EmitRainbowBurst(const Vector3& position,
+    int count, float lifeScale, float sizeScale)
+{
+    count = std::clamp(count, 0, static_cast<int>(PARTICLE_MAX));
     const float angleOffset = randomRange(m_random, 0.0f, PI * 2.0f);
     for (int i = 0; i < count; ++i)
     {
@@ -92,12 +107,12 @@ void CollisionParticleSystem::EmitEnemyDefeat(const Vector3& position)
             (static_cast<float>(i) + randomRange(m_random, -0.3f, 0.3f)) / count;
         const Vector3 outward(std::cos(angle), 0.0f, std::sin(angle));
         particle.position = position + outward * randomRange(m_random, 0.0f, 4.0f);
-        particle.velocity = outward * randomRange(m_random, DEFEAT_MIN_SPEED, DEFEAT_MAX_SPEED);
-        particle.velocity.y = randomRange(m_random, DEFEAT_MIN_RISE_SPEED, DEFEAT_MAX_RISE_SPEED);
-        particle.life = randomRange(m_random, DEFEAT_MIN_LIFE, DEFEAT_MAX_LIFE);
+        particle.velocity = outward * randomRange(m_random, RAINBOW_MIN_SPEED, RAINBOW_MAX_SPEED);
+        particle.velocity.y = randomRange(m_random, RAINBOW_MIN_RISE_SPEED, RAINBOW_MAX_RISE_SPEED);
+        particle.life = randomRange(m_random, RAINBOW_MIN_LIFE, RAINBOW_MAX_LIFE) * lifeScale;
         particle.initialLife = particle.life;
-        particle.size = randomRange(m_random, DEFEAT_MIN_SIZE, DEFEAT_MAX_SIZE);
-        particle.tint = DEFEAT_COLORS[static_cast<size_t>(i) % DEFEAT_COLORS.size()];
+        particle.size = randomRange(m_random, RAINBOW_MIN_SIZE, RAINBOW_MAX_SIZE) * sizeScale;
+        particle.tint = RAINBOW_COLORS[static_cast<size_t>(i) % RAINBOW_COLORS.size()];
         particle.softRainbow = true;
         particle.active = true;
     }
@@ -159,7 +174,7 @@ void CollisionParticleSystem::Update(uint64_t deltaMicroseconds)
         if (particle.softRainbow)
         {
             // 重力で落とさず、減速しながら浮かせる。指数減衰で滑らかに止まる。
-            const float drag = std::max(DEFEAT_DRAG, 0.0f);
+            const float drag = std::max(RAINBOW_DRAG, 0.0f);
             const float damping = std::exp(-drag * deltaSeconds);
             const float travelTime = drag > 0.0001f ? (1.0f - damping) / drag : deltaSeconds;
             particle.position += particle.velocity * travelTime;

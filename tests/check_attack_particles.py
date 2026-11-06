@@ -59,6 +59,20 @@ int main(){
         if(first)++colors;
     }
     assert(colors==7);
+    CollisionParticleSystem delivery;
+    delivery.EmitDeliveryReward({10,20,30});
+    const auto reward=render(delivery);assert(reward.size()==7);
+    for(size_t i=0;i<reward.size();++i){
+        assert(reward[i].p.y==20 && std::hypot(reward[i].p.x-10,reward[i].p.z-30)<=4.001f);
+        assert(reward[i].color.a==1 && reward[i].size<rainbow[i].size);
+        assert(reward[i].color.r==rainbow[i].color.r && reward[i].color.g==rainbow[i].color.g &&
+            reward[i].color.b==rainbow[i].color.b);
+    }
+    delivery.Update(50000);
+    const auto launch=render(delivery);assert(launch.size()==reward.size());
+    for(size_t i=0;i<launch.size();++i)assert(launch[i].p.y>reward[i].p.y);
+    for(int i=0;i<16;++i)delivery.Update(50000);
+    assert(render(delivery).empty());
     for(int i=0;i<10;++i)defeat.Update(50000);
     const auto drift=render(defeat);assert(drift.size()==rainbow.size());
     for(size_t i=0;i<drift.size();++i){
@@ -77,6 +91,7 @@ int main(){
     defeat.Emit({},{});const auto recycled=render(defeat);assert(recycled.size()==28);
     for(const auto& d:recycled)assert(d.color.r==1 && d.color.b==.05f);
     std::cout<<"Rainbow defeat particles passed: seven colors, gentle spread/rise, growth/fade, expiry, pool reuse and clear.\n";
+    std::cout<<"Delivery reward particles passed: small seven-color burst and shorter lifetime.\n";
     std::cout<<"Attack sparks passed: fewer/smaller particles, reduced spread/lifetime, multi-hit, zero-hit, capacity and reset.\n";
 }
 '''

@@ -7,7 +7,7 @@
 
 #include "commontypes.h"
 
-// 衝突・接続攻撃の火花と、敵撃破時の虹色パーティクル。
+// 衝突・接続攻撃の火花と、敵撃破・納品報酬時の虹色パーティクル。
 // 描画には既存のSphereDrawerを使うため、追加の画像ファイルは不要。
 class CollisionParticleSystem
 {
@@ -17,6 +17,8 @@ public:
 	void EmitAttachedAttack(const Vector3& position, const Vector3& impactDirection, uint64_t hits = 1);
 	// 敵の撃破位置から虹色の粒をゆっくり広げる。
 	void EmitEnemyDefeat(const Vector3& position);
+	// 報酬のフォロワーが飛び出す位置で、小さな虹色の粒を散らす。
+	void EmitDeliveryReward(const Vector3& position);
 	void Update(uint64_t deltaMicroseconds);
 	void Draw() const;
 	void Clear();
@@ -24,6 +26,7 @@ public:
 private:
 	void EmitBurst(const Vector3& position, const Vector3& impactDirection,
 		int count, float speedScale, float lifeScale, float sizeScale);
+	void EmitRainbowBurst(const Vector3& position, int count, float lifeScale, float sizeScale);
 	struct Particle
 	{
 		Vector3 position{ 0.0f, 0.0f, 0.0f };

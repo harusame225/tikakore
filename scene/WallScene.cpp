@@ -1409,6 +1409,7 @@ void WallScene::update(uint64_t deltatime)
 				cameraSettings.topDownWheelAngleStepDegrees);
 	}
 
+	updateRewardLaunches(deltatime);
 	updateAttachedFollowerAttacks(deltatime);
 
 	// 壁データを作る
@@ -1555,7 +1556,7 @@ void WallScene::update(uint64_t deltatime)
 		{
 			if (!m_followerCars[followerIndex]) continue;
 			const auto& state = m_followerCarStates[followerIndex];
-			if (state.isThrown) continue;
+			if (state.isThrown || state.isLaunchingReward()) continue;
 			const bool attached = state.attachedCollectibleIndex >= 0 ||
 				state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0;
 			if (!attached && !state.isWaitingForRecall) continue;
@@ -1570,7 +1571,7 @@ void WallScene::update(uint64_t deltatime)
 		const auto afterSphere = transformBSphere(m_localbsplayer, chaseSrt);
 		for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
 		{
-			if (!m_followerCars[followerIndex]) continue;
+			if (!m_followerCars[followerIndex] || m_followerCarStates[followerIndex].isLaunchingReward()) continue;
 			const auto followerSphere = transformBSphere(m_localbsplayer,
 				m_followerCars[followerIndex]->getSRT());
 			if (ChaseEnemy::touchesFollower(beforeSphere, afterSphere, followerSphere,
@@ -1581,7 +1582,7 @@ void WallScene::update(uint64_t deltatime)
         rangedTargets.reserve(m_followerCars.size());
         for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
         {
-            if (!m_followerCars[followerIndex]) continue;
+            if (!m_followerCars[followerIndex] || m_followerCarStates[followerIndex].isLaunchingReward()) continue;
             rangedTargets.push_back({ static_cast<int>(followerIndex),
                 transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()) });
         }
@@ -1644,7 +1645,7 @@ void WallScene::update(uint64_t deltatime)
 		followerTargets.reserve(m_followerCars.size());
 		for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
 		{
-			if (!m_followerCars[followerIndex]) continue;
+			if (!m_followerCars[followerIndex] || m_followerCarStates[followerIndex].isLaunchingReward()) continue;
             if (breathEnemy && m_followerCarStates[followerIndex].isFleeing) continue;
 			followerTargets.push_back({ static_cast<int>(followerIndex),
 				transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()) });
@@ -2174,6 +2175,7 @@ void WallScene::update(uint64_t deltatime)
 			FollowerCarState& followerState =
 				m_followerCarStates[followerIndex];
 			if (!followerState.isWaitingForRecall ||
+				followerState.isLaunchingReward() ||
 				followerState.isThrown ||
 				followerState.attachedCollectibleIndex >= 0)
 			{
@@ -2227,6 +2229,7 @@ void WallScene::update(uint64_t deltatime)
 			if (!m_followerCars[followerIndex]) continue;
 			FollowerCarState& followerState =
 				m_followerCarStates[followerIndex];
+			if (followerState.isLaunchingReward()) continue;
             if (followerState.isFleeing && !recallCombat) continue;
 			if (!followerState.isWaitingForRecall &&
 				!(recallCombat && (followerState.isFleeing || followerState.attachedEnemyIndex >= 0 ||
@@ -2472,6 +2475,11 @@ void WallScene::update(uint64_t deltatime)
 		spawnFollowerCars(requiredFollowerCount,
 			m_playerRespawnPosition, collectibleSrt.rot, true);
 		const size_t addedFollowers = m_followerCars.size() - followersBeforeReward;
+		for (size_t i = followersBeforeReward; i < m_followerCars.size(); ++i)
+		{
+			m_followerCarStates[i].rewardLaunchRemainingMicroseconds =
+				CollectibleItem::DELIVERY_ABSORB_DURATION_MICROSECONDS + REWARD_LAUNCH_DURATION_MICROSECONDS;
+		}
 		m_totalFollowersAdded += addedFollowers;
 		m_deliveryRewardNotice.add(addedFollowers,
 			(m_gameTimer.getRemainingMilliseconds() - timerBeforeReward) / 1000);
@@ -2488,6 +2496,7 @@ void WallScene::update(uint64_t deltatime)
 		auto& follower = m_followerCars[followerIndex];
 		FollowerCarState& followerState =
 			m_followerCarStates[followerIndex];
+		if (followerState.isLaunchingReward()) continue;
 		SRT followerSrt = follower->getSRT();
 		followerSrt.scale = Vector3(
 			followerSettings.followerScale,
@@ -3542,12 +3551,8 @@ void WallScene::draw(uint64_t deltatime)
 	// 通常アイテムは人型、倒した敵アイテムは敵と同じ車モデルで描画する。
 	for (const auto& collectible : m_collectibleItems)
 	{
-		if (!collectible || collectible->isDelivered())
-		{
-			continue;
-		}
-
-		const SRT collectibleSrt = collectible->getSRT();
+		SRT collectibleSrt;
+		if (!collectible || !collectible->getDrawSRT(collectibleSrt)) continue;
 		Matrix4x4 collectibleWorldMtx = collectibleSrt.GetMatrix();
 		Renderer::SetWorldMatrix(&collectibleWorldMtx);
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
@@ -3582,8 +3587,8 @@ void WallScene::draw(uint64_t deltatime)
 		followerIndex < m_followerCars.size();
 		++followerIndex)
 	{
-		if (!m_followerCars[followerIndex]) continue;
-		SRT srt = m_followerCars[followerIndex]->getSRT();
+		SRT srt;
+		if (!getFollowerDrawSRT(followerIndex, srt)) continue;
 		Matrix4x4 worldmtx = srt.GetMatrix();
 		Renderer::SetWorldMatrix(&worldmtx);
 
@@ -3992,6 +3997,38 @@ size_t WallScene::getLivingFollowerCount() const
 {
 	return static_cast<size_t>(std::count_if(m_followerCars.begin(), m_followerCars.end(),
 		[](const auto& follower) { return follower != nullptr; }));
+}
+
+void WallScene::updateRewardLaunches(uint64_t deltaMicroseconds)
+{
+	bool launchStarted = false;
+	for (auto& state : m_followerCarStates)
+	{
+		const auto previous = state.rewardLaunchRemainingMicroseconds;
+		state.rewardLaunchRemainingMicroseconds -= std::min(previous, deltaMicroseconds);
+		launchStarted |= previous > REWARD_LAUNCH_DURATION_MICROSECONDS &&
+			state.rewardLaunchRemainingMicroseconds <= REWARD_LAUNCH_DURATION_MICROSECONDS;
+	}
+	// 同じフレームに何台飛び出しても、自陣の中心に1回だけ出す。
+	if (launchStarted)
+		m_collisionParticles.EmitDeliveryReward(m_playerRespawnPosition + Vector3(0, 3.0f, 0));
+}
+
+bool WallScene::getFollowerDrawSRT(size_t followerIndex, SRT& pose) const
+{
+	if (!m_followerCars[followerIndex]) return false;
+	const auto remaining = m_followerCarStates[followerIndex].rewardLaunchRemainingMicroseconds;
+	if (remaining > REWARD_LAUNCH_DURATION_MICROSECONDS) return false;
+	pose = m_followerCars[followerIndex]->getSRT();
+	if (remaining == 0) return true;
+
+	const float t = 1.0f - static_cast<float>(remaining) / REWARD_LAUNCH_DURATION_MICROSECONDS;
+	const float outward = 1.0f - (1.0f - t) * (1.0f - t);
+	const Vector3 offset = pose.pos - m_playerRespawnPosition;
+	pose.pos = m_playerRespawnPosition + offset * outward;
+	pose.pos.y += 13.0f * 4.0f * t * (1.0f - t);
+	pose.scale = pose.scale * (0.65f + 0.35f * t);
+	return true;
 }
 
 void WallScene::startFollowerEscape(size_t followerIndex)

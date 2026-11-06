@@ -76,6 +76,8 @@ private:
         const std::vector<TransportNavigation::Wall>& walls);
 	void drawFollowerCount();
 	void drawDeliveryRewards();
+	void updateRewardLaunches(uint64_t deltaMicroseconds);
+	bool getFollowerDrawSRT(size_t followerIndex, SRT& pose) const;
 	size_t getLivingFollowerCount() const;
 	void removeFollower(size_t followerIndex);
 	void releaseCombatFollower(size_t followerIndex, bool waitingForRecall);
@@ -148,6 +150,7 @@ private:
 	int m_pauseMouseY{};
 	Timer m_gameTimer;
 	DeliveryRewardNotice m_deliveryRewardNotice;
+	static constexpr uint64_t REWARD_LAUNCH_DURATION_MICROSECONDS = 380000;
 	FloorIntro m_floorIntro;
 	float m_floorIntroFontSize{0.0f};
 	size_t m_totalCollectibleItemCount{};
@@ -203,6 +206,8 @@ private:
 	{
 		bool isThrown{ false };
 		bool isWaitingForRecall{ false };
+		uint64_t rewardLaunchRemainingMicroseconds{};
+		bool isLaunchingReward() const { return rewardLaunchRemainingMicroseconds > 0; }
         bool isFleeing{ false };
         Vector3 fleeDirection{};
         uint64_t fleeRemainingMicroseconds{};
