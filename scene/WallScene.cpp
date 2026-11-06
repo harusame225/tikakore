@@ -3059,13 +3059,37 @@ void WallScene::update(uint64_t deltatime)
 
 	m_collisionParticles.Update(deltatime);
 
-	// Cキーで切り替えたモードに合わせて、camera.cppの設定で追従する。
-	const SRT cameraPlayerSrt = m_player->getSRT();
-	m_camera.FollowPlayer(cameraPlayerSrt.pos, cameraPlayerSrt.rot.y,
-		m_isTopDownCamera, m_topDownCameraAngleDegrees);
+	// 壁の破壊・縮小を含め、このフレームの最終形状でカメラを更新する。
+	updateGameplayCamera(deltatime);
 
 	// 納品報酬とフォロワー消滅を反映し、全回収・全滅なら直ちにリザルトへ進む。
 	tryFinishGame();
+}
+
+void WallScene::updateGameplayCamera(uint64_t deltaMicroseconds, bool snap)
+{
+	const SRT playerSrt = m_player->getSRT();
+	std::array<CameraWall, WALLNUM> walls{};
+	size_t wallCount = 0;
+	if (!m_isTopDownCamera)
+	{
+		for (int wallIndex = 0; wallIndex < WALLNUM; ++wallIndex)
+		{
+			const auto& wall = m_walls[wallIndex];
+			if (!wall) continue;
+			const int breakableSlot = getBreakableWallSlot(wallIndex);
+			if (breakableSlot >= 0 && m_breakableWallHealth[breakableSlot] <= 0.0f) continue;
+			const float width = wall->getwidth();
+			const float height = wall->getheight();
+			const float depth = getWallDepth(wallIndex, m_stageSettings);
+			if (width <= 0.0f || height <= 0.0f || depth <= 0.0f) continue;
+			const auto srt = wall->getSRT();
+			walls[wallCount++] = { srt.pos, srt.rot.y, width, height, depth };
+		}
+	}
+	m_camera.FollowPlayer(playerSrt.pos, playerSrt.rot.y, m_isTopDownCamera,
+		m_topDownCameraAngleDegrees, deltaMicroseconds,
+		std::span<const CameraWall>(walls.data(), wallCount), snap);
 }
 
 size_t WallScene::getDeliveredItemCount() const
@@ -3311,34 +3335,6 @@ void WallScene::draw(uint64_t deltatime)
 	if (m_isResult)
 	{
 		drawResult();
-		return;
-	}
-
-	if (m_exitConfirmationOpen && !m_isPaused)
-	{
-		drawTimer();
-		drawCollectionProgress();
-		drawFollowerCount();
-		drawPlayerHealth();
-		drawDeliveryRewards();
-		if (m_resultTextRenderer)
-		{
-			const float width = static_cast<float>(Application::GetWidth());
-			const float height = static_cast<float>(Application::GetHeight());
-			const std::string text = "地下" + std::to_string(m_stageNumber + 1) +
-				"階へ進みますか？";
-			m_resultTextRenderer->DrawString(text,
-				D2D1::RectF(0.0f, height * 0.25f, width, height * 0.42f),
-				D2D1_DRAW_TEXT_OPTIONS_NONE, true);
-			for (bool proceed : {true, false})
-			{
-				const auto rect = getExitConfirmationButtonRect(width, height, proceed);
-				const std::string label = proceed ? "進む" : "戻る";
-				m_resultTextRenderer->DrawString(
-					proceed == m_exitConfirmationProceed ? "> " + label + " <" : "" + label + "",
-					rect, D2D1_DRAW_TEXT_OPTIONS_NONE, true);
-			}
-		}
 		return;
 	}
 
@@ -3940,7 +3936,7 @@ void WallScene::drawStageExitConfirmation()
 		const auto rect = getExitConfirmationButtonRect(width, height, proceed);
 		const std::string label = proceed ? "進む" : "戻る";
 		m_resultTextRenderer->DrawString(
-			proceed == m_exitConfirmationProceed ? ">【" + label + "】<" : "【" + label + "】",
+			proceed == m_exitConfirmationProceed ? "> " + label + " <" : label,
 			rect, D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 	}
 }
@@ -4659,8 +4655,6 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	SRT playerStartSrt = m_player->getSRT();
 	playerStartSrt.pos = m_playerRespawnPosition;
 	m_player->setSRT(playerStartSrt);
-	m_camera.FollowPlayer(playerStartSrt.pos, playerStartSrt.rot.y,
-		m_isTopDownCamera, m_topDownCameraAngleDegrees, true);
 
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
@@ -4754,6 +4748,9 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		if (wallHeight > 0.0f && m_walls[wcnt]->getwidth() > 0.0f)
 			m_walls[wcnt]->calcEqation();
 	}
+
+	// ステージ開始時も、壁を判定してから初期カメラを配置する。
+	updateGameplayCamera(0, true);
 
 	// 通常敵とWanderEnemyを共通の戦闘・運搬用配列へ配置する。
 	const auto& enemyStartPositions = stageSettings.enemies;

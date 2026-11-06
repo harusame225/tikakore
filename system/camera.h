@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <span>
+
 #include	"commontypes.h"
 #include	"renderer.h"
 #include	"CPolar3D.h"
@@ -11,7 +14,10 @@ struct GameplayCameraSettings
 	bool startTopDown;
 	float followDistance;
 	float followHeight;
-	float followRotateSpeed;
+	float followTurnResponse;
+	float followMaxTurnDegreesPerSecond;
+	float followWallClearance;
+	float followDistanceRecovery;
 	float topDownHeight;
 	float topDownInitialAngleDegrees;
 	float topDownMinimumAngleDegrees;
@@ -22,7 +28,21 @@ struct GameplayCameraSettings
 	float farPlane;
 };
 
+// 壁の中心と実寸。高さが変わる破壊壁にも現在の形状を使う。
+struct CameraWall
+{
+	Vector3 center;
+	float rotationY;
+	float width;
+	float height;
+	float depth;
+};
+
 class Camera {
+	float m_followYaw{};
+	float m_followDistanceFraction{1.0f};
+	bool m_rearFollowActive{};
+
 protected:
 	Vector3	m_position{};	// カメラ位置
 
@@ -42,7 +62,8 @@ public:
 	static float clampTopDownAngle(float angleDegrees);
 	static Vector3 calculateTopDownOffset(float angleDegrees);
 	void FollowPlayer(const Vector3& playerPosition, float playerYaw,
-		bool topDown, float angleDegrees, bool snap = false);
+		bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
+		std::span<const CameraWall> walls = {}, bool snap = false);
 
 	void Init();
 	void Dispose();

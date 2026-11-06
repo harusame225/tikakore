@@ -147,8 +147,8 @@ int main(){
             renderer.draws.clear();scene.drawPauseMenu();
             assert(confirmation.backgroundOpacity==renderer.backgroundOpacity);
             assert(lines.size()==3 && lines[0].text=="地下2階へ進みますか？");
-            assert(lines[1].text==(proceed?">【進む】<":"【進む】"));
-            assert(lines[2].text==(proceed?"【戻る】":">【戻る】<"));
+            assert(lines[1].text==(proceed?"> 進む <":"進む"));
+            assert(lines[2].text==(proceed?"戻る":"> 戻る <"));
             for(size_t row=0;row<lines.size();++row){
                 const auto r=lines[row].rect;
                 assert(near((r.left+r.right)*.5f,static_cast<float>(size[0])*.5f));

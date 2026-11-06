@@ -13,7 +13,10 @@ namespace
 		true,	// startTopDown: trueで見下ろし視点から開始（Cキーで切り替え）
 		300.0f,	// followDistance: 通常視点のプレイヤー後方距離
 		100.0f,	// followHeight: 通常視点の高さ
-		0.05f,	// followRotateSpeed: 通常視点が旋回する速さ
+		3.0f,	// followTurnResponse: 大きいほど車の向きに早く追いつく
+		90.0f,	// followMaxTurnDegreesPerSecond: 背面カメラの最大旋回速度（度/秒）
+		4.0f,	// followWallClearance: カメラと壁の間に残す余裕
+		5.0f,	// followDistanceRecovery: 壁がなくなった後、元の距離に戻る速さ
 		350.0f,	// topDownHeight: 見下ろし視点の高さ
 		85.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
 		50.0f,	// topDownMinimumAngleDegrees: 最も斜めにした角度
@@ -23,6 +26,69 @@ namespace
 		1.0f,	// nearPlane: 最も手前の描画距離
 		10000.0f	// farPlane: 最も遠い描画距離
 	};
+
+	float followBlend(float response, float seconds)
+	{
+		return 1.0f - std::exp(-std::max(response, 0.0f) * seconds);
+	}
+
+	// 注視点からカメラまでの線分を、余裕を持たせた回転付き壁に対して判定する。
+	bool clipCameraBoom(const Vector3& origin, const Vector3& offset, const CameraWall& wall,
+		float clearance, float& enter, float& leave)
+	{
+		if (wall.width <= 0.0f || wall.height <= 0.0f || wall.depth <= 0.0f) return false;
+		const Vector3 start = origin - wall.center;
+		const float c = std::cos(wall.rotationY);
+		const float s = std::sin(wall.rotationY);
+		enter = 0.0f;
+		leave = 1.0f;
+		const auto clipAxis = [&](float position, float move, float size)
+		{
+			const float halfExtent = size * 0.5f + clearance;
+			if (std::abs(move) < 0.000001f) return std::abs(position) <= halfExtent;
+			float first = (-halfExtent - position) / move;
+			float last = (halfExtent - position) / move;
+			if (first > last) std::swap(first, last);
+			enter = std::max(enter, first);
+			leave = std::min(leave, last);
+			return enter <= leave;
+		};
+		return clipAxis(start.x * c - start.z * s, offset.x * c - offset.z * s, wall.width) &&
+			clipAxis(start.y, offset.y, wall.height) &&
+			clipAxis(start.x * s + start.z * c, offset.x * s + offset.z * c, wall.depth);
+	}
+
+	struct CameraBoomRange
+	{
+		float nearest;
+		float farthest;
+	};
+
+	CameraBoomRange findCameraBoomRange(const Vector3& origin, const Vector3& offset,
+		std::span<const CameraWall> walls, float clearance, float minimumDistance)
+	{
+		const float length = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
+		const float skin = 0.05f / length;
+		float nearest = std::min(minimumDistance / length, 1.0f);
+		while (nearest <= 1.0f)
+		{
+			float farthest = 1.0f;
+			float clearAfter = nearest;
+			for (const auto& wall : walls)
+			{
+				float enter{}, leave{};
+				if (!clipCameraBoom(origin, offset, wall, clearance, enter, leave) || leave + skin <= nearest)
+					continue;
+				if (enter - skin <= nearest) clearAfter = std::max(clearAfter, leave + skin);
+				else farthest = std::min(farthest, enter - skin);
+			}
+			// 注視点が壁の余裕に入る場合でも、壁と壁の間の最初の空間まで抜ける。
+			if (clearAfter <= nearest) return { nearest, farthest };
+			nearest = clearAfter;
+		}
+		return { 1.0f, 0.0f }; // 線分全体が塞がれている。
+	}
+
 }
 
 const GameplayCameraSettings& Camera::getSettings()
@@ -64,23 +130,60 @@ Vector3 Camera::calculateTopDownOffset(float angleDegrees)
 }
 
 void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
-	bool topDown, float angleDegrees, bool snap)
+	bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
+	std::span<const CameraWall> walls, bool snap)
 {
 	if (topDown)
 	{
 		m_position = playerPosition + calculateTopDownOffset(angleDegrees);
+		m_rearFollowActive = false;
 	}
 	else
 	{
-		const float targetRot = playerYaw + PI;
-		const Vector3 offset = m_position - playerPosition;
-		float currentRot = snap ? targetRot : std::atan2(-offset.x, -offset.z);
-		const float angleDiff = std::remainder(targetRot - currentRot, PI * 2.0f);
-		currentRot += angleDiff * GAMEPLAY_CAMERA_SETTINGS.followRotateSpeed;
-		m_position = playerPosition + Vector3(
-			-std::sin(currentRot) * GAMEPLAY_CAMERA_SETTINGS.followDistance,
-			GAMEPLAY_CAMERA_SETTINGS.followHeight,
-			-std::cos(currentRot) * GAMEPLAY_CAMERA_SETTINGS.followDistance);
+		const auto& settings = GAMEPLAY_CAMERA_SETTINGS;
+		// 処理落ちしたフレームでも、カメラだけが一気に回り込まないようにする。
+		const float seconds = std::min(static_cast<float>(deltaMicroseconds) * 0.000001f, 0.1f);
+		const bool initialize = snap || !m_rearFollowActive;
+		m_rearFollowActive = true;
+		if (initialize)
+		{
+			m_followYaw = playerYaw;
+			m_followDistanceFraction = 1.0f;
+		}
+		else
+		{
+			const float difference = std::remainder(playerYaw - m_followYaw, 2.0f * PI);
+			const float maximumStep = std::max(settings.followMaxTurnDegreesPerSecond, 0.0f) * PI / 180.0f * seconds;
+			const float step = difference * followBlend(settings.followTurnResponse, seconds);
+			m_followYaw = std::remainder(m_followYaw + std::clamp(step, -maximumStep, maximumStep), 2.0f * PI);
+		}
+
+		// 旋回角は位置とは別に保持し、移動や壁の押し出しで変わらないようにする。
+		const float distance = std::max(settings.followDistance, 1.0f);
+		const Vector3 back(std::sin(m_followYaw), 0.0f, std::cos(m_followYaw));
+		const Vector3 offset = back * distance + Vector3(0.0f, settings.followHeight, 0.0f);
+		const float clearance = std::max(settings.followWallClearance, 0.0f);
+		const auto range = findCameraBoomRange(playerPosition, offset, walls, clearance,
+			std::max(settings.nearPlane, 0.01f) + 0.05f);
+		if (range.nearest <= range.farthest)
+		{
+			// 壁に当たるとすぐ縮め、空いた方向へは時間をかけて戻す。
+			m_followDistanceFraction += (range.farthest - m_followDistanceFraction) *
+				followBlend(settings.followDistanceRecovery, seconds);
+			m_followDistanceFraction = std::clamp(m_followDistanceFraction, range.nearest, range.farthest);
+			m_position = playerPosition + offset * m_followDistanceFraction;
+		}
+		else
+		{
+			// 密着して後方に空間がない場合は、壁の上に退避する。
+			m_position = playerPosition + back + Vector3(0.0f, std::max(settings.followHeight, 1.0f), 0.0f);
+			for (const auto& wall : walls)
+			{
+				if (wall.width > 0.0f && wall.height > 0.0f && wall.depth > 0.0f)
+					m_position.y = std::max(m_position.y, wall.center.y + wall.height * 0.5f + clearance + 0.05f);
+			}
+			m_followDistanceFraction = 0.0f;
+		}
 	}
 	m_lookat = playerPosition;
 	m_up = Vector3(0.0f, 1.0f, 0.0f);
@@ -92,7 +195,7 @@ void Camera::Init()
 {
 	FollowPlayer(Vector3(0.0f, 0.0f, 0.0f), 0.0f,
 		GAMEPLAY_CAMERA_SETTINGS.startTopDown,
-		GAMEPLAY_CAMERA_SETTINGS.topDownInitialAngleDegrees, true);
+		GAMEPLAY_CAMERA_SETTINGS.topDownInitialAngleDegrees, 0, {}, true);
 }
 
 void Camera::Dispose()
