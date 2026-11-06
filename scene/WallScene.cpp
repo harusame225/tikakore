@@ -1664,6 +1664,8 @@ void WallScene::update(uint64_t deltatime)
 				if (state.attachedEnemyIndex != static_cast<int>(bossIndex)) continue;
 				++attachedCount;
 				const Vector3 direction = normalizeXZ(state.combatAttachmentOffset);
+				// ジャンプ中に車体の中心へ重なった接続車には向きがない。
+				if (direction.x == 0.0f && direction.z == 0.0f) continue;
 				const float alignment = direction.x * forwardX + direction.z * forwardZ;
 				if (alignment > bestAlignment)
 				{

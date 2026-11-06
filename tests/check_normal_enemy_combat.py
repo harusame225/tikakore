@@ -331,8 +331,15 @@ void attachedFollowerFacing(bool breath) {
     if (breath) {
         assert(static_cast<BreathEnemy&>(boss).phase()==BreathEnemy::Phase::Windup);
     } else {
-        // Removing the front follower leaves one attachment and restores ordinary chase.
         s.removeFollower(1);
+        // A car attached at the center during a jump must not outrank a real direction.
+        s.m_followerCarStates[2].attachedEnemyIndex=0;
+        s.m_followerCarStates[2].combatAttachmentOffset={};
+        auto center=s.m_followerCars[2]->getSRT(); center.pos={};
+        s.m_followerCars[2]->setSRT(center);
+        s.combat(16667);
+        assert(s.m_bossEnemyTargetIndices[0]==0 && boss.getSRT().pos.z==0);
+        // Once only one attachment remains, resume ordinary chase.
         s.removeFollower(2);
         s.combat(16667);
         assert(s.m_bossEnemyTargetIndices[0]==0 && boss.getSRT().pos.z>0);
