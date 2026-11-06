@@ -13,7 +13,11 @@ from enemy_test_support import enemy_logic
 
 root = Path(__file__).resolve().parent.parent
 def read(path):
-    return (root / path).read_text(encoding="utf-8-sig")
+    data = (root / path).read_bytes()
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp932")
 def block(source, marker):
     start = source.index(marker)
     end = source.index("{", start) + 1
@@ -76,6 +80,7 @@ stubs = r'''
 #include <cmath>
 #include <memory>
 #include <random>
+#include <span>
 #include "system/FollowerAttack.h"
 #include <vector>
 #include <iostream>
@@ -115,12 +120,19 @@ public:
     void setsize(float, float) {}
     float GetHeight2(Vector3) const { return 0; }
 };
+CAMERA_WALL
 struct GameplayCameraSettings { bool startTopDown{true}; float topDownInitialAngleDegrees{70}; };
 struct Camera {
-    static const GameplayCameraSettings& getSettings() { static GameplayCameraSettings s; return s; }
+    static inline GameplayCameraSettings settings;
+    std::vector<CameraWall> walls;
+    bool snap{};
+    uint64_t delta{};
+    static const GameplayCameraSettings& getSettings() { return settings; }
     static float clampTopDownAngle(float v) { return v; }
     void Init() {}
-    void FollowPlayer(Vector3,float,bool,float,bool) {}
+    void FollowPlayer(Vector3,float,bool,float,uint64_t dt,std::span<const CameraWall> geometry,bool initialize) {
+        walls.assign(geometry.begin(),geometry.end());snap=initialize;delta=dt;
+    }
 };
 struct Particles {
     uint64_t hits{}, defeatBursts{};
@@ -180,6 +192,7 @@ COLLECTIBLE_TIMER_UPDATE
     void initializeStage5();
     void initializeStage(std::unique_ptr<Stage>, bool chooseReflection=true);
     void restartCurrentStage();
+    void updateGameplayCamera(uint64_t, bool snap=false);
     bool startStage(int, bool carryFollowers = false);
     size_t getLivingFollowerCount() const;
     void spawnFollowerCars(int, const Vector3&, const Vector3&, bool);
@@ -585,6 +598,31 @@ void checkWaterEscapeLifecycle() {
 }
 
 int main() {
+    // The live wall adapter uses actual heights, excludes destroyed walls and starts after initialization.
+    {
+        WallScene scene;
+        Camera::settings.startTopDown=false;
+        assert(scene.startStage(1));
+        Camera::settings.startTopDown=true;
+        auto& camera=scene.m_camera;
+        const size_t expected=WallScene::BOUNDARY_WALL_COUNT+scene.m_stageSettings.fixedWalls.size()+1;
+        assert(camera.snap && camera.delta==0 && camera.walls.size()==expected);
+        assert(camera.walls.front().height==100 && camera.walls.front().depth==WALL_COLLISION_DEPTH);
+        const auto initialGate=camera.walls.back();
+        assert(initialGate.depth==scene.m_stageSettings.breakableWalls[0].depth);
+        scene.damageBreakableWall(0,10);
+        scene.updateGameplayCamera(16667);
+        assert(!camera.snap && camera.delta==16667 && camera.walls.size()==expected);
+        assert(camera.walls.back().height<initialGate.height && camera.walls.back().center.y<initialGate.center.y);
+        scene.damageBreakableWall(0,100);
+        scene.updateGameplayCamera(16667);
+        assert(camera.walls.size()==expected-1);
+        scene.m_isTopDownCamera=true;scene.updateGameplayCamera(16667);
+        assert(camera.walls.empty());
+        assert(scene.startStage(0));scene.m_isTopDownCamera=false;scene.updateGameplayCamera(16667);
+        assert(camera.walls.empty());
+    }
+
     // Retry the real initializer on every floor and reflection, retaining the floor-entry checkpoint.
     for(int floor=0;floor<=5;++floor) for(int pattern=0;pattern<4;++pattern) {
         WallScene retry;chooseNextReflection(retry,pattern);assert(retry.startStage(floor));
@@ -890,7 +928,7 @@ configuration += "\n" + block(read("gameobject/player.cpp"), "const PlayerThrowS
 configuration += "\n" + block(read("gameobject/player.cpp"), "float player::getFollowerEscapeSpeedMultiplier")
 methods = "\n".join(block(scene, marker) for marker in
     ("void WallScene::updatePlayerContactDamage", "void WallScene::resetGame()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
-     "void WallScene::initializeStage(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
+     "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
@@ -900,6 +938,7 @@ for marker, code in {
     "ATTACHED_POSE": block(scene[scene.index("if (followerState.attachedEnemyIndex >= 0 || followerState.attachedBreakableWallSlot >= 0)"):], "if (followerState.attachedEnemyIndex >= 0)"),
     "PLAYER_TYPES": block(read("gameobject/player.h"), "struct PlayerThrowSettings")+";",
     "ENEMY_TYPES": block(enemy_header,"struct EnemySettings")+";\n"+block(enemy_header,"struct EnemyAttackSettings")+";",
+    "CAMERA_WALL": block(read("system/camera.h"), "struct CameraWall") + ";",
     "DECLARATIONS": declarations, "CONFIGURATION": configuration, "METHODS": methods
 }.items():
     stubs=stubs.replace("\n"+marker+"\n", "\n"+code+"\n")
