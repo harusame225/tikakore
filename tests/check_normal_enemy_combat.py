@@ -42,7 +42,11 @@ a = scene.index('\t\tstd::vector<EnemyFollowerTarget> followerTargets;')
 b = scene.index('\n\t\tif (!hasChaseTarget)', a)
 combat = scene[a:b]
 return_start = block(scene[b:], 'if (!hasChaseTarget)')
-return_move = re.search(r'const TransportNavigation::Point routeMove =[^;]+;', scene)[0]
+start = scene.index('SRT afterBossSrt = beforeBossSrt;', b)
+navigation = scene[start:scene.index('Vector3 jumpStartPosition;', start)]
+start = scene.index('const Vector3 facingDirection =', start)
+facing = scene[start:scene.index('afterBossSrt.pos.x =', start)]
+direction_helpers = '\n'.join(block(scene, m) for m in ('float lengthXZ(', 'Vector3 normalizeXZ('))
 dead = block(scene, 'if (m_bossEnemyHealth[bossIndex] <= 0)')
 methods = '\n'.join(block(scene, m) for m in (
     'void WallScene::removeFollower(', 'size_t WallScene::getLivingFollowerCount()'))
@@ -59,6 +63,7 @@ harness = r'''
 #include "gameobject/CollectibleItem.h"
 #include "system/EnemyNavigation.h"
 ENEMY_CODE
+DIRECTION_HELPERS
 void enemy::update(uint64_t) {}
 void enemy::draw(uint64_t) {}
 void enemy::dispose() {}
@@ -76,7 +81,9 @@ DECLARATIONS
             auto* breathEnemy = dynamic_cast<BreathEnemy*>(bossEnemy.get());
 DEAD
 ANIMATION_UPDATE
-            const Sphere beforeBossSphere = transformBSphere(m_localbsplayer, bossEnemy->getSRT());
+            const auto& enemySettings = bossEnemy->settings();
+            const SRT beforeBossSrt = bossEnemy->getSRT();
+            const Sphere beforeBossSphere = transformBSphere(m_localbsplayer, beforeBossSrt);
             int& targetIndex = m_bossEnemyTargetIndices[bossIndex];
             bool hasChaseTarget = false;
             Sphere chaseTargetSphere{};
@@ -92,10 +99,11 @@ ANIMATION_UPDATE
 COMBAT
             assert(hasChaseTarget || targetIndex == -2);
 RETURN_START
-RETURN_MOVE
-            auto pose=bossEnemy->getSRT();
-            pose.pos.x+=routeMove.x; pose.pos.z+=routeMove.z;
-            bossEnemy->setSRT(pose);
+NAVIGATION
+            const Vector3 bossMove(routeMove.x,0,routeMove.z);
+FACING
+            afterBossSrt.pos.x+=routeMove.x; afterBossSrt.pos.z+=routeMove.z;
+            bossEnemy->setSRT(afterBossSrt);
         }
     }
 };
@@ -289,12 +297,62 @@ void breathCombatDispatch() {
     // Once all followers escape, the player is still excluded from this enemy's pursuit.
     s.combat(0);assert(s.m_bossEnemyTargetIndices[0]==-2);
 }
+void attachedFollowerFacing(bool breath) {
+    WallScene s;
+    if (breath) s.m_enemies.push_back(std::make_unique<BreathEnemy>(&s));
+    else s.m_enemies.push_back(std::make_unique<enemy>(&s));
+    auto& boss = *s.m_enemies[0];
+    boss.init();
+    s.m_bossEnemyHealth={30}; s.m_bossEnemyTargetIndices={0}; s.m_enemyChaseRoutes.resize(1);
+    s.m_followerCarStates.resize(3); s.m_followerAvoidSides.resize(3);
+    const Vector3 offsets[] = {{0,0,8}, {6,0,-12}, {0,0,-4}};
+    for (int i=0;i<3;++i) {
+        auto car=std::make_unique<FollowerCar>(&s); car->init();
+        auto pose=car->getSRT(); pose.pos=offsets[i]; car->setSRT(pose);
+        s.m_followerCars.push_back(std::move(car));
+        s.m_followerCarStates[i].attachedEnemyIndex=i<2 ? 0 : -1;
+        s.m_followerCarStates[i].combatAttachmentOffset=offsets[i];
+    }
+
+    const float frontYaw=std::atan2(-6.0f,12.0f);
+    float previousError=std::abs(frontYaw);
+    for (int frame=0;frame<45;++frame) {
+        // Distance ordering alternates, but the selected attachment and enemy position stay fixed.
+        auto rear=s.m_followerCars[0]->getSRT(); rear.pos.z=frame%2 ? 8.0f : 16.0f;
+        s.m_followerCars[0]->setSRT(rear);
+        s.combat(16667);
+        const auto pose=boss.getSRT();
+        assert(s.m_bossEnemyTargetIndices[0]==1 && pose.pos.x==0 && pose.pos.z==0);
+        const float error=std::abs(pose.rot.y-frontYaw);
+        assert(error<=previousError+.0001f);
+        previousError=error;
+    }
+    assert(previousError<.0001f);
+    if (breath) {
+        assert(static_cast<BreathEnemy&>(boss).phase()==BreathEnemy::Phase::Windup);
+    } else {
+        s.removeFollower(1);
+        // A car attached at the center during a jump must not outrank a real direction.
+        s.m_followerCarStates[2].attachedEnemyIndex=0;
+        s.m_followerCarStates[2].combatAttachmentOffset={};
+        auto center=s.m_followerCars[2]->getSRT(); center.pos={};
+        s.m_followerCars[2]->setSRT(center);
+        s.combat(16667);
+        assert(s.m_bossEnemyTargetIndices[0]==0 && boss.getSRT().pos.z==0);
+        // Once only one attachment remains, resume ordinary chase.
+        s.removeFollower(2);
+        s.combat(16667);
+        assert(s.m_bossEnemyTargetIndices[0]==0 && boss.getSRT().pos.z>0);
+    }
+}
 int main() { breathCombatDispatch(); targeting(); attacks(); attackAnimation(); integration(); returning();
+    attachedFollowerFacing(false); attachedFollowerFacing(true);
     std::cout << "Normal enemy combat passed: follower priority, attacks, release distance, wall-safe return, reacquisition, reset, death, transport casualties and one-turn attack animation\n";
 }
 '''
 for marker, value in {'ANIMATION_UPDATE':re.search(r'bossEnemy->updateAttackAnimation\(deltatime\);',scene)[0], 'ENEMY_CODE':enemy_code, 'DECLARATIONS':declarations, 'DEAD':dead,
-                      'COMBAT':combat, 'METHODS':methods, 'RETURN_START':return_start, 'RETURN_MOVE':return_move}.items():
+                      'DIRECTION_HELPERS':direction_helpers, 'COMBAT':combat, 'METHODS':methods,
+                      'RETURN_START':return_start, 'NAVIGATION':navigation, 'FACING':facing}.items():
     harness = harness.replace('\n'+marker+'\n', '\n'+value+'\n')
 draw=block(scene, 'void WallScene::draw(')
 assert 'attackSrt.rot.y += m_enemies[bossIndex]->attackSpinAngle();' in draw
