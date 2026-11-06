@@ -910,7 +910,7 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
          "m_playerEnemyCollisionStates", "m_bossEnemyHealth", "m_bossEnemyDamageBarHealth",
          "m_bossEnemyDamageBarDelay", "m_bossEnemyTargetIndices", "m_collectibleItems",
          "m_collectibleTransportRoutes", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
-         "m_playerWallCollisionStates", "m_playerKnockbackVelocity", "m_isAimingThrow",
+         "m_playerWallCollisionStates", "m_isAimingThrow",
          "m_isThrowRangeVisible", "m_isRecallRangeVisible", "m_aimedFollowerIndex",
          "m_throwAimPosition", "m_recallAimPosition")
 declarations = block(header, "struct FollowerCarState") + ";\n"

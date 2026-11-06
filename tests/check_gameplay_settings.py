@@ -199,10 +199,27 @@ void checkRearCamera() {
 
     // Switching from top-down chooses the actual rear direction before testing walls.
     camera.FollowPlayer(focus,0,true,angle,16667,sealed);
-    const auto topDown=focus+Camera::calculateTopDownOffset(angle);
+    const auto topDown=focus+camera.calculateTopDownOffset(angle);
     assert(near(camera.GetPosition().y,topDown.y) && near(camera.GetPosition().z,topDown.z));
     camera.FollowPlayer(focus,0,false,angle,16667,walls);
     assert(near(camera.GetPosition().z,pushed.z));
+
+    // Changing the rear height updates a live view without bypassing wall clearance.
+    const float rearHeight=h*1.25f;
+    camera.SetFollowHeight(rearHeight);
+    camera.FollowPlayer(focus,0,false,angle,16667,walls);
+    assert(camera.GetPosition().y>pushed.y && near(camera.GetPosition().z,pushed.z));
+
+    // A floor restart and view switches keep both heights; overhead tilt stays the same.
+    const float overheadHeight=settings.topDownHeight+100;
+    camera.SetTopDownHeight(overheadHeight);
+    camera.Init();
+    camera.FollowPlayer(focus,0,true,angle,16667);
+    assert(near(camera.GetPosition().y,focus.y+overheadHeight));
+    const float overheadDistance=(topDown.z-focus.z)*overheadHeight/settings.topDownHeight;
+    assert(near(camera.GetPosition().z,focus.z+overheadDistance));
+    camera.FollowPlayer(focus,0,false,angle,16667);
+    assert(near(camera.GetPosition().y,focus.y+rearHeight));
 }
 int main() {
     ACCESS_CHECKS
@@ -249,7 +266,7 @@ int main() {
     state.init();
     assert(state.m_bossEnemyHealth.size() == count);
     assert(enemy::getSettings().maxHealth > 0 && enemy::getVisionRange() > 0);
-    std::cout << "Gameplay settings and camera checks passed: wall clearance, recovery, smooth turning, camera modes (enemies: " << count << ")\n";
+    std::cout << "Gameplay settings and camera checks passed: wall clearance, recovery, smooth turning, adjustable heights, camera modes (enemies: " << count << ")\n";
 }
 '''.replace("ACCESS_CHECKS", access_checks)
 

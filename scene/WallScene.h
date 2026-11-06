@@ -61,7 +61,6 @@ public:
 	}
 
 	void DebugWalls();
-	void DebugKnockback();
 	void DebugFreeCamera();
 	void DebugField();
 	void DebugFieldUnduration();
@@ -232,11 +231,6 @@ private:
 	int m_aimedFollowerIndex{ -1 };
 	Vector3 m_throwAimPosition{ 0, 0, 0 };
 	Vector3 m_recallAimPosition{ 0, 0, 0 };
-
-	// 衝突で受ける外力。強さと減衰率はデバッグUIから調整できる。
-	Vector3 m_playerKnockbackVelocity{ 0, 0, 0 };
-	float m_wallKnockbackPower{ 8.0f };
-	float m_knockbackDamping{ 0.85f };
 
 	CollisionParticleSystem m_collisionParticles;
 
