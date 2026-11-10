@@ -117,7 +117,9 @@ public:
 class field : public gameobject {
 public:
     using gameobject::gameobject;
+    bool caveSurface{};
     void setsize(float, float) {}
+    void setCaveSurface(bool enabled) { caveSurface=enabled; }
     float GetHeight2(Vector3) const { return 0; }
 };
 CAMERA_WALL
@@ -222,6 +224,7 @@ void checkPosition(const WallScene& scene,Vector3 actual,Vector3 original) {
     sameXZ(actual,expectedPosition(scene,original));
 }
 void checkMirroredInitialization(const WallScene& scene,int pattern) {
+    assert(scene.m_field->caveSurface==(scene.m_stageNumber==1));
     assert(static_cast<int>(scene.m_stageReflection)==pattern);
     const auto& original=scene.m_stage->getSettings();
     const auto& config=scene.m_stageSettings;

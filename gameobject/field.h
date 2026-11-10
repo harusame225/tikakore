@@ -31,6 +31,10 @@ public:
 	void init() override;
 	void dispose() override;
 
+	void setCaveSurface(bool enabled) {
+		m_caveSurface = enabled;
+	}
+
 	void setsize(float sizex, float sizez) {
 		m_sizex = sizex;
 		m_sizez = sizez;
@@ -65,6 +69,8 @@ public:
 	std::array<Vector3, 4> GetCurrentCellVertices(const Vector3& pos);
 
 private:
+	bool m_caveSurface{ false };
+
 	// 描画の為の情報（見た目に関わる部分）
 	CShader						m_Shader;					// シェーダー
 	CMaterial					m_Material;					// マテリアル

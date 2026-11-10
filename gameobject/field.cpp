@@ -16,7 +16,10 @@ void field::init() {
 	m_srt.rot = Vector3(0, 0, 0);
 
 	// シェーダオブジェクト生成
-	m_Shader.Create("shader/vertexLightingVS.hlsl", "shader/vertexLightingPS.hlsl");
+	const char* pixelShader = m_caveSurface
+		? "shader/caveFloorPS.hlsl"
+		: "shader/vertexLightingPS.hlsl";
+	m_Shader.Create("shader/vertexLightingVS.hlsl", pixelShader);
 
 	// マテリアル生成
 	MATERIAL	mtrl;
@@ -30,7 +33,10 @@ void field::init() {
 	m_Material.Create(mtrl);
 
 	// テクスチャロード
-	bool sts = m_Texture.Load("assets/texture/Grass01.jpg");
+	const char* texturePath = m_caveSurface
+		? "assets/model/kenney-cave/Textures/colormap.png"
+		: "assets/texture/Grass01.jpg";
+	bool sts = m_Texture.Load(texturePath);
 	assert(sts == true);
 
 	m_planemesh.Init(m_divx, m_divz, 
