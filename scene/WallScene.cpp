@@ -3823,7 +3823,7 @@ void WallScene::draw(uint64_t deltatime)
 		else
 		{
 			drawSolidWall(wallData, caveStage
-				? Color(0.74f, 0.74f, 0.74f, 1.0f)
+				? Color(0.30f, 0.30f, 0.30f, 1.0f)
 				: Color(0.06f, 0.06f, 0.06f, 1.0f));
 		}
 	}
