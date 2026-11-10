@@ -295,10 +295,7 @@ namespace {
 		return { reinterpret_cast<const char*>(u8name.data()), u8name.size() };
 	}
 
-	constexpr char CAVE_WALL_MESH_ID[] = "template-wall.glb";
-	constexpr char CAVE_WALL_SHADER_ID[] = "CaveWall";
-
-	std::array<Load3DInfo, 6> g_loadmodel =
+	std::array<Load3DInfo, 5> g_loadmodel =
 	{
 			Load3DInfo(
 				"car000.x",
@@ -321,8 +318,6 @@ namespace {
 				"man.fbx",
 				"assets/model/man/man.fbx",		// 収集アイテム用の人型モデル
 				"assets/model/man/"),				// テクスチャのパス
-			Load3DInfo(CAVE_WALL_MESH_ID, "assets/model/kenney-cave/template-wall.glb",
-				"assets/model/kenney-cave"),
 	};
 
 	// 壁データ
@@ -360,65 +355,6 @@ namespace {
 				wallData.depth, wallData.height);
 			drawFace(Vector3(0.0f, side * wallData.height * 0.5f, 0.0f),
 				Vector3(PI * 0.5f, yaw, 0.0f), wallData.width, wallData.depth);
-		}
-	}
-
-	void drawCaveWall(const WallData& wallData)
-	{
-		struct MeshBounds
-		{
-			Vector3 center{};
-			Vector3 extent{};
-		};
-		// 読み込み時に座標系が変わるため、実際に描画する頂点から範囲を求める。
-		static const MeshBounds bounds = [] {
-			const auto& vertices = MeshManager::getMesh<CStaticMesh>(CAVE_WALL_MESH_ID)->GetVertices();
-			if (vertices.empty()) return MeshBounds{};
-			Vector3 minimum = vertices.front().Position;
-			Vector3 maximum = minimum;
-			for (const auto& vertex : vertices)
-			{
-				const auto& p = vertex.Position;
-				minimum = Vector3(std::min(minimum.x, p.x), std::min(minimum.y, p.y), std::min(minimum.z, p.z));
-				maximum = Vector3(std::max(maximum.x, p.x), std::max(maximum.y, p.y), std::max(maximum.z, p.z));
-			}
-			return MeshBounds{ (minimum + maximum) * 0.5f, maximum - minimum };
-		}();
-
-		const Color baseColor(0.13f, 0.13f, 0.13f, 1.0f);
-		if (bounds.extent.x <= 0.0f || bounds.extent.y <= 0.0f || bounds.extent.z <= 0.0f)
-		{
-			drawSolidWall(wallData, baseColor);
-			return;
-		}
-
-		// 岩肌の凹みからも、通れない範囲が分かるように薄い土台を描く。
-		WallData base = wallData;
-		base.height = std::min(wallData.height, 7.0f);
-		base.pos.y -= (wallData.height - base.height) * 0.5f;
-		drawSolidWall(base, baseColor);
-		const float rockHeight = wallData.height - base.height;
-		if (rockHeight <= 0.0f) return;
-
-		constexpr float TARGET_SEGMENT_WIDTH = 100.0f;
-		const int segmentCount = std::max(1, static_cast<int>(std::ceil(wallData.width / TARGET_SEGMENT_WIDTH)));
-		const float segmentWidth = wallData.width / segmentCount;
-		const float yaw = wallData.rot.y;
-		const Vector3 right(std::cos(yaw), 0.0f, -std::sin(yaw));
-		const Matrix4x4 fit = Matrix4x4::CreateTranslation(-bounds.center.x, -bounds.center.y, -bounds.center.z) *
-			Matrix4x4::CreateScale(segmentWidth / bounds.extent.x, rockHeight / bounds.extent.y,
-				wallData.depth / bounds.extent.z) * Matrix4x4::CreateRotationY(yaw);
-
-		auto* renderer = MeshManager::getRenderer<CStaticMeshRenderer>(CAVE_WALL_MESH_ID);
-		ShaderManager::Get<CShader>(CAVE_WALL_SHADER_ID)->SetGPU();
-		for (int segment = 0; segment < segmentCount; ++segment)
-		{
-			const float offset = (segment + 0.5f) * segmentWidth - wallData.width * 0.5f;
-			Vector3 center = wallData.pos + right * offset;
-			center.y += base.height * 0.5f;
-			Matrix4x4 world = fit * Matrix4x4::CreateTranslation(center.x, center.y, center.z);
-			Renderer::SetWorldMatrix(&world);
-			renderer->Draw();
 		}
 	}
 
@@ -3856,7 +3792,7 @@ void WallScene::draw(uint64_t deltatime)
 			worldbsfollower.center.z);
 	}
 
-	// 地下1階の固定内壁には、同じ当たり判定の範囲に洞窟の岩を描く。
+	// 衝突した壁だけ赤く描画
 	Renderer::DisableCulling(false);
 	for (const auto& wallData : walldatas)
 	{
@@ -3883,11 +3819,6 @@ void WallScene::draw(uint64_t deltatime)
 		else if (wallData.hitflag)
 		{
 			drawSolidWall(wallData, Color(0.75f, 0.05f, 0.05f, 1.0f));
-		}
-		else if (caveStage && std::none_of(m_walls.begin(), m_walls.begin() + BOUNDARY_WALL_COUNT,
-			[&wallData](const auto& boundary) { return boundary.get() == wallData.pwallobj; }))
-		{
-			drawCaveWall(wallData);
 		}
 		else
 		{
@@ -4546,9 +4477,6 @@ void WallScene::init()
 		"shader/vertexLightingVS.hlsl",
 		"shader/vertexLightingPS.hlsl");
 	ShaderManager::Register<CShader>("Shader3D", std::move(shader));
-	auto caveWallShader = std::make_unique<CShader>();
-	caveWallShader->Create("shader/vertexLightingVS.hlsl", "shader/caveWallPS.hlsl");
-	ShaderManager::Register<CShader>(CAVE_WALL_SHADER_ID, std::move(caveWallShader));
 
 	// メッシュを生成
 	for (int cnt = 0; cnt < g_loadmodel.size(); ++cnt)
