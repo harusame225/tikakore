@@ -558,5 +558,8 @@
     <None Include="assets\motions\walk.motion">
       <Filter>リソース ファイル</Filter>
     </None>
+    <None Include="assets\motions\throw_right.motion">
+      <Filter>リソース ファイル</Filter>
+    </None>
   </ItemGroup>
 </Project>

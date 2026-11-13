@@ -44,7 +44,7 @@ enemy_header = read("gameobject/enemy.h")
 
 # Each consumer must use the new source of truth, including recall and real throws.
 assert "followerSettings.throw" not in scene
-assert scene.count("throwSettings.throwHorizontalSpeed") == 5
+assert scene.count("throwSettings.throwHorizontalSpeed") == 3
 assert "throwSettings.throwGravity * frameScale" in scene
 assert "throwSettings.guideMarkerRadius" in scene
 assert "BOSS_ENEMY_SETTINGS" not in scene and "ENEMYMAX" not in scene_header

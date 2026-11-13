@@ -47,7 +47,7 @@ progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCoun
 for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(", "void WallScene::resetGame()", "void WallScene::respondToStageExitConfirmation(", "bool WallScene::updatePauseMenu()", "void WallScene::restartCurrentStage()") :
     progress_methods += "\n" + block(scene, marker)
 progress_methods += "\n" + block(scene, "GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere")
-for marker in ("void WallScene::updateRewardLaunches(", "bool WallScene::getFollowerDrawSRT("):
+for marker in ("void WallScene::updateRewardLaunches(", "SRT WallScene::getFollowerContactSRT(", "bool WallScene::getFollowerDrawSRT("):
     progress_methods += "\n" + block(scene, marker)
 result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
 update = block(scene, "void WallScene::update(")
@@ -170,6 +170,7 @@ DECLARATIONS
     void spawnFollowerCars(int count, const Vector3& center,
                            const Vector3& rotation, bool waitingForRecall);
     void updateRewardLaunches(uint64_t deltaMicroseconds);
+    SRT getFollowerContactSRT(size_t followerIndex) const;
     bool getFollowerDrawSRT(size_t followerIndex, SRT& pose) const;
     Sphere m_carLocalSphere{};
     float m_playerCollisionScale{1.0f};
@@ -1034,6 +1035,7 @@ for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "REWARD_LAUNCH_DURATION_MICROSECONDS",
      "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
+     "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_totalFollowersAdded"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")

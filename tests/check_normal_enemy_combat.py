@@ -34,7 +34,8 @@ from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
 names = ('m_deliveryRewardNotice', 'm_enemies', 'm_bossEnemyHealth', 'm_followerCars', 'm_followerCarStates',
          'm_followerAvoidSides', 'm_collectibleItems', 'm_collectibleTransportRoutes',
-         'm_enemyChaseRoutes', 'm_bossEnemyTargetIndices', 'm_aimedFollowerIndex', 'm_isAimingThrow', 'm_playerCollisionScale')
+         'm_enemyChaseRoutes', 'm_bossEnemyTargetIndices', 'm_aimedFollowerIndex', 'm_isAimingThrow', 'm_playerCollisionScale',
+         'm_throwingFollowerIndex', 'm_heldFollowerPosition', 'm_committedThrowAim')
 declarations = re.search(r'[^\n]*BREAKABLE_WALL_COUNT =[^;]+;', header)[0] + '\n'
 declarations += block(header, 'struct FollowerCarState') + ';\n'
 declarations += '\n'.join(re.search(r'[^\n]*\b' + n + r'[^;]*;', header)[0] for n in names)
@@ -50,7 +51,8 @@ direction_helpers = '\n'.join(block(scene, m) for m in ('float lengthXZ(', 'Vect
 dead = block(scene, 'if (m_bossEnemyHealth[bossIndex] <= 0)')
 methods = '\n'.join(block(scene, m) for m in (
     'void WallScene::removeFollower(', 'size_t WallScene::getLivingFollowerCount()',
-    'GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere'))
+    'GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere',
+    'SRT WallScene::getFollowerContactSRT('))
 harness = r'''
 #include <array>
 #include <cassert>
@@ -74,6 +76,7 @@ DECLARATIONS
     Sphere m_carLocalSphere{{}, 1};
     std::unique_ptr<gameobject> m_player = std::make_unique<gameobject>(this);
     Sphere getPlayerCollisionSphere(const SRT&) const;
+    SRT getFollowerContactSRT(size_t followerIndex) const;
     void removeFollower(size_t);
     void startFollowerEscape(size_t i) {m_followerCarStates[i].isFleeing=true;}
     size_t getLivingFollowerCount() const;
@@ -94,7 +97,7 @@ ANIMATION_UPDATE
             auto loadChaseTarget = [&](int index) {
                 if (index==-1) chaseTargetSphere=chasePlayerSphere;
                 else if(index>=0 && size_t(index)<m_followerCars.size() && m_followerCars[index])
-                    chaseTargetSphere=transformBSphere(m_carLocalSphere,m_followerCars[index]->getSRT());
+                    chaseTargetSphere=transformBSphere(m_carLocalSphere,getFollowerContactSRT(static_cast<size_t>(index)));
                 else return false;
                 chaseTargetPosition=chaseTargetSphere.center;
                 return true;

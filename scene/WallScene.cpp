@@ -41,6 +41,18 @@
 #include <dinput.h>
 #include "../system/Inputmanager.h"
 
+struct WallData
+{
+	Vector3 pos{};
+	Vector3 rot{};
+	float height{};
+	float width{};
+	float depth{};
+	CPlane plane{};
+	wall* pwallobj{};
+	bool hitflag{};
+};
+
 // 無名名前空間
 namespace {
 
@@ -225,18 +237,6 @@ namespace {
 				"man.fbx",
 				"assets/model/man/man.fbx",		// 収集アイテム用の人型モデル
 				"assets/model/man/"),				// テクスチャのパス
-	};
-
-	// 壁データ
-	struct WallData {
-		Vector3 pos{ 0,0,0 };             // 位置
-		Vector3 rot{ 0,0,0 };             // 姿勢
-		float height{ 0 };                 // 高さ
-		float width{ 0 };                  // 幅
-		float depth{ WALL_COLLISION_DEPTH }; // 描画に対応する厚み
-		CPlane plane{};                    // 平面方程式
-		wall* pwallobj{ nullptr };         // WALL obj
-		bool hitflag{ false };             // 衝突中か
 	};
 
 	// 固定壁・破壊壁は6面を描き、当たり判定と同じ厚みを持たせる。
@@ -629,6 +629,26 @@ namespace {
 
 		resolvedMove = currentPosition - pos;
 		return false;
+	}
+
+	Vector3 resolveThrowLaunchPosition(const std::vector<WallData>& walls,
+		const GM31::GE::Collision::BoundingSphere& carBounds,
+		const Vector3& playerPosition, Vector3 launchPosition, float carScale)
+	{
+		const float radius = carBounds.radius * carScale;
+		const Vector3 offset(0.0f, carBounds.center.y * carScale, 0.0f);
+		const Vector3 start(playerPosition.x, launchPosition.y, playerPosition.z);
+		const Vector3 move = launchPosition - start;
+		const float stepLength = std::max(radius * 0.5f, 0.5f);
+		const int steps = std::max(1, static_cast<int>(std::ceil(lengthXZ(move) / stepLength)));
+		const Vector3 step = move * (1.0f / static_cast<float>(steps));
+		Vector3 clearPosition = start;
+		for (int i = 0; i < steps; ++i)
+		{
+			if (hasWallCollisionExact(walls, radius, clearPosition + step + offset)) break;
+			clearPosition = clearPosition + step;
+		}
+		return clearPosition;
 	}
 
 
@@ -1191,8 +1211,9 @@ void WallScene::update(uint64_t deltatime)
 		collectibleSettings.connectionRadiusMultiplier;
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
-	// 投擲の初期位置と距離は、キャラクターの表示・接触サイズから独立させる。
+	// 従来と同じ照準範囲を使い、発射時の速度は右手の位置から計算する。
 	const float launchRadius = m_carLocalSphere.radius;
+	const float defaultLaunchHeight = launchRadius * throwSettings.launchHeightRadiusMultiplier;
 
 	// =========================
    // タイトル画面
@@ -1433,9 +1454,6 @@ void WallScene::update(uint64_t deltatime)
 	resolvedPlayerSrt.pos.z = beforePlayerSrt.pos.z + playerSlidingMove.z;
 	resolvedPlayerSrt.pos.y = m_field->GetHeight2(resolvedPlayerSrt.pos);
 	m_player->setSRT(resolvedPlayerSrt);
-	// 壁で止まったときは歩行を止める。押し出しだけでも歩行を再生しない。
-	m_playerModel.update(deltatime,
-		std::min(lengthXZ(playerSlidingMove), lengthXZ(playerMove)));
 
 
 	// 生存中の敵専用の経路探索用データ。運搬経路の状態とは共有しない。
@@ -1490,7 +1508,7 @@ void WallScene::update(uint64_t deltatime)
 		{
 			if (!m_followerCars[followerIndex] || m_followerCarStates[followerIndex].isLaunchingReward()) continue;
 			const auto followerSphere = transformBSphere(m_carLocalSphere,
-				m_followerCars[followerIndex]->getSRT());
+				getFollowerContactSRT(followerIndex));
 			if (ChaseEnemy::touchesFollower(beforeSphere, afterSphere, followerSphere,
 				enemyNavigationWalls)) removeFollower(followerIndex);
 		}
@@ -1501,7 +1519,7 @@ void WallScene::update(uint64_t deltatime)
         {
             if (!m_followerCars[followerIndex] || m_followerCarStates[followerIndex].isLaunchingReward()) continue;
             rangedTargets.push_back({ static_cast<int>(followerIndex),
-                transformBSphere(m_carLocalSphere, m_followerCars[followerIndex]->getSRT()) });
+                transformBSphere(m_carLocalSphere, getFollowerContactSRT(followerIndex)) });
         }
         const int attackedFollower = chaseEnemy->updateFollowerAttack(
             deltatime, afterSphere.center, rangedTargets, enemyNavigationWalls);
@@ -1550,7 +1568,7 @@ void WallScene::update(uint64_t deltatime)
 			{
 				chaseTargetSphere = transformBSphere(
 					m_carLocalSphere,
-					m_followerCars[encodedTargetIndex]->getSRT());
+					getFollowerContactSRT(static_cast<size_t>(encodedTargetIndex)));
 				return true;
 			}
 
@@ -1564,7 +1582,7 @@ void WallScene::update(uint64_t deltatime)
 			if (!m_followerCars[followerIndex] || m_followerCarStates[followerIndex].isLaunchingReward()) continue;
             if (breathEnemy && m_followerCarStates[followerIndex].isFleeing) continue;
 			followerTargets.push_back({ static_cast<int>(followerIndex),
-				transformBSphere(m_carLocalSphere, m_followerCars[followerIndex]->getSRT()) });
+				transformBSphere(m_carLocalSphere, getFollowerContactSRT(followerIndex)) });
 		}
 		// 接続位置はワールド座標で固定されるので、現在の正面に最も近い車を選ぶ。
 		const auto selectAttachedTarget = [&]()
@@ -1777,22 +1795,15 @@ void WallScene::update(uint64_t deltatime)
 		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_RIGHT) ||
 			gameplayInput.IsMousePressed(CInputManager::MOUSE_RIGHT));
 
+	const float maximumThrowDistance = launchRadius * throwSettings.launchOffsetRadiusMultiplier +
+		calculateMaximumThrowDistance(throwSettings.throwHorizontalSpeed, throwSettings.throwVerticalSpeed,
+			throwSettings.throwGravity, defaultLaunchHeight);
+
 	// 青い遠距離呼び戻しサークルの中心をマウス位置へ合わせる。
 	// プレイヤーから中心までの距離は、投擲ガイドと同じ最大距離に制限する。
 	m_recallAimPosition = currentPlayerPosition;
 	if (m_isRecallRangeVisible)
 	{
-		const float launchOffsetDistance =
-			launchRadius * throwSettings.launchOffsetRadiusMultiplier;
-		const float maximumFlightDistance =
-			calculateMaximumThrowDistance(
-				throwSettings.throwHorizontalSpeed,
-				throwSettings.throwVerticalSpeed,
-				throwSettings.throwGravity,
-				launchRadius * throwSettings.launchHeightRadiusMultiplier);
-		const float maximumThrowDistance =
-			launchOffsetDistance + maximumFlightDistance;
-
 		Vector3 mouseGroundPosition;
 		if (calculateMouseGroundPosition(
 			gameplayInput,
@@ -1823,7 +1834,7 @@ void WallScene::update(uint64_t deltatime)
 
 	// 左ボタンを押した瞬間に、範囲内の追従車から最も近い1台を固定する。
 	if (gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT) &&
-		isGameplayMouseInput)
+		isGameplayMouseInput && !m_hasQueuedThrow)
 	{
 		m_isAimingThrow = false;
 		m_aimedFollowerIndex = -1;
@@ -1838,13 +1849,8 @@ void WallScene::update(uint64_t deltatime)
 			followerIndex < m_followerCars.size();
 			++followerIndex)
 		{
-			if (!m_followerCars[followerIndex]) continue;
-			if (m_followerCarStates[followerIndex].isFleeing ||
-                m_followerCarStates[followerIndex].isThrown ||
-				m_followerCarStates[followerIndex].isWaitingForRecall ||
-				m_followerCarStates[followerIndex].attachedCollectibleIndex >= 0 ||
-				m_followerCarStates[followerIndex].attachedEnemyIndex >= 0 ||
-				m_followerCarStates[followerIndex].attachedBreakableWallSlot >= 0)
+			if (static_cast<int>(followerIndex) == m_throwingFollowerIndex ||
+				!canThrowFollower(static_cast<int>(followerIndex)))
 			{
 				continue;
 			}
@@ -1876,53 +1882,17 @@ void WallScene::update(uint64_t deltatime)
 			m_isAimingThrow = true;
 			m_aimedFollowerIndex =
 				static_cast<int>(nearestFollowerIndex);
-
-			const float launchOffsetDistance =
-				launchRadius * throwSettings.launchOffsetRadiusMultiplier;
-			const float maximumFlightDistance =
-				calculateMaximumThrowDistance(
-					throwSettings.throwHorizontalSpeed,
-					throwSettings.throwVerticalSpeed,
-					throwSettings.throwGravity,
-					launchRadius * throwSettings.launchHeightRadiusMultiplier);
-			const float maximumThrowDistance =
-				launchOffsetDistance + maximumFlightDistance;
-			const Vector3 playerForward = normalizeXZ(Vector3(
-				-std::sin(currentPlayerSrt.rot.y),
-				0.0f,
-				-std::cos(currentPlayerSrt.rot.y)));
-
-			// マウス位置を取得できない場合も、従来と同じ最大距離を初期値にする。
-			m_throwAimPosition =
-				currentPlayerPosition +
-				playerForward * maximumThrowDistance;
-			m_throwAimPosition.y =
-				m_field->GetHeight2(m_throwAimPosition);
 		}
 	}
 
 	// 未押下時も投擲ガイドを表示できるよう、マウスが示す地面上の位置を常時更新する。
 	if (isGameplayMouseInput)
 	{
-		const SRT aimingPlayerSrt = m_player->getSRT();
-		const float launchOffsetDistance =
-			launchRadius * throwSettings.launchOffsetRadiusMultiplier;
-		const float maximumFlightDistance =
-			calculateMaximumThrowDistance(
-				throwSettings.throwHorizontalSpeed,
-				throwSettings.throwVerticalSpeed,
-				throwSettings.throwGravity,
-				launchRadius * throwSettings.launchHeightRadiusMultiplier);
-		const float maximumThrowDistance =
-			launchOffsetDistance + maximumFlightDistance;
-		const Vector3 playerForward = normalizeXZ(Vector3(
-			-std::sin(aimingPlayerSrt.rot.y),
-			0.0f,
-			-std::cos(aimingPlayerSrt.rot.y)));
+		const Vector3 playerForward = playerBackDirection * -1.0f;
 
 		// マウス位置を取得できない場合は、プレイヤー正面の最大距離を表示する。
 		m_throwAimPosition =
-			aimingPlayerSrt.pos + playerForward * maximumThrowDistance;
+			currentPlayerPosition + playerForward * maximumThrowDistance;
 		m_throwAimPosition.y =
 			m_field->GetHeight2(m_throwAimPosition);
 
@@ -1930,136 +1900,26 @@ void WallScene::update(uint64_t deltatime)
 		if (calculateMouseGroundPosition(
 			gameplayInput,
 			m_camera,
-			aimingPlayerSrt.pos.y,
+			currentPlayerPosition.y,
 			mouseGroundPosition))
 		{
-			Vector3 playerToAim =
-				mouseGroundPosition - aimingPlayerSrt.pos;
-			playerToAim.y = 0.0f;
+			const Vector3 playerToAim = mouseGroundPosition - currentPlayerPosition;
 			const float requestedDistance = lengthXZ(playerToAim);
 			const float limitedDistance = std::min(
 				requestedDistance,
 				maximumThrowDistance);
-			Vector3 aimDirection = normalizeXZ(playerToAim);
-
-			if (lengthXZ(aimDirection) <= 0.0001f)
-			{
-				aimDirection = normalizeXZ(Vector3(
-					-std::sin(aimingPlayerSrt.rot.y),
-					0.0f,
-					-std::cos(aimingPlayerSrt.rot.y)));
-			}
-
 			m_throwAimPosition =
-				aimingPlayerSrt.pos +
-				aimDirection * limitedDistance;
+				currentPlayerPosition + normalizeXZ(playerToAim) * limitedDistance;
 			m_throwAimPosition.y =
 				m_field->GetHeight2(m_throwAimPosition);
 		}
 	}
 
-	// 左ボタンを離した瞬間に、選んだ距離に合わせて水平速度を弱めて投げる。
-	if (m_isAimingThrow &&
-		gameplayInput.IsMouseReleased(CInputManager::MOUSE_LEFT))
-	{
-		const int aimedFollowerIndex = m_aimedFollowerIndex;
-		const bool canThrow =
-			aimedFollowerIndex >= 0 &&
-			aimedFollowerIndex < static_cast<int>(m_followerCars.size()) &&
-			m_followerCars[aimedFollowerIndex] &&
-			!m_followerCarStates[aimedFollowerIndex].isThrown &&
-            !m_followerCarStates[aimedFollowerIndex].isFleeing &&
-			!m_followerCarStates[aimedFollowerIndex].isWaitingForRecall &&
-			m_followerCarStates[aimedFollowerIndex].attachedCollectibleIndex < 0 &&
-			m_followerCarStates[aimedFollowerIndex].attachedEnemyIndex < 0 &&
-			m_followerCarStates[aimedFollowerIndex].attachedBreakableWallSlot < 0 &&
-			!ImGui::GetIO().WantCaptureMouse;
-
-		if (canThrow)
-		{
-			const SRT playerSrt = m_player->getSRT();
-			const auto launchSphere = transformBSphere(m_carLocalSphere, playerSrt);
-			const float launchOffsetDistance =
-				launchRadius * throwSettings.launchOffsetRadiusMultiplier;
-			const float maximumFlightDistance =
-				calculateMaximumThrowDistance(
-					throwSettings.throwHorizontalSpeed,
-					throwSettings.throwVerticalSpeed,
-					throwSettings.throwGravity,
-					launchRadius * throwSettings.launchHeightRadiusMultiplier);
-			const float maximumThrowDistance =
-				launchOffsetDistance + maximumFlightDistance;
-
-			Vector3 playerToAim =
-				m_throwAimPosition - playerSrt.pos;
-			playerToAim.y = 0.0f;
-			const float selectedThrowDistance = std::min(
-				lengthXZ(playerToAim),
-				maximumThrowDistance);
-			Vector3 throwDirection = normalizeXZ(playerToAim);
-
-			if (lengthXZ(throwDirection) <= 0.0001f)
-			{
-				throwDirection = normalizeXZ(Vector3(
-					-std::sin(playerSrt.rot.y),
-					0.0f,
-					-std::cos(playerSrt.rot.y)));
-			}
-
-			// 目標までの距離から持ち上げ位置を引き、実際の飛行距離だけで初速を決める。
-			const float selectedLaunchDistance = std::min(
-				launchOffsetDistance,
-				selectedThrowDistance);
-			const float selectedFlightDistance = std::max(
-				selectedThrowDistance - selectedLaunchDistance,
-				0.0f);
-			const float distanceRate =
-				(maximumFlightDistance > 0.0001f)
-				? std::clamp(
-					selectedFlightDistance / maximumFlightDistance,
-					0.0f,
-					1.0f)
-				: 0.0f;
-
-			FollowerCarState& followerState =
-				m_followerCarStates[aimedFollowerIndex];
-			followerState.isThrown = true;
-			followerState.isWaitingForRecall = false;
-			followerState.attachedCollectibleIndex = -1;
-			followerState.hasDamagedBossThisThrow.assign(m_enemies.size(), false);
-			followerState.hasDamagedBreakableWallThisThrow.fill(false);
-			followerState.throwTime = 0.0f;
-			m_followerAvoidSides[aimedFollowerIndex] = 0;
-			followerState.throwVelocity =
-				throwDirection *
-				(throwSettings.throwHorizontalSpeed * distanceRate);
-			followerState.throwVelocity.y =
-				throwSettings.throwVerticalSpeed;
-
-			// 手前を選んだ場合は持ち上げ位置も縮め、照準地点と着地点を合わせる。
-			Vector3 launchMove =
-				throwDirection * selectedLaunchDistance;
-			launchMove = calculateWallSlidingMove(
-				walldatas,
-				launchSphere.radius,
-				launchSphere.center,
-				launchMove);
-
-			SRT thrownCarSrt =
-				m_followerCars[aimedFollowerIndex]->getSRT();
-			thrownCarSrt.pos.x = playerSrt.pos.x + launchMove.x;
-			thrownCarSrt.pos.z = playerSrt.pos.z + launchMove.z;
-			thrownCarSrt.pos.y =
-				playerSrt.pos.y + launchRadius * throwSettings.launchHeightRadiusMultiplier;
-			thrownCarSrt.rot = playerSrt.rot;
-			m_followerCars[aimedFollowerIndex]->setSRT(thrownCarSrt);
-			m_followerCars[aimedFollowerIndex]->setMove(
-				followerState.throwVelocity);
-		}
-
-		m_isAimingThrow = false;
-		m_aimedFollowerIndex = -1;
-	}
+	// 左ボタンを離した時点の照準を記録し、右手の振り出しを始める。
+	const int releasedFollowerIndex = updateFollowerThrow(deltatime,
+		std::min(lengthXZ(playerSlidingMove), lengthXZ(playerMove)), walldatas,
+		isGameplayMouseInput, gameplayInput.IsMousePressed(CInputManager::MOUSE_LEFT),
+		gameplayInput.IsMouseReleased(CInputManager::MOUSE_LEFT));
 
 	// 黄色サークル内へ入った待機車を、投擲の直撃なしでもアイテムへ接続する。
 	// プレイヤーの赤・青サークルより先に判定し、重なった場合はアイテム接続を優先する。
@@ -2405,7 +2265,9 @@ void WallScene::update(uint64_t deltatime)
 		auto& follower = m_followerCars[followerIndex];
 		FollowerCarState& followerState =
 			m_followerCarStates[followerIndex];
-		if (followerState.isLaunchingReward()) continue;
+		// 手に持った車は隊列から外し、発射したフレームも手元の位置を保つ。
+		if (followerState.isLaunchingReward() || static_cast<int>(followerIndex) == m_throwingFollowerIndex ||
+			static_cast<int>(followerIndex) == releasedFollowerIndex) continue;
 		SRT followerSrt = follower->getSRT();
 		followerSrt.scale = Vector3(
 			followerSettings.followerScale,
@@ -3590,12 +3452,12 @@ void WallScene::draw(uint64_t deltatime)
 			Color(0.0f, 0.65f, 1.0f, 0.9f));
 	}
 
-	// 左クリックの状態に関係なく、プレイヤーから現在の着地点までを表示する。
+	// 振りかぶり中は、左クリックを離した時点の照準を表示する。
 	if (m_isThrowRangeVisible)
 	{
 		Vector3 aimStart = playerpos;
 		aimStart.y += throwSettings.guideHeightOffset;
-		Vector3 aimMarker = m_throwAimPosition;
+		Vector3 aimMarker = m_throwingFollowerIndex >= 0 ? m_committedThrowAim : m_throwAimPosition;
 		aimMarker.y = m_field->GetHeight2(aimMarker) + throwSettings.guideHeightOffset;
 
 		Matrix4x4 identityMtx = Matrix4x4::Identity;
@@ -3654,11 +3516,12 @@ void WallScene::draw(uint64_t deltatime)
 	}
 
 	// 追従車のBS
-	for (auto& follower : m_followerCars)
+	for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
 	{
+		const auto& follower = m_followerCars[followerIndex];
 		if (!follower) continue;
 		GM31::GE::Collision::BoundingSphere worldbsfollower =
-			transformBSphere(m_carLocalSphere, follower->getSRT());
+			transformBSphere(m_carLocalSphere, getFollowerContactSRT(followerIndex));
 
 		Color followerSphereColor = follower->isWallHit()
 			? Color(1, 0, 0, 0.5f)
@@ -3874,12 +3737,141 @@ void WallScene::updateRewardLaunches(uint64_t deltaMicroseconds)
 		m_collisionParticles.EmitDeliveryReward(m_playerRespawnPosition + Vector3(0, 3.0f, 0));
 }
 
+int WallScene::updateFollowerThrow(uint64_t deltatime, float distanceMoved,
+	const std::vector<WallData>& walldatas, bool isGameplayMouseInput, bool leftPressed, bool leftReleased)
+{
+	const SRT currentPlayerSrt = m_player->getSRT();
+	const Vector3 currentPlayerPosition = currentPlayerSrt.pos;
+	const auto& throwSettings = player::getThrowSettings();
+	const auto& followerSettings = FollowerCar::getSettings();
+	const float launchRadius = m_carLocalSphere.radius;
+	const float defaultLaunchHeight = launchRadius * throwSettings.launchHeightRadiusMultiplier;
+	if (m_throwingFollowerIndex >= 0 && !canThrowFollower(m_throwingFollowerIndex))
+	{
+		m_throwingFollowerIndex = -1;
+		m_playerModel.cancelThrow();
+	}
+	const bool throwRequested = m_isAimingThrow && isGameplayMouseInput &&
+		leftReleased &&
+		canThrowFollower(m_aimedFollowerIndex);
+	if (throwRequested)
+	{
+		m_requestedThrowAim = m_throwAimPosition;
+		m_hasQueuedThrow = true;
+	}
+	if (m_isAimingThrow && !leftPressed)
+	{
+		m_isAimingThrow = false;
+		if (!m_hasQueuedThrow) m_aimedFollowerIndex = -1;
+	}
+	// 連続クリックでは、次の1台を振りかぶりが終わるまで待たせる。
+	if (m_hasQueuedThrow && !canThrowFollower(m_aimedFollowerIndex))
+	{
+		m_hasQueuedThrow = false;
+		m_aimedFollowerIndex = -1;
+	}
+	const bool canStartThrow = m_hasQueuedThrow && m_throwingFollowerIndex < 0;
+	if (canStartThrow)
+	{
+		m_throwingFollowerIndex = std::exchange(m_aimedFollowerIndex, -1);
+		m_committedThrowAim = m_requestedThrowAim;
+		m_isAimingThrow = false;
+		m_hasQueuedThrow = false;
+		m_playerModel.beginThrow();
+	}
+	const Vector3 throwAimOffset = m_committedThrowAim - currentPlayerPosition;
+	const float throwAimDistance = lengthXZ(throwAimOffset);
+	const float throwYaw = throwAimDistance > 0.0001f
+		? std::atan2(-throwAimOffset.x, -throwAimOffset.z) : currentPlayerSrt.rot.y;
+	// 開始フレームでは時計を進めない。足の動きは実際の移動量に合わせる。
+	const bool releaseFollower = m_playerModel.update(canStartThrow ? 0 : deltatime,
+		distanceMoved, throwYaw);
+	const bool hasHeldFollowerPose = m_throwingFollowerIndex >= 0 && m_playerModel.hasThrowMotion();
+	if (hasHeldFollowerPose)
+		m_heldFollowerPosition = resolveThrowLaunchPosition(walldatas, m_carLocalSphere, currentPlayerPosition,
+			getHeldFollowerPosition(), followerSettings.followerScale);
+	int releasedFollowerIndex = -1;
+	if (releaseFollower && m_throwingFollowerIndex >= 0)
+	{
+		releasedFollowerIndex = std::exchange(m_throwingFollowerIndex, -1);
+		const size_t followerIndex = static_cast<size_t>(releasedFollowerIndex);
+		auto& follower = *m_followerCars[followerIndex];
+		auto& state = m_followerCarStates[followerIndex];
+		SRT thrownCarSrt = follower.getSRT();
+		// 手が壁に入ったときも、表示していた位置からそのまま発射する。
+		thrownCarSrt.pos = m_heldFollowerPosition;
+		if (!hasHeldFollowerPose)
+		{
+			const Vector3 releasePosition = currentPlayerPosition + Vector3(0.0f, defaultLaunchHeight, 0.0f) +
+				normalizeXZ(throwAimOffset) * std::min(throwAimDistance,
+					launchRadius * throwSettings.launchOffsetRadiusMultiplier);
+			thrownCarSrt.pos = resolveThrowLaunchPosition(walldatas, m_carLocalSphere, currentPlayerPosition,
+				releasePosition, followerSettings.followerScale);
+		}
+		const float launchHeight = thrownCarSrt.pos.y - m_field->GetHeight2(thrownCarSrt.pos);
+		const Vector3 flightOffset = m_committedThrowAim - thrownCarSrt.pos;
+		// 近すぎる照準では手から離した車をプレイヤー側へ逆向きに飛ばさない。
+		const bool aimInFrontOfHand = flightOffset.x * throwAimOffset.x + flightOffset.z * throwAimOffset.z > 0.0f;
+		const float flightDistance = aimInFrontOfHand ? lengthXZ(flightOffset) : 0.0f;
+		const Vector3 flightDirection = normalizeXZ(flightOffset);
+		// 手の高さで滞空時間が変わるので、水平初速を調整して照準に合わせる。
+		const float maximumFlightDistance = calculateMaximumThrowDistance(
+			throwSettings.throwHorizontalSpeed, throwSettings.throwVerticalSpeed,
+			throwSettings.throwGravity, launchHeight);
+		const float distanceRate = maximumFlightDistance > 0.0001f
+			? std::clamp(flightDistance / maximumFlightDistance, 0.0f, 1.0f) : 0.0f;
+
+		state.isThrown = true;
+		state.hasDamagedBossThisThrow.assign(m_enemies.size(), false);
+		state.hasDamagedBreakableWallThisThrow.fill(false);
+		state.throwTime = 0.0f;
+		state.throwVelocity = flightDirection * (throwSettings.throwHorizontalSpeed * distanceRate);
+		state.throwVelocity.y = throwSettings.throwVerticalSpeed;
+		m_followerAvoidSides[followerIndex] = 0;
+		thrownCarSrt.rot = Vector3(0.0f, flightDistance > 0.0001f
+			? std::atan2(-flightDirection.x, -flightDirection.z) : throwYaw, 0.0f);
+		follower.setSRT(thrownCarSrt);
+		follower.setMove(state.throwVelocity);
+	}
+	return releasedFollowerIndex;
+}
+
+bool WallScene::canThrowFollower(int followerIndex) const
+{
+	if (followerIndex < 0 || static_cast<size_t>(followerIndex) >= m_followerCars.size() ||
+		!m_followerCars[followerIndex]) return false;
+	const auto& state = m_followerCarStates[followerIndex];
+	return !state.isFleeing && !state.isThrown && !state.isWaitingForRecall && !state.isLaunchingReward() &&
+		state.attachedCollectibleIndex < 0 && state.attachedEnemyIndex < 0 && state.attachedBreakableWallSlot < 0;
+}
+
+Vector3 WallScene::getHeldFollowerPosition() const
+{
+	const SRT playerSrt = m_player->getSRT();
+	Vector3 position = m_playerModel.rightHandPosition(playerSrt, m_playerModelScale);
+	// 車体を右手の少し上に載せる。
+	position.y += m_carLocalSphere.center.y * FollowerCar::getSettings().followerScale;
+	return position;
+}
+
+SRT WallScene::getFollowerContactSRT(size_t followerIndex) const
+{
+	SRT pose = m_followerCars[followerIndex]->getSRT();
+	if (static_cast<int>(followerIndex) == m_throwingFollowerIndex)
+	{
+		pose.pos = m_heldFollowerPosition;
+		const Vector3 aim = m_committedThrowAim - pose.pos;
+		pose.rot = Vector3(0.0f, std::atan2(-aim.x, -aim.z), 0.0f);
+	}
+	return pose;
+}
+
 bool WallScene::getFollowerDrawSRT(size_t followerIndex, SRT& pose) const
 {
 	if (!m_followerCars[followerIndex]) return false;
 	const auto remaining = m_followerCarStates[followerIndex].rewardLaunchRemainingMicroseconds;
 	if (remaining > REWARD_LAUNCH_DURATION_MICROSECONDS) return false;
-	pose = m_followerCars[followerIndex]->getSRT();
+	pose = getFollowerContactSRT(followerIndex);
 	if (remaining == 0) return true;
 
 	const float t = 1.0f - static_cast<float>(remaining) / REWARD_LAUNCH_DURATION_MICROSECONDS;
@@ -3896,6 +3888,8 @@ void WallScene::startFollowerEscape(size_t followerIndex)
     if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
     auto& state = m_followerCarStates[followerIndex];
     if (state.isFleeing) return; // 再被水で消滅を延期しない。
+    if (static_cast<int>(followerIndex) == m_throwingFollowerIndex)
+        m_followerCars[followerIndex]->setSRT(getFollowerContactSRT(followerIndex));
     if (state.attachedCollectibleIndex >= 0 &&
         static_cast<size_t>(state.attachedCollectibleIndex) < m_collectibleItems.size())
     {
@@ -4763,6 +4757,8 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	m_isThrowRangeVisible = true;
 	m_isRecallRangeVisible = false;
 	m_aimedFollowerIndex = -1;
+	m_throwingFollowerIndex = -1;
+	m_hasQueuedThrow = false;
 	m_throwAimPosition = Vector3(0, 0, 0);
 	m_recallAimPosition = Vector3(0, 0, 0);
 

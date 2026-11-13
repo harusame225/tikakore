@@ -103,6 +103,7 @@ constexpr int BOSS_TARGET_NONE = -2;
 struct WallScene : IScene {
 DECLARATIONS
     Sphere m_carLocalSphere{{}, 11.1733f};
+    SRT getFollowerContactSRT(size_t followerIndex) const;
     float m_playerCollisionScale{1.0f};
     Sphere getPlayerCollisionSphere(const SRT&) const;
     std::unique_ptr<field> m_field = std::make_unique<field>();
@@ -551,7 +552,8 @@ int main() {
 
 state_names = ("m_deliveryRewardNotice", "m_stageReflection", "m_stageStartingFollowerCount", "m_enemies", "m_chaseEnemies", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
                "m_collectibleItems", "m_collectibleTransportRoutes", "m_enemyChaseRoutes",
-               "m_bossEnemyTargetIndices", "m_aimedFollowerIndex", "m_isAimingThrow")
+               "m_bossEnemyTargetIndices", "m_aimedFollowerIndex", "m_isAimingThrow",
+               "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim")
 declarations = re.search(r"[^\n]*BREAKABLE_WALL_COUNT =[^;]+;", header)[0] + "\n"
 declarations += re.search(r"[^\n]*FOLLOWER_CAR_INITIAL_COUNT[^;]+;", header)[0] + "\n"
 declarations += re.search(r"[^\n]*FOLLOWER_CAR_MAX_COUNT[^;]+;", header)[0] + "\n"
@@ -564,7 +566,8 @@ assert reset_chase and "std::make_unique<ChaseEnemy>" in reset_chase
 chase_loop = re.search(r"const auto chasePlayerSphere =[^;]+;", scene)[0] + "\n" + block(scene,"for (auto& chaseEnemy : m_chaseEnemies)")
 methods = "\n".join(block(scene, marker) for marker in ("void WallScene::spawnFollowerCars",
     "size_t WallScene::getLivingFollowerCount", "void WallScene::removeFollower(",
-    "bool WallScene::removeFollowerTouchingChaseEnemy", "GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere"))
+    "bool WallScene::removeFollowerTouchingChaseEnemy", "GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere",
+    "SRT WallScene::getFollowerContactSRT("))
 from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
 

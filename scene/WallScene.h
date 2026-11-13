@@ -29,6 +29,7 @@
 #include "../system/EnemyNavigation.h"
 #include "Stage.h"
 
+struct WallData;
 
 class WallScene : public IScene
 {
@@ -80,6 +81,11 @@ private:
 	void drawFollowerCount();
 	void drawDeliveryRewards();
 	void updateRewardLaunches(uint64_t deltaMicroseconds);
+	int updateFollowerThrow(uint64_t deltatime, float distanceMoved, const std::vector<WallData>& walls,
+		bool isGameplayMouseInput, bool leftPressed, bool leftReleased);
+	bool canThrowFollower(int followerIndex) const;
+	Vector3 getHeldFollowerPosition() const;
+	SRT getFollowerContactSRT(size_t followerIndex) const;
 	bool getFollowerDrawSRT(size_t followerIndex, SRT& pose) const;
 	size_t getLivingFollowerCount() const;
 	void removeFollower(size_t followerIndex);
@@ -243,6 +249,11 @@ private:
 	bool m_isThrowRangeVisible{ true };
 	bool m_isRecallRangeVisible{ false };
 	int m_aimedFollowerIndex{ -1 };
+	int m_throwingFollowerIndex{ -1 };
+	Vector3 m_committedThrowAim{};
+	Vector3 m_requestedThrowAim{};
+	Vector3 m_heldFollowerPosition{};
+	bool m_hasQueuedThrow{};
 	Vector3 m_throwAimPosition{ 0, 0, 0 };
 	Vector3 m_recallAimPosition{ 0, 0, 0 };
 

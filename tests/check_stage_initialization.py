@@ -152,6 +152,7 @@ DECLARATIONS
     Sphere m_carLocalSphere{}, m_localbscollectible{};
     struct PlayerModel { void reset() {} } m_playerModel;
     Sphere getPlayerCollisionSphere(const SRT&) const;
+    SRT getFollowerContactSRT(size_t followerIndex) const;
     Camera m_camera;
     Particles m_collisionParticles;
     void syncAttachedEnemies(const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
@@ -600,6 +601,17 @@ void checkWaterEscapeLifecycle() {
     rescued.advanceFollowerEscapeTimers(1);assert(!rescued.m_followerCars[0]);
     scene.startStage(0);assert(scene.getLivingFollowerCount()==20);
     for(const auto& state:scene.m_followerCarStates) assert(!state.isFleeing && state.fleeRemainingMicroseconds==0);
+    // Water striking the held car releases it from the hand's position.
+    scene.m_throwingFollowerIndex = 0;
+    scene.m_heldFollowerPosition = {25,35,-30};
+    scene.startFollowerEscape(0);
+    assert(scene.m_followerCarStates[0].isFleeing);
+    const auto dropped = scene.m_followerCars[0]->getSRT().pos;
+    sameXZ(dropped, scene.m_heldFollowerPosition);
+    assert(dropped.y == scene.m_field->GetHeight2(dropped));
+    scene.m_hasQueuedThrow = true;
+    scene.startStage(0);
+    assert(scene.m_throwingFollowerIndex == -1 && !scene.m_hasQueuedThrow);
     scene.damageEnemy(0,1000);
     assert(scene.m_collectibleItems.back()->getRequiredFollowerCount()==7);
     assert(std::string(scene.m_collectibleItems.back()->getDefeatedEnemyMeshId())=="car_white.x");
@@ -922,7 +934,8 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
          "m_collectibleTransportRoutes", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
          "m_playerWallCollisionStates", "m_isAimingThrow",
          "m_isThrowRangeVisible", "m_isRecallRangeVisible", "m_aimedFollowerIndex", "m_playerCollisionScale",
-         "m_throwAimPosition", "m_recallAimPosition")
+         "m_throwAimPosition", "m_recallAimPosition", "m_throwingFollowerIndex", "m_hasQueuedThrow",
+         "m_heldFollowerPosition", "m_committedThrowAim")
 declarations = block(header, "struct FollowerCarState") + ";\n"
 # FollowerCarState needs the wall capacity constant first.
 declarations = declaration("BREAKABLE_WALL_COUNT") + "\n" + declarations
@@ -939,7 +952,7 @@ configuration += "\n" + block(read("gameobject/player.cpp"), "float player::getF
 methods = "\n".join(block(scene, marker) for marker in
     ("void WallScene::updatePlayerContactDamage", "GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere", "void WallScene::resetGame()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
      "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
-     "void WallScene::startFollowerEscape", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
+     "void WallScene::startFollowerEscape", "SRT WallScene::getFollowerContactSRT(", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
 for marker, code in {
