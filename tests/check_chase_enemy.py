@@ -584,7 +584,7 @@ for pos, yaw, width, height, depth in re.findall(r"Vector3\(([^)]+)\),\s*([^,]+)
     broken_walls.append(f"{{{{{x},{z}}},{yaw},{width},{depth}}}")
 map_code += "const std::vector<TransportNavigation::Wall> mapClosedWalls{" + ",".join(map_walls + broken_walls) + "};\n"
 map_code += f"const TransportNavigation::Point mapBase{{{base[0]},{base[2]}}};"
-for marker, code in {"LIGHTING_CODE": scene[scene.index("struct SceneLightingSettings"):scene.index("struct FloorGridSettings")],
+for marker, code in {"LIGHTING_CODE": scene[scene.index("struct SceneLightingSettings"):scene.index("const Color MAP_FIXED_WALL_COLOR")],
                      "DECLARATIONS": declarations, "ENEMY_CODE": enemy_code, "SCENE_METHODS": methods,
                      "RESET_FOLLOWERS": reset_followers, "RESET_CHASE": reset_chase,
                      "CHASE_LOOP": chase_loop, "MAP_WALLS": map_code,

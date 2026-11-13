@@ -15,11 +15,8 @@ void field::init() {
 	m_srt.scale = Vector3(1.0f, 1.0f, 1.0f);
 	m_srt.rot = Vector3(0, 0, 0);
 
-	// シェーダオブジェクト生成
-	const char* pixelShader = m_caveSurface
-		? "shader/caveFloorPS.hlsl"
-		: "shader/vertexLightingPS.hlsl";
-	m_Shader.Create("shader/vertexLightingVS.hlsl", pixelShader);
+	// ステージ1と同じ岩肌を、すべてのマップの床に使う。
+	m_Shader.Create("shader/vertexLightingVS.hlsl", "shader/caveFloorPS.hlsl");
 
 	// マテリアル生成
 	MATERIAL	mtrl;
@@ -33,10 +30,7 @@ void field::init() {
 	m_Material.Create(mtrl);
 
 	// テクスチャロード
-	const char* texturePath = m_caveSurface
-		? "assets/model/kenney-cave/Textures/colormap.png"
-		: "assets/texture/Grass01.jpg";
-	bool sts = m_Texture.Load(texturePath);
+	bool sts = m_Texture.Load("assets/model/kenney-cave/Textures/colormap.png");
 	assert(sts == true);
 
 	m_planemesh.Init(m_divx, m_divz, 

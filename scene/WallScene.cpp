@@ -150,103 +150,10 @@ namespace {
         Renderer::SetLight(light);
     }
 
-	struct FloorGridSettings
-	{
-		bool visible;
-		float smallCellSize;
-		int majorLineEverySmallCells;
-		float heightOffset;
-		float minorLineWidth;
-		float majorLineWidth;
-		float centerLineWidth;
-		Color minorLineColor;
-		Color majorLineColor;
-		Color centerLineColor;
-	};
-
-	// ゲーム内の床マス目。台紙と同じく小マス50、太線100にしている。
-	// 1マスの大きさ・線の太さ・色・床からの高さはここで調整する。
-	const FloorGridSettings FLOOR_GRID_SETTINGS
-	{
-		true,	// visible: falseで床のマス目を非表示
-		50.0f,	// smallCellSize: 細い線1マスのワールド座標上の大きさ
-		2,		// majorLineEverySmallCells: 2マスごとに太線（50 * 2 = 100）
-		0.6f,	// heightOffset: 床との重なりによるちらつきを防ぐ高さ
-		1.0f,	// minorLineWidth: 50間隔の線の太さ
-		2.5f,	// majorLineWidth: 100間隔の線の太さ
-		3.5f,	// centerLineWidth: X=0、Z=0の線の太さ
-		Color(0.22f, 0.28f, 0.32f, 0.55f),	// 50間隔の線の色
-		Color(0.78f, 0.82f, 0.86f, 0.85f),	// 100間隔の線の色
-		Color(0.15f, 0.45f, 1.0f, 0.95f)	// X=0、Z=0の中心線の色
-	};
-
-	void drawFloorGrid(field& mapField)
-	{
-		if (!FLOOR_GRID_SETTINGS.visible)
-		{
-			return;
-		}
-
-		const float cellSize =
-			std::max(FLOOR_GRID_SETTINGS.smallCellSize, 1.0f);
-		const int majorInterval =
-			std::max(FLOOR_GRID_SETTINGS.majorLineEverySmallCells, 1);
-		const int xCellCount =
-			std::max(static_cast<int>(std::floor(MAP_FIELD_SIZE_X / cellSize)), 1);
-		const int zCellCount =
-			std::max(static_cast<int>(std::floor(MAP_FIELD_SIZE_Z / cellSize)), 1);
-		const float halfSizeX = MAP_FIELD_SIZE_X * 0.5f;
-		const float halfSizeZ = MAP_FIELD_SIZE_Z * 0.5f;
-		const Matrix4x4 identityMtx = Matrix4x4::Identity;
-
-		auto drawGridLine =
-			[&](Vector3 start, Vector3 end, int lineIndex, float coordinate)
-		{
-			start.y = mapField.GetHeight2(start) +
-				FLOOR_GRID_SETTINGS.heightOffset;
-			end.y = mapField.GetHeight2(end) +
-				FLOOR_GRID_SETTINGS.heightOffset;
-
-			const bool isCenterLine = std::abs(coordinate) < 0.001f;
-			const bool isMajorLine = lineIndex % majorInterval == 0;
-			const float lineWidth = isCenterLine
-				? FLOOR_GRID_SETTINGS.centerLineWidth
-				: (isMajorLine
-					? FLOOR_GRID_SETTINGS.majorLineWidth
-					: FLOOR_GRID_SETTINGS.minorLineWidth);
-			const Color lineColor = isCenterLine
-				? FLOOR_GRID_SETTINGS.centerLineColor
-				: (isMajorLine
-					? FLOOR_GRID_SETTINGS.majorLineColor
-					: FLOOR_GRID_SETTINGS.minorLineColor);
-
-			Segment gridLine(start, end);
-			gridLine.SetWidth(std::max(lineWidth, 1.0f));
-			gridLine.Draw(identityMtx, lineColor);
-		};
-
-		for (int xIndex = 0; xIndex <= xCellCount; ++xIndex)
-		{
-			const float x = -halfSizeX +
-				cellSize * static_cast<float>(xIndex);
-			drawGridLine(
-				Vector3(x, 0.0f, -halfSizeZ),
-				Vector3(x, 0.0f, halfSizeZ),
-				xIndex,
-				x);
-		}
-
-		for (int zIndex = 0; zIndex <= zCellCount; ++zIndex)
-		{
-			const float z = -halfSizeZ +
-				cellSize * static_cast<float>(zIndex);
-			drawGridLine(
-				Vector3(-halfSizeX, 0.0f, z),
-				Vector3(halfSizeX, 0.0f, z),
-				zIndex,
-				z);
-		}
-	}
+	// 地下1階を基準にした全ステージ共通の壁色。
+	const Color MAP_FIXED_WALL_COLOR(0.23f, 0.23f, 0.23f, 1.0f);
+	const Color MAP_BREAKABLE_WALL_COLOR(0.55f, 0.55f, 0.55f, 1.0f);
+	const Color MAP_WALL_CONTACT_COLOR(0.75f, 0.05f, 0.05f, 1.0f);
 
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
@@ -3383,10 +3290,8 @@ void WallScene::draw(uint64_t deltatime)
 		m_segments[cnt]->Draw(srt.GetMatrix(), axiscol[cnt]);
 	}*/
 
-	const bool caveStage = m_stageNumber == 1;
+	// すべてのマップで同じ岩肌の床を描く。
 	m_field->draw(deltatime);
-	// 洞窟では岩肌を見せ、それ以外はマップ台紙と同じマス目を重ねる。
-	if (!caveStage) drawFloorGrid(*m_field);
 	drawStageExit();
 
 	// プレイヤーモデル
@@ -3703,28 +3608,6 @@ void WallScene::draw(uint64_t deltatime)
 			aimMarker.z);
 	}
 
-	// 通常の床ではプレイヤーが乗っているセルを表示する。
-	if (!caveStage)
-	{
-		std::array<Vector3, 4> cellVerts =
-			m_field->GetCurrentCellVertices(playerpos);
-
-		Matrix4x4 identityMtx = Matrix4x4::Identity;
-		Color lineColor(1.0f, 1.0f, 0.0f, 1.0f);
-
-		for (int i = 0; i < 4; ++i)
-		{
-			Vector3 p1 = cellVerts[i];
-			Vector3 p2 = cellVerts[(i + 1) % 4];
-			p1.y += 0.5f;
-			p2.y += 0.5f;
-
-			Segment seg(p1, p2);
-			seg.SetWidth(1);
-			seg.Draw(identityMtx, lineColor);
-		}
-	}
-
 	// 壁データ
 	std::vector<WallData> walldatas{};
 	walldatas.reserve(WALLNUM);
@@ -3792,40 +3675,16 @@ void WallScene::draw(uint64_t deltatime)
 			worldbsfollower.center.z);
 	}
 
-	// 衝突した壁だけ赤く描画
+	// 固定壁と破壊壁は全ステージで同じ色を使い、固定壁の接触表示も維持する。
 	Renderer::DisableCulling(false);
 	for (const auto& wallData : walldatas)
 	{
-		int breakableWallSlot = -1;
-		for (int wallSlot = 0;
-			wallSlot < BREAKABLE_WALL_COUNT;
-			++wallSlot)
-		{
-			const int wallIndex =
-				BREAKABLE_WALL_FIRST_INDEX + wallSlot;
-			if (wallData.pwallobj == m_walls[wallIndex].get())
-			{
-				breakableWallSlot = wallSlot;
-				break;
-			}
-		}
-
-		if (breakableWallSlot >= 0)
-		{
-			drawSolidWall(
-				wallData,
-				m_stageSettings.breakableWalls[breakableWallSlot].color);
-		}
-		else if (wallData.hitflag)
-		{
-			drawSolidWall(wallData, Color(0.75f, 0.05f, 0.05f, 1.0f));
-		}
-		else
-		{
-			drawSolidWall(wallData, caveStage
-				? Color(0.23f, 0.23f, 0.23f, 1.0f)
-				: Color(0.06f, 0.06f, 0.06f, 1.0f));
-		}
+		const bool breakable = std::any_of(
+			m_walls.begin() + BREAKABLE_WALL_FIRST_INDEX, m_walls.end(),
+			[&](const auto& candidate) { return candidate.get() == wallData.pwallobj; });
+		const Color& color = breakable ? MAP_BREAKABLE_WALL_COLOR
+			: (wallData.hitflag ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
+		drawSolidWall(wallData, color);
 	}
 	Renderer::DisableCulling(true);
 
@@ -4657,7 +4516,6 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 
 	m_field = std::make_unique<field>(this);
 	m_field->setsize(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z);
-	m_field->setCaveSurface(m_stageNumber == 1);
 	m_field->init();
 
 

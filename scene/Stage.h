@@ -21,7 +21,6 @@ struct BreakableWallSettings
     float depth{};
     int durability{};
     int hitsPerHeightStage{};
-    Color color{};
 };
 
 // 各ステージの配置。ゲーム進行・運搬・戦闘の状態はWallSceneが管理する。
