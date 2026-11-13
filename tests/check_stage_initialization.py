@@ -117,9 +117,7 @@ public:
 class field : public gameobject {
 public:
     using gameobject::gameobject;
-    bool caveSurface{};
     void setsize(float, float) {}
-    void setCaveSurface(bool enabled) { caveSurface=enabled; }
     float GetHeight2(Vector3) const { return 0; }
 };
 CAMERA_WALL
@@ -224,7 +222,6 @@ void checkPosition(const WallScene& scene,Vector3 actual,Vector3 original) {
     sameXZ(actual,expectedPosition(scene,original));
 }
 void checkMirroredInitialization(const WallScene& scene,int pattern) {
-    assert(scene.m_field->caveSurface==(scene.m_stageNumber==1));
     assert(static_cast<int>(scene.m_stageReflection)==pattern);
     const auto& original=scene.m_stage->getSettings();
     const auto& config=scene.m_stageSettings;
@@ -358,7 +355,7 @@ void checkFutureLayout() {
             settings.number=6;settings.playerStartPosition={10,4,20};settings.exitPosition={-30,7,40};
             settings.exitRadius=19;
             settings.fixedWalls.push_back({{140,2,130},.37f,50,70,20});
-            settings.breakableWalls.push_back({{-110,5,180},-.81f,80,90,25,30,10,{.1f,.2f,.3f,1}});
+            settings.breakableWalls.push_back({{-110,5,180},-.81f,80,90,25,30,10});
             settings.collectibles.push_back({-60,8,-30});
             settings.enemies.push_back({15,9,-75});settings.chaseEnemies.push_back({90,3,40});
             settings.chaseRespawnPositions={{-70,6,100},{120,2,-90}};
@@ -376,7 +373,7 @@ void checkFutureLayout() {
         checkPosition(scene,scene.m_stageExitPosition,original.exitPosition);
         const auto& walls=scene.m_stageSettings;
         assert(walls.exitRadius==19 && walls.breakableWalls[0].durability==30 && walls.breakableWalls[0].hitsPerHeightStage==10);
-        assert(walls.breakableWalls[0].color.r==.1f && walls.breakableWalls[0].position.y==5);
+        assert(walls.breakableWalls[0].position.y==5);
         const float sign=pattern==1 || pattern==2 ? -1.0f:1.0f;
         assert(walls.fixedWalls[0].rotationY==.37f*sign && walls.breakableWalls[0].rotationY==-.81f*sign);
         checkPosition(scene,walls.wanderRoutes[0][1],{-100,0,-190});
