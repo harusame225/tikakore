@@ -177,6 +177,7 @@
     <ClInclude Include="system\Timer.h" />
     <ClInclude Include="system\FloorIntro.h" />
     <ClInclude Include="system\DeliveryRewardNotice.h" />
+    <ClInclude Include="system\CAnimationClip.h" />
     <ClInclude Include="system\CAnimationData.h" />
     <ClInclude Include="system\CAnimationMesh.h" />
     <ClInclude Include="system\CAnimationMeshBlender.h" />
@@ -186,6 +187,8 @@
     <ClInclude Include="system\CConeMesh.h" />
     <ClInclude Include="system\CCylinderMesh.h" />
     <ClInclude Include="system\CDirectInput.h" />
+    <ClInclude Include="system\CHumanMesh.h" />
+    <ClInclude Include="system\CHumanSkeleton.h" />
     <ClInclude Include="system\CIndexBuffer.h" />
     <ClInclude Include="system\CLineMesh.h" />
     <ClInclude Include="system\CMaterial.h" />
@@ -210,6 +213,7 @@
     <ClInclude Include="system\DebugUI.h" />
     <ClInclude Include="system\DirectWrite.h" />
     <ClInclude Include="system\dx11helper.h" />
+    <ClInclude Include="system\HumanActor.h" />
     <ClInclude Include="system\imgui\imconfig.h" />
     <ClInclude Include="system\imgui\imgui.h" />
     <ClInclude Include="system\imgui\imgui_impl_dx11.h" />
@@ -265,6 +269,7 @@
     <ClCompile Include="system\C3DShape.cpp" />
     <ClCompile Include="system\camera.cpp" />
     <ClCompile Include="system\Timer.cpp" />
+    <ClCompile Include="system\CAnimationClip.cpp" />
     <ClCompile Include="system\CAnimationData.cpp" />
     <ClCompile Include="system\CAnimationMesh.cpp" />
     <ClCompile Include="system\CAnimationMeshBlender.cpp" />
@@ -272,6 +277,8 @@
     <ClCompile Include="system\CapsuleDrawer.cpp" />
     <ClCompile Include="system\CConeMesh.cpp" />
     <ClCompile Include="system\CCylinderMesh.cpp" />
+    <ClCompile Include="system\CHumanMesh.cpp" />
+    <ClCompile Include="system\CHumanSkeleton.cpp" />
     <ClCompile Include="system\CLineMesh.cpp" />
     <ClCompile Include="system\collision.cpp" />
     <ClCompile Include="system\CollisionParticleSystem.cpp" />
@@ -287,6 +294,7 @@
     <ClCompile Include="system\DebugUI.cpp" />
     <ClCompile Include="system\DirectWrite.cpp" />
     <ClCompile Include="system\dx11helper.cpp" />
+    <ClCompile Include="system\HumanActor.cpp" />
     <ClCompile Include="system\imgui\imgui.cpp" />
     <ClCompile Include="system\imgui\imgui_demo.cpp" />
     <ClCompile Include="system\imgui\imgui_draw.cpp" />
@@ -348,6 +356,10 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </FxCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="assets\motions\idle.motion" />
+    <None Include="assets\motions\walk.motion" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

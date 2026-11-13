@@ -46,6 +46,7 @@ progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame(")
 progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCount()")
 for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(", "void WallScene::resetGame()", "void WallScene::respondToStageExitConfirmation(", "bool WallScene::updatePauseMenu()", "void WallScene::restartCurrentStage()") :
     progress_methods += "\n" + block(scene, marker)
+progress_methods += "\n" + block(scene, "GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere")
 for marker in ("void WallScene::updateRewardLaunches(", "bool WallScene::getFollowerDrawSRT("):
     progress_methods += "\n" + block(scene, marker)
 result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
@@ -92,6 +93,7 @@ protected:
     IScene* m_ownerscene;
  };
 struct Sphere { Vector3 center{}; float radius{1}; };
+namespace GM31::GE::Collision { using BoundingSphere = Sphere; }
 inline Sphere transformBSphere(Sphere local, const SRT& srt) { return {srt.pos + local.center, local.radius * srt.scale.x}; }
 '''
 
@@ -169,7 +171,9 @@ DECLARATIONS
                            const Vector3& rotation, bool waitingForRecall);
     void updateRewardLaunches(uint64_t deltaMicroseconds);
     bool getFollowerDrawSRT(size_t followerIndex, SRT& pose) const;
-    Sphere m_localbsplayer{};
+    Sphere m_carLocalSphere{};
+    float m_playerCollisionScale{1.0f};
+    Sphere getPlayerCollisionSphere(const SRT&) const;
     bool isStageExitUnlocked() const;
     bool isPlayerTouchingStageExit() const;
     bool startStage(int stageNumber, bool carryFollowers = false);
@@ -680,6 +684,9 @@ int main() {
     exitPose.pos.x += scene.m_stageExitRadius + 1.01f;
     scene.m_player->setSRT(exitPose);
     assert(!scene.isPlayerTouchingStageExit() && !scene.tryFinishGame());
+    scene.m_playerCollisionScale=1.5f;
+    assert(scene.isPlayerTouchingStageExit());
+    scene.m_playerCollisionScale=1.0f;
     exitPose.pos.x -= .01f;
     scene.m_player->setSRT(exitPose);
     assert(scene.isPlayerTouchingStageExit() && scene.tryFinishGame());

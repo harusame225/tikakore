@@ -149,7 +149,9 @@ struct WallScene : IScene {
 DECLARATIONS
     std::unique_ptr<player> m_player;
     std::unique_ptr<field> m_field;
-    Sphere m_localbsplayer{}, m_localbscollectible{};
+    Sphere m_carLocalSphere{}, m_localbscollectible{};
+    struct PlayerModel { void reset() {} } m_playerModel;
+    Sphere getPlayerCollisionSphere(const SRT&) const;
     Camera m_camera;
     Particles m_collisionParticles;
     void syncAttachedEnemies(const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
@@ -158,7 +160,7 @@ DECLARATIONS
             if(!follower) continue;
             auto& followerState=m_followerCarStates[followerIndex];
             auto followerSrt=follower->getSRT();
-            const auto followerSphere=transformBSphere(m_localbsplayer,followerSrt);
+            const auto followerSphere=transformBSphere(m_carLocalSphere,followerSrt);
 ATTACHED_POSE
             follower->setSRT(followerSrt);
         }
@@ -166,7 +168,7 @@ ATTACHED_POSE
     void moveEnemy(size_t bossIndex,uint64_t delta,const std::vector<TransportNavigation::Wall>& walls) {
         auto& bossEnemy=m_enemies[bossIndex];
         auto pose=bossEnemy->getSRT();
-        const auto move=bossEnemy->navigate(delta,transformBSphere(m_localbsplayer,pose),nullptr,walls,m_enemyChaseRoutes[bossIndex]);
+        const auto move=bossEnemy->navigate(delta,transformBSphere(m_carLocalSphere,pose),nullptr,walls,m_enemyChaseRoutes[bossIndex]);
         Vector3 jumpStartPosition;
 JUMP_RELEASE
         pose.pos.x+=move.x;pose.pos.z+=move.z;pose.pos.y=bossEnemy->groundOffset();bossEnemy->setSRT(pose);
@@ -297,7 +299,8 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         for(const auto& enemy:scene.m_enemies)
             checkRoute(enemy->getSRT().pos,config.playerStartPosition,radius);
     }
-    checkRoute(config.playerStartPosition,config.exitPosition,scene.m_localbsplayer.radius);
+    checkRoute(config.playerStartPosition,config.exitPosition,
+        scene.getPlayerCollisionSphere(scene.m_player->getSRT()).radius);
     // Compare followers by ID with an unmirrored initialization; randomization never moves them into walls.
     struct SourceStage : Stage {
         StageSettings settings;
@@ -391,7 +394,7 @@ void checkRespawnMarks(WallScene& scene,std::vector<Vector3> expected) {
     std::vector<TransportNavigation::Wall> walls;
     for(const auto& w:config.fixedWalls)walls.push_back({{w.position.x,w.position.z},w.rotationY,w.width,w.depth});
     for(const auto& w:config.breakableWalls)walls.push_back({{w.position.x,w.position.z},w.rotationY,w.width,w.depth});
-    const auto radius=transformBSphere(scene.m_localbsplayer,scene.m_chaseEnemies[0]->getSRT()).radius;
+    const auto radius=transformBSphere(scene.m_carLocalSphere,scene.m_chaseEnemies[0]->getSRT()).radius;
     for(size_t i=0;i<expected.size();++i) {
         const auto p=config.chaseRespawnPositions[i];
         assert(p.x==expected[i].x && p.z==expected[i].z);
@@ -409,7 +412,7 @@ void checkRespawnMarks(WallScene& scene,std::vector<Vector3> expected) {
 void checkDefeatParticles() {
     WallScene scene;scene.startStage(1);
     scene.damageEnemy(0,1);assert(scene.m_collisionParticles.defeatBursts==0);
-    const auto center=transformBSphere(scene.m_localbsplayer,scene.m_enemies[0]->getSRT()).center;
+    const auto center=transformBSphere(scene.m_carLocalSphere,scene.m_enemies[0]->getSRT()).center;
     scene.damageEnemy(0,100);assert(scene.m_collisionParticles.defeatBursts==static_cast<uint64_t>(ENEMY_DEFEAT_EFFECT_ENABLED));
     if (ENEMY_DEFEAT_EFFECT_ENABLED)
         assert(scene.m_collisionParticles.lastDefeat.x==center.x && scene.m_collisionParticles.lastDefeat.y==center.y);
@@ -482,7 +485,7 @@ void checkPlayerHealth() {
     scene.m_enemies.clear();scene.m_bossEnemyHealth.clear();
     auto& p=*scene.m_player;p.setSRT(SRT{});
     assert(p.getHealth()==10 && p.getHealthRatio()==1 && !p.isDead());
-    const auto hit=[&](){scene.updatePlayerContactDamage(transformBSphere(scene.m_localbsplayer,p.getSRT()),{});};
+    const auto hit=[&](){scene.updatePlayerContactDamage(scene.getPlayerCollisionSphere(p.getSRT()),{});};
     scene.m_enemies.push_back(std::make_unique<enemy>(&scene));
     scene.m_enemies[0]->init();scene.m_enemies[0]->setSRT(SRT{});scene.m_bossEnemyHealth.push_back(10);
     const auto followers=scene.getLivingFollowerCount();
@@ -508,12 +511,19 @@ void checkPlayerHealth() {
     hit();assert(p.getHealth()==10); // No contact, no damage.
     pose.pos={0,0,0};scene.m_enemies[0]->setSRT(pose);
     pose.pos={-20,0,0};p.setSRT(pose);
-    scene.updatePlayerContactDamage(transformBSphere(scene.m_localbsplayer,pose), {{{-10,0},0,2,100}});
+    scene.updatePlayerContactDamage(scene.getPlayerCollisionSphere(pose), {{{-10,0},0,2,100}});
     assert(p.getHealth()==10); // Wall between overlapping spheres blocks contact.
+    pose.pos={-25,0,0};p.setSRT(pose);
+    hit();assert(p.getHealth()==10);
+    scene.m_playerCollisionScale=1.5f;
+    hit();assert(p.getHealth()==9);
+    assert(scene.m_carLocalSphere.radius==11.1733f);
+    p.resetHealth();
     p.setSRT(SRT{});
     assert(p.takeContactDamage(1000) && p.isDead() && p.getHealth()==0 && p.getHealthRatio()==0);
     assert(!p.takeContactDamage(1));
     scene.startStage(2,true);assert(scene.m_player->getHealth()==10);
+    assert(scene.getPlayerCollisionSphere(scene.m_player->getSRT()).radius==11.1733f*1.5f);
     assert(!scene.m_player->takeContactDamage(0) && !scene.m_player->takeContactDamage(-1));
     scene.m_player->takeContactDamage(4);scene.resetGame();assert(scene.m_player->getHealth()==10);
     std::cout << "Player health/contact checks passed: 10 HP, damage 2/1/4, immunity, death, resets and follower isolation.\n";
@@ -566,8 +576,8 @@ void checkWaterEscapeLifecycle() {
     // Blue recall rescues at the edge of the car, even just before expiration.
     WallScene rescued;rescued.startStage(0);rescued.startFollowerEscape(0);
     rescued.advanceFollowerEscapeTimers(deathDelay-1);
-    rescued.m_localbsplayer.center={2,0,-3}; // Model origin is not necessarily the car center.
-    const auto car = transformBSphere(rescued.m_localbsplayer,rescued.m_followerCars[0]->getSRT());
+    rescued.m_carLocalSphere.center={2,0,-3}; // Model origin is not necessarily the car center.
+    const auto car = transformBSphere(rescued.m_carLocalSphere,rescued.m_followerCars[0]->getSRT());
     rescued.recall(car.center,1000,false);
     assert(rescued.m_followerCarStates[0].isFleeing &&
         rescued.m_followerCarStates[0].fleeRemainingMicroseconds==1);
@@ -911,7 +921,7 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
          "m_bossEnemyDamageBarDelay", "m_bossEnemyTargetIndices", "m_collectibleItems",
          "m_collectibleTransportRoutes", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
          "m_playerWallCollisionStates", "m_isAimingThrow",
-         "m_isThrowRangeVisible", "m_isRecallRangeVisible", "m_aimedFollowerIndex",
+         "m_isThrowRangeVisible", "m_isRecallRangeVisible", "m_aimedFollowerIndex", "m_playerCollisionScale",
          "m_throwAimPosition", "m_recallAimPosition")
 declarations = block(header, "struct FollowerCarState") + ";\n"
 # FollowerCarState needs the wall capacity constant first.
@@ -927,7 +937,7 @@ configuration += "\n" + block(read("gameobject/player.cpp"), "namespace")
 configuration += "\n" + block(read("gameobject/player.cpp"), "const PlayerThrowSettings& player::getThrowSettings")
 configuration += "\n" + block(read("gameobject/player.cpp"), "float player::getFollowerEscapeSpeedMultiplier")
 methods = "\n".join(block(scene, marker) for marker in
-    ("void WallScene::updatePlayerContactDamage", "void WallScene::resetGame()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
+    ("void WallScene::updatePlayerContactDamage", "GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere", "void WallScene::resetGame()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
      "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))

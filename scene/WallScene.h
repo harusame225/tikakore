@@ -15,6 +15,7 @@
 #include "../system/DirectWrite.h"
 #include "../system/Timer.h"
 #include "../system/DeliveryRewardNotice.h"
+#include "../system/HumanActor.h"
 #include "../gameobject/player.h"
 #include "../gameobject/field.h"
 #include "../gameobject/wall.h"
@@ -66,6 +67,8 @@ public:
 	void DebugFieldUnduration();
 
 private:
+	void drawPlayerSettings();
+	GM31::GE::Collision::BoundingSphere getPlayerCollisionSphere(const SRT& pose) const;
 	void drawTimer();
 	void drawResult();
 	bool updatePauseMenu();
@@ -176,6 +179,12 @@ private:
 	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
 
 	std::unique_ptr<player>	m_player;			//	プレイヤ
+	HumanActor m_playerModel;
+	float m_playerModelScale{1.0f};
+	float m_playerCollisionScale{1.0f};
+	float m_requestedPlayerCollisionScale{1.0f};
+	bool m_playerSettingsOpen{};
+	bool m_showPlayerCollision{};
 	Vector3 m_playerRespawnPosition{};
 	std::unique_ptr<field>	m_field;			//	フィールド
 	std::array<std::unique_ptr<wall>, WALLNUM>	m_walls;	//	ｗａｌｌ
@@ -239,7 +248,7 @@ private:
 
 	CollisionParticleSystem m_collisionParticles;
 
-	GM31::GE::Collision::BoundingSphere m_localbsplayer{}; // BS PLAYER
+	GM31::GE::Collision::BoundingSphere m_carLocalSphere{};
 	GM31::GE::Collision::BoundingSphere m_localbscollectible{};
 
 };
