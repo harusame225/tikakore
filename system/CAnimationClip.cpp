@@ -101,7 +101,12 @@ float CAnimationClip::sample(const Curve& curve, float time, float defaultValue)
 
 CHumanSkeleton::Pose CAnimationClip::evaluate(float time) const
 {
-    auto pose = CHumanSkeleton::bindPose();
+    return evaluate(time, CHumanSkeleton::bindPose());
+}
+
+CHumanSkeleton::Pose CAnimationClip::evaluate(float time, const CHumanSkeleton::Pose& base) const
+{
+    auto pose = base;
     if (!std::isfinite(time)) return pose;
     for (int joint = 0; joint < CHumanSkeleton::JOINTCOUNT; ++joint)
     {

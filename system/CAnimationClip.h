@@ -12,6 +12,7 @@ public:
     bool load(const std::filesystem::path& path);
     float duration() const { return m_duration; }
     CHumanSkeleton::Pose evaluate(float time) const;
+    CHumanSkeleton::Pose evaluate(float time, const CHumanSkeleton::Pose& base) const;
 
 private:
     enum class Interpolation { Step, Linear, Hermite };

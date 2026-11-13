@@ -360,6 +360,7 @@
   <ItemGroup>
     <None Include="assets\motions\idle.motion" />
     <None Include="assets\motions\walk.motion" />
+    <None Include="assets\motions\throw_right.motion" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
