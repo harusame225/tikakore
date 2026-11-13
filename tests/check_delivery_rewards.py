@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from player_test_support import player_health_logic
+from player_test_support import player_capsule_logic, player_capsule_types, player_health_logic
 
 root = Path(__file__).resolve().parent.parent
 scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
@@ -46,7 +46,7 @@ progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame(")
 progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCount()")
 for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(", "void WallScene::resetGame()", "void WallScene::respondToStageExitConfirmation(", "bool WallScene::updatePauseMenu()", "void WallScene::restartCurrentStage()") :
     progress_methods += "\n" + block(scene, marker)
-progress_methods += "\n" + block(scene, "GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere")
+progress_methods += "\n" + player_capsule_logic()
 for marker in ("void WallScene::updateRewardLaunches(", "SRT WallScene::getFollowerContactSRT(", "bool WallScene::getFollowerDrawSRT("):
     progress_methods += "\n" + block(scene, marker)
 result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
@@ -173,8 +173,9 @@ DECLARATIONS
     SRT getFollowerContactSRT(size_t followerIndex) const;
     bool getFollowerDrawSRT(size_t followerIndex, SRT& pose) const;
     Sphere m_carLocalSphere{};
-    float m_playerCollisionScale{1.0f};
-    Sphere getPlayerCollisionSphere(const SRT&) const;
+    HumanActor m_playerModel;
+    GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3&, float) const;
+    Sphere getPlayerFootprint() const;
     bool isStageExitUnlocked() const;
     bool isPlayerTouchingStageExit() const;
     bool startStage(int stageNumber, bool carryFollowers = false);
@@ -682,13 +683,14 @@ int main() {
     assert(scene.isStageExitUnlocked() && !scene.tryFinishGame());
     const auto finalStagePose = scene.m_player->getSRT();
     auto exitPose = finalStagePose; exitPose.pos = scene.m_stageExitPosition;
-    exitPose.pos.x += scene.m_stageExitRadius + 1.01f;
+    const float playerRadius = scene.getPlayerFootprint().radius;
+    exitPose.pos.x += scene.m_stageExitRadius + playerRadius + .02f;
     scene.m_player->setSRT(exitPose);
     assert(!scene.isPlayerTouchingStageExit() && !scene.tryFinishGame());
-    scene.m_playerCollisionScale=1.5f;
+    scene.m_playerCollisionScale=WallScene::DEFAULT_PLAYER_MODEL_SCALE*1.5f;
     assert(scene.isPlayerTouchingStageExit());
-    scene.m_playerCollisionScale=1.0f;
-    exitPose.pos.x -= .01f;
+    scene.m_playerCollisionScale=WallScene::DEFAULT_PLAYER_MODEL_SCALE;
+    exitPose.pos.x -= .03f;
     scene.m_player->setSRT(exitPose);
     assert(scene.isPlayerTouchingStageExit() && scene.tryFinishGame());
     assert(scene.m_isClear && scene.m_resultCollectedItemCount == 12);
@@ -1036,6 +1038,7 @@ state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "REWARD_LAUNCH_DURATION_MICROSECONDS",
      "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
      "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim",
+     "DEFAULT_PLAYER_MODEL_SCALE", "m_playerCollisionScale",
      "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
      "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_totalFollowersAdded"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
@@ -1055,7 +1058,7 @@ with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
     (directory / "system").mkdir()
     (directory / "scene").mkdir()
     (directory / "scene/Stage.h").write_bytes((root / "scene/Stage.h").read_bytes())
-    (directory / "gameobject/gameobject.h").write_text(engine)
+    (directory / "gameobject/gameobject.h").write_text(engine + player_capsule_types())
     for name in ("IScene.h", "commontypes.h"):
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("player.h", "CollectibleItem.cpp", "CollectibleItem.h", "FollowerCar.cpp", "FollowerCar.h"):

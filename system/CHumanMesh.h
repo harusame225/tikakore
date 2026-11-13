@@ -5,6 +5,8 @@
 class CHumanMesh : public CMesh
 {
 public:
+    static constexpr float TORSO_RADIUS = 18.0f;
+
     void Init(Color color);
 
 private:
