@@ -102,7 +102,9 @@ struct field { float GetHeight2(Vector3) const { return 0; } };
 constexpr int BOSS_TARGET_NONE = -2;
 struct WallScene : IScene {
 DECLARATIONS
-    Sphere m_localbsplayer{{}, 11.1733f};
+    Sphere m_carLocalSphere{{}, 11.1733f};
+    float m_playerCollisionScale{1.0f};
+    Sphere getPlayerCollisionSphere(const SRT&) const;
     std::unique_ptr<field> m_field = std::make_unique<field>();
     std::unique_ptr<gameobject> m_player = std::make_unique<gameobject>(this);
     void spawnFollowerCars(int, const Vector3&, const Vector3&, bool);
@@ -350,13 +352,13 @@ void rangedAttacks() {
         else scene.m_followerCarStates[0].isWaitingForRecall=true;
         const std::vector<TransportNavigation::Wall> walls{
             {{-50,100},0,50,110},{{50,100},0,50,110}};
-        const auto start=transformBSphere(scene.m_localbsplayer,edge.getSRT());
+        const auto start=transformBSphere(scene.m_carLocalSphere,edge.getSRT());
         scene.advanceChase(interval-1,walls);assert(scene.m_followerCars[0]);
-        const auto car=transformBSphere(scene.m_localbsplayer,scene.m_followerCars[0]->getSRT());
-        const auto beforeHit=transformBSphere(scene.m_localbsplayer,edge.getSRT());
+        const auto car=transformBSphere(scene.m_carLocalSphere,scene.m_followerCars[0]->getSRT());
+        const auto beforeHit=transformBSphere(scene.m_carLocalSphere,edge.getSRT());
         assert(!ChaseEnemy::touchesFollower(start,beforeHit,car,walls));
         scene.advanceChase(1,walls);assert(!scene.m_followerCars[0]);
-        const auto end=transformBSphere(scene.m_localbsplayer,edge.getSRT());
+        const auto end=transformBSphere(scene.m_carLocalSphere,edge.getSRT());
         assert(TransportNavigation::isClear({start.center.x,start.center.z},
             {end.center.x,end.center.z},end.radius,walls));
         // Flight and hidden phases cannot attack, even with an in-range car.
@@ -562,7 +564,7 @@ assert reset_chase and "std::make_unique<ChaseEnemy>" in reset_chase
 chase_loop = re.search(r"const auto chasePlayerSphere =[^;]+;", scene)[0] + "\n" + block(scene,"for (auto& chaseEnemy : m_chaseEnemies)")
 methods = "\n".join(block(scene, marker) for marker in ("void WallScene::spawnFollowerCars",
     "size_t WallScene::getLivingFollowerCount", "void WallScene::removeFollower(",
-    "bool WallScene::removeFollowerTouchingChaseEnemy"))
+    "bool WallScene::removeFollowerTouchingChaseEnemy", "GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere"))
 from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
 

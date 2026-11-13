@@ -398,6 +398,17 @@ namespace {
 		return false;
 	}
 
+	// 拡大後の判定が壁に重なる場合は、移動できる大きさのまま待つ。
+	float resolvePlayerCollisionScale(const std::vector<WallData>& walls,
+		const Vector3& center,
+		float baseRadius, float currentScale, float requestedScale)
+	{
+		if (requestedScale <= currentScale ||
+			!hasWallCollisionExact(walls, baseRadius * requestedScale, center))
+			return requestedScale;
+		return currentScale;
+	}
+
 	// XZ平面上のベクトルの長さを取得する
 	float lengthXZ(const Vector3& v)
 	{
@@ -1155,7 +1166,7 @@ void WallScene::update(uint64_t deltatime)
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
 	const float collectibleAttachmentRadius =
-		m_localbsplayer.radius *
+		m_carLocalSphere.radius *
 		collectibleSettings.attachmentRadiusMultiplier;
 	// 大型の敵アイテムでは、接続車がモデルへ埋まらない半径まで外側へ広げる。
 	auto getCollectibleAttachmentRadius =
@@ -1168,18 +1179,20 @@ void WallScene::update(uint64_t deltatime)
 		}
 
 		const GM31::GE::Collision::BoundingSphere itemSphere =
-			transformBSphere(m_localbsplayer, collectible.getSRT());
+			transformBSphere(m_carLocalSphere, collectible.getSRT());
 		const float followerRadius =
-			m_localbsplayer.radius * followerSettings.followerScale;
+			m_carLocalSphere.radius * followerSettings.followerScale;
 		return std::max(
 			collectibleAttachmentRadius,
 			itemSphere.radius + followerRadius * 1.25f);
 	};
 	const float collectibleConnectionRadius =
-		m_localbsplayer.radius *
+		m_carLocalSphere.radius *
 		collectibleSettings.connectionRadiusMultiplier;
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
+	// 投擲の初期位置と距離は、キャラクターの表示・接触サイズから独立させる。
+	const float launchRadius = m_carLocalSphere.radius;
 
 	// =========================
    // タイトル画面
@@ -1199,6 +1212,9 @@ void WallScene::update(uint64_t deltatime)
 		// タイトル中はゲームを更新しない
 		return;
 	}
+
+	if (CInputManager::GetInstance().IsKeyTriggered(DIK_F2))
+		m_playerSettingsOpen = !m_playerSettingsOpen;
 
 	// 開閉・決定したフレームもゲームへ入力を渡さず、全てのゲーム更新より先に止める。
 	if (updatePauseMenu()) return;
@@ -1284,7 +1300,8 @@ void WallScene::update(uint64_t deltatime)
 	// 制限時間はゲーム中だけ進める。Enterを押した瞬間もリザルトへ切り替える。
 	if (m_stageNumber != 0) m_gameTimer.updateMicroseconds(deltatime);
 	m_deliveryRewardNotice.updateMicroseconds(deltatime);
-	if (tryFinishGame(CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN)))
+	if (tryFinishGame(!ImGui::GetIO().WantCaptureKeyboard &&
+		CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN)))
 	{
 		return;
 	}
@@ -1349,19 +1366,18 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	// プレイヤー更新前の状態
-	SRT beforePlayerSrt = m_player->getSRT();
-	GM31::GE::Collision::BoundingSphere beforePlayerSphere =
-		transformBSphere(m_localbsplayer, beforePlayerSrt);
+	const SRT beforePlayerSrt = m_player->getSRT();
+	m_playerCollisionScale = resolvePlayerCollisionScale(walldatas,
+		getPlayerCollisionSphere(beforePlayerSrt).center, m_carLocalSphere.radius,
+		m_playerCollisionScale, m_requestedPlayerCollisionScale);
+	const auto beforePlayerSphere = getPlayerCollisionSphere(beforePlayerSrt);
 
 	// 通常更新
 	m_player->update(deltatime);
 
 	// 更新後の移動量
-	SRT afterPlayerSrt = m_player->getSRT();
-	GM31::GE::Collision::BoundingSphere afterPlayerSphere =
-		transformBSphere(m_localbsplayer, afterPlayerSrt);
-
-	const Vector3 playerMove = afterPlayerSphere.center - beforePlayerSphere.center;
+	const SRT afterPlayerSrt = m_player->getSRT();
+	const Vector3 playerMove = afterPlayerSrt.pos - beforePlayerSrt.pos;
 
 	// 壁滑りで位置を補正する前に、プレイヤーが実際に当たろうとした壁を取得する。
 	// 接触開始時だけ火花を出し、壁へ押し続けても毎フレーム増殖しないようにする。
@@ -1415,17 +1431,11 @@ void WallScene::update(uint64_t deltatime)
 	SRT resolvedPlayerSrt = afterPlayerSrt;
 	resolvedPlayerSrt.pos.x = beforePlayerSrt.pos.x + playerSlidingMove.x;
 	resolvedPlayerSrt.pos.z = beforePlayerSrt.pos.z + playerSlidingMove.z;
+	resolvedPlayerSrt.pos.y = m_field->GetHeight2(resolvedPlayerSrt.pos);
 	m_player->setSRT(resolvedPlayerSrt);
-
-	// 9側の地形追従を残す
-	{
-		GM31::GE::Collision::BoundingSphere playerSphere =
-			transformBSphere(m_localbsplayer, m_player->getSRT());
-
-		SRT playerSrt = m_player->getSRT();
-		playerSrt.pos.y = m_field->GetHeight2(playerSphere.center);
-		m_player->setSRT(playerSrt);
-	}
+	// 壁で止まったときは歩行を止める。押し出しだけでも歩行を再生しない。
+	m_playerModel.update(deltatime,
+		std::min(lengthXZ(playerSlidingMove), lengthXZ(playerMove)));
 
 
 	// 生存中の敵専用の経路探索用データ。運搬経路の状態とは共有しない。
@@ -1446,7 +1456,7 @@ void WallScene::update(uint64_t deltatime)
 
 	// ChaseEnemyは地上で追跡し、時間で上昇・非表示・再出現・落下を繰り返す。
 	// 通常敵が標的を読む前に接触車を消し、消えた標的への参照を残さない。
-	const auto chasePlayerSphere = transformBSphere(m_localbsplayer, m_player->getSRT());
+	const auto chasePlayerSphere = getPlayerCollisionSphere(m_player->getSRT());
 	for (auto& chaseEnemy : m_chaseEnemies)
 	{
         chaseEnemy->advanceCycle(deltatime);
@@ -1455,7 +1465,7 @@ void WallScene::update(uint64_t deltatime)
         chaseEnemy->setSRT(cycleSrt);
         // 再出現前後の地点を結んで接触判定しない。着地後の位置を移動の始点にする。
         if (!chaseEnemy->canTouchFollowers()) continue;
-		const auto beforeSphere = transformBSphere(m_localbsplayer, chaseEnemy->getSRT());
+		const auto beforeSphere = transformBSphere(m_carLocalSphere, chaseEnemy->getSRT());
 		// 各ChaseEnemyの直前に作り直し、先の敵が消した車を対象へ残さない。
 		std::vector<ChaseEnemy::FollowerTarget> chaseFollowers;
 		chaseFollowers.reserve(m_followerCars.size());
@@ -1468,18 +1478,18 @@ void WallScene::update(uint64_t deltatime)
 				state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0;
 			if (!attached && !state.isWaitingForRecall) continue;
 			chaseFollowers.push_back({ followerIndex,
-				transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()),
+				transformBSphere(m_carLocalSphere, m_followerCars[followerIndex]->getSRT()),
 				attached ? ChaseEnemy::FollowerPriority::Attached : ChaseEnemy::FollowerPriority::Waiting });
 		}
 		chaseEnemy->chaseTargets(deltatime, beforeSphere, chasePlayerSphere, chaseFollowers, enemyNavigationWalls);
 		SRT chaseSrt = chaseEnemy->getSRT();
 		chaseSrt.pos.y = m_field->GetHeight2(chaseSrt.pos);
 		chaseEnemy->setSRT(chaseSrt);
-		const auto afterSphere = transformBSphere(m_localbsplayer, chaseSrt);
+		const auto afterSphere = transformBSphere(m_carLocalSphere, chaseSrt);
 		for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
 		{
 			if (!m_followerCars[followerIndex] || m_followerCarStates[followerIndex].isLaunchingReward()) continue;
-			const auto followerSphere = transformBSphere(m_localbsplayer,
+			const auto followerSphere = transformBSphere(m_carLocalSphere,
 				m_followerCars[followerIndex]->getSRT());
 			if (ChaseEnemy::touchesFollower(beforeSphere, afterSphere, followerSphere,
 				enemyNavigationWalls)) removeFollower(followerIndex);
@@ -1491,7 +1501,7 @@ void WallScene::update(uint64_t deltatime)
         {
             if (!m_followerCars[followerIndex] || m_followerCarStates[followerIndex].isLaunchingReward()) continue;
             rangedTargets.push_back({ static_cast<int>(followerIndex),
-                transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()) });
+                transformBSphere(m_carLocalSphere, m_followerCars[followerIndex]->getSRT()) });
         }
         const int attackedFollower = chaseEnemy->updateFollowerAttack(
             deltatime, afterSphere.center, rangedTargets, enemyNavigationWalls);
@@ -1518,7 +1528,7 @@ void WallScene::update(uint64_t deltatime)
         bossEnemy->updateAttackAnimation(deltatime);
 		const SRT beforeBossSrt = bossEnemy->getSRT();
 		const GM31::GE::Collision::BoundingSphere beforeBossSphere =
-			transformBSphere(m_localbsplayer, beforeBossSrt);
+			transformBSphere(m_carLocalSphere, beforeBossSrt);
 		int& targetIndex = m_bossEnemyTargetIndices[bossIndex];
 		GM31::GE::Collision::BoundingSphere chaseTargetSphere{};
 		bool hasChaseTarget = false;
@@ -1529,8 +1539,7 @@ void WallScene::update(uint64_t deltatime)
 		{
 			if (encodedTargetIndex == BOSS_TARGET_PLAYER)
 			{
-				chaseTargetSphere =
-					transformBSphere(m_localbsplayer, m_player->getSRT());
+				chaseTargetSphere = chasePlayerSphere;
 				return true;
 			}
 
@@ -1540,7 +1549,7 @@ void WallScene::update(uint64_t deltatime)
 				m_followerCars[encodedTargetIndex])
 			{
 				chaseTargetSphere = transformBSphere(
-					m_localbsplayer,
+					m_carLocalSphere,
 					m_followerCars[encodedTargetIndex]->getSRT());
 				return true;
 			}
@@ -1555,7 +1564,7 @@ void WallScene::update(uint64_t deltatime)
 			if (!m_followerCars[followerIndex] || m_followerCarStates[followerIndex].isLaunchingReward()) continue;
             if (breathEnemy && m_followerCarStates[followerIndex].isFleeing) continue;
 			followerTargets.push_back({ static_cast<int>(followerIndex),
-				transformBSphere(m_localbsplayer, m_followerCars[followerIndex]->getSRT()) });
+				transformBSphere(m_carLocalSphere, m_followerCars[followerIndex]->getSRT()) });
 		}
 		// 接続位置はワールド座標で固定されるので、現在の正面に最も近い車を選ぶ。
 		const auto selectAttachedTarget = [&]()
@@ -1613,7 +1622,7 @@ void WallScene::update(uint64_t deltatime)
 			const int nextTarget = attachedTarget >= 0 ? attachedTarget : (breathEnemy
 				? breathEnemy->selectFollowerTarget(targetIndex, beforeBossSphere.center, followerTargets)
 				: enemy::selectChaseTarget(targetIndex, beforeBossSphere.center,
-					transformBSphere(m_localbsplayer, m_player->getSRT()), followerTargets,
+					chasePlayerSphere, followerTargets,
 					bossEnemy->visionRange(), bossEnemy->chaseReleaseDistance()));
 			if (nextTarget != targetIndex) m_enemyChaseRoutes[bossIndex].reset();
 			targetIndex = nextTarget;
@@ -1731,7 +1740,7 @@ void WallScene::update(uint64_t deltatime)
 		bossEnemy->setSRT(afterBossSrt);
 
 		const GM31::GE::Collision::BoundingSphere updatedBossSphere =
-			transformBSphere(m_localbsplayer, afterBossSrt);
+			transformBSphere(m_carLocalSphere, afterBossSrt);
 		bossEnemy->setWallHit(
 			bossHitWall ||
 			hasWallCollision(
@@ -1773,16 +1782,14 @@ void WallScene::update(uint64_t deltatime)
 	m_recallAimPosition = currentPlayerPosition;
 	if (m_isRecallRangeVisible)
 	{
-		const GM31::GE::Collision::BoundingSphere playerSphere =
-			transformBSphere(m_localbsplayer, currentPlayerSrt);
 		const float launchOffsetDistance =
-			playerSphere.radius * throwSettings.launchOffsetRadiusMultiplier;
+			launchRadius * throwSettings.launchOffsetRadiusMultiplier;
 		const float maximumFlightDistance =
 			calculateMaximumThrowDistance(
 				throwSettings.throwHorizontalSpeed,
 				throwSettings.throwVerticalSpeed,
 				throwSettings.throwGravity,
-				playerSphere.radius * throwSettings.launchHeightRadiusMultiplier);
+				launchRadius * throwSettings.launchHeightRadiusMultiplier);
 		const float maximumThrowDistance =
 			launchOffsetDistance + maximumFlightDistance;
 
@@ -1870,16 +1877,14 @@ void WallScene::update(uint64_t deltatime)
 			m_aimedFollowerIndex =
 				static_cast<int>(nearestFollowerIndex);
 
-			const GM31::GE::Collision::BoundingSphere playerSphere =
-				transformBSphere(m_localbsplayer, currentPlayerSrt);
 			const float launchOffsetDistance =
-				playerSphere.radius * throwSettings.launchOffsetRadiusMultiplier;
+				launchRadius * throwSettings.launchOffsetRadiusMultiplier;
 			const float maximumFlightDistance =
 				calculateMaximumThrowDistance(
 					throwSettings.throwHorizontalSpeed,
 					throwSettings.throwVerticalSpeed,
 					throwSettings.throwGravity,
-					playerSphere.radius * throwSettings.launchHeightRadiusMultiplier);
+					launchRadius * throwSettings.launchHeightRadiusMultiplier);
 			const float maximumThrowDistance =
 				launchOffsetDistance + maximumFlightDistance;
 			const Vector3 playerForward = normalizeXZ(Vector3(
@@ -1900,16 +1905,14 @@ void WallScene::update(uint64_t deltatime)
 	if (isGameplayMouseInput)
 	{
 		const SRT aimingPlayerSrt = m_player->getSRT();
-		const GM31::GE::Collision::BoundingSphere playerSphere =
-			transformBSphere(m_localbsplayer, aimingPlayerSrt);
 		const float launchOffsetDistance =
-			playerSphere.radius * throwSettings.launchOffsetRadiusMultiplier;
+			launchRadius * throwSettings.launchOffsetRadiusMultiplier;
 		const float maximumFlightDistance =
 			calculateMaximumThrowDistance(
 				throwSettings.throwHorizontalSpeed,
 				throwSettings.throwVerticalSpeed,
 				throwSettings.throwGravity,
-				playerSphere.radius * throwSettings.launchHeightRadiusMultiplier);
+				launchRadius * throwSettings.launchHeightRadiusMultiplier);
 		const float maximumThrowDistance =
 			launchOffsetDistance + maximumFlightDistance;
 		const Vector3 playerForward = normalizeXZ(Vector3(
@@ -1974,17 +1977,16 @@ void WallScene::update(uint64_t deltatime)
 
 		if (canThrow)
 		{
-			SRT playerSrt = m_player->getSRT();
-			GM31::GE::Collision::BoundingSphere playerSphere =
-				transformBSphere(m_localbsplayer, playerSrt);
+			const SRT playerSrt = m_player->getSRT();
+			const auto launchSphere = transformBSphere(m_carLocalSphere, playerSrt);
 			const float launchOffsetDistance =
-				playerSphere.radius * throwSettings.launchOffsetRadiusMultiplier;
+				launchRadius * throwSettings.launchOffsetRadiusMultiplier;
 			const float maximumFlightDistance =
 				calculateMaximumThrowDistance(
 					throwSettings.throwHorizontalSpeed,
 					throwSettings.throwVerticalSpeed,
 					throwSettings.throwGravity,
-					playerSphere.radius * throwSettings.launchHeightRadiusMultiplier);
+					launchRadius * throwSettings.launchHeightRadiusMultiplier);
 			const float maximumThrowDistance =
 				launchOffsetDistance + maximumFlightDistance;
 
@@ -2039,8 +2041,8 @@ void WallScene::update(uint64_t deltatime)
 				throwDirection * selectedLaunchDistance;
 			launchMove = calculateWallSlidingMove(
 				walldatas,
-				playerSphere.radius,
-				playerSphere.center,
+				launchSphere.radius,
+				launchSphere.center,
 				launchMove);
 
 			SRT thrownCarSrt =
@@ -2048,7 +2050,7 @@ void WallScene::update(uint64_t deltatime)
 			thrownCarSrt.pos.x = playerSrt.pos.x + launchMove.x;
 			thrownCarSrt.pos.z = playerSrt.pos.z + launchMove.z;
 			thrownCarSrt.pos.y =
-				playerSrt.pos.y + playerSphere.radius * throwSettings.launchHeightRadiusMultiplier;
+				playerSrt.pos.y + launchRadius * throwSettings.launchHeightRadiusMultiplier;
 			thrownCarSrt.rot = playerSrt.rot;
 			m_followerCars[aimedFollowerIndex]->setSRT(thrownCarSrt);
 			m_followerCars[aimedFollowerIndex]->setMove(
@@ -2145,7 +2147,7 @@ void WallScene::update(uint64_t deltatime)
 				continue;
 			}
 
-            const auto recallFollowerSphere = transformBSphere(m_localbsplayer,
+            const auto recallFollowerSphere = transformBSphere(m_carLocalSphere,
                 m_followerCars[followerIndex]->getSRT());
             Vector3 recallCenterToFollower =
                 (followerState.isFleeing ? recallFollowerSphere.center :
@@ -2187,7 +2189,7 @@ void WallScene::update(uint64_t deltatime)
 	const uint32_t longRecallHoldTimeMs =
 		gameplayInput.GetMouseHoldTime(CInputManager::MOUSE_RIGHT);
 	const float minimumLongRecallRadius =
-		m_localbsplayer.radius * LONG_RECALL_MIN_RADIUS_MULTIPLIER;
+		m_carLocalSphere.radius * LONG_RECALL_MIN_RADIUS_MULTIPLIER;
 	const float maximumLongRecallRadius =
 		throwSelectionRadius * LONG_RECALL_RADIUS_MULTIPLIER;
 	const float longRecallRadius =
@@ -2220,7 +2222,7 @@ void WallScene::update(uint64_t deltatime)
 					getCollectibleLocalSphere(
 						*collectible,
 						m_localbscollectible,
-						m_localbsplayer),
+						m_carLocalSphere),
 					collectible->getSRT());
 			Vector3 recallToCollectible =
 				collectibleSphere.center - m_recallAimPosition;
@@ -2313,13 +2315,13 @@ void WallScene::update(uint64_t deltatime)
 		// モデル境界球の中心ずれも半径へ含め、アイテム原点を経路の中心にする。
 		const SRT transportSrt = collectible->getSRT();
 		const auto& localSphere = getCollectibleLocalSphere(
-			*collectible, m_localbscollectible, m_localbsplayer);
+			*collectible, m_localbscollectible, m_carLocalSphere);
 		const float itemScale = std::max({ transportSrt.scale.x,
 			transportSrt.scale.y, transportSrt.scale.z });
 		const float transportRadius = std::max(
 			(localSphere.radius + lengthXZ(localSphere.center)) * itemScale,
 			getCollectibleAttachmentRadius(*collectible) +
-				(m_localbsplayer.radius + lengthXZ(m_localbsplayer.center)) *
+				(m_carLocalSphere.radius + lengthXZ(m_carLocalSphere.center)) *
 				followerSettings.followerScale);
 		// 壁が壊れたり配置が変われば経路を再計算する。待機中には移動しない。
 		const TransportNavigation::Point routeMove = route.nextMove(
@@ -2410,7 +2412,7 @@ void WallScene::update(uint64_t deltatime)
 			followerSettings.followerScale,
 			followerSettings.followerScale);
 		GM31::GE::Collision::BoundingSphere followerSphere =
-			transformBSphere(m_localbsplayer, followerSrt);
+			transformBSphere(m_carLocalSphere, followerSrt);
 		if (removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
 			followerSphere, enemyNavigationWalls)) continue;
 		const bool wasFollowerWallHit = follower->isWallHit();
@@ -2418,7 +2420,7 @@ void WallScene::update(uint64_t deltatime)
 
         if (followerState.isFleeing)
         {
-            const float navigationRadius = (m_localbsplayer.radius + lengthXZ(m_localbsplayer.center)) *
+            const float navigationRadius = (m_carLocalSphere.radius + lengthXZ(m_carLocalSphere.center)) *
                 followerSettings.followerScale;
             const float normalSpeed = std::max(0.0f, std::min(followerSettings.followSpeed,
                 followerSettings.followMaxSpeed));
@@ -2429,7 +2431,7 @@ void WallScene::update(uint64_t deltatime)
             followerState.fleeDirection = Vector3(escape.direction.x, 0, escape.direction.z);
             // 球中心の移動をモデル原点へ適用する。旋回分の中心ずれも補正する。
             followerSrt.rot = Vector3(0, std::atan2(-escape.direction.x, -escape.direction.z), 0);
-            const auto turned = transformBSphere(m_localbsplayer, followerSrt);
+            const auto turned = transformBSphere(m_carLocalSphere, followerSrt);
             followerSrt.pos.x += escape.position.x - turned.center.x;
             followerSrt.pos.z += escape.position.z - turned.center.z;
             followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
@@ -2437,7 +2439,7 @@ void WallScene::update(uint64_t deltatime)
             follower->setMove(followerState.fleeDirection);
             follower->setWallHit(escape.bounced);
             removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
-                transformBSphere(m_localbsplayer, followerSrt), enemyNavigationWalls);
+                transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls);
             continue;
         }
 
@@ -2464,7 +2466,7 @@ void WallScene::update(uint64_t deltatime)
 				follower->stopMove();
 				follower->setWallHit(false);
 				removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
-					transformBSphere(m_localbsplayer, followerSrt), enemyNavigationWalls);
+					transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls);
 				continue;
 			}
 
@@ -2482,7 +2484,7 @@ void WallScene::update(uint64_t deltatime)
 				if (target->isAirborne()) followerState.combatAttachmentOffset = Vector3(0, 0, 0);
 				attachedSrt.pos = targetPosition + followerState.combatAttachmentOffset;
 				attachedSrt.pos.y = m_field->GetHeight2(attachedSrt.pos) + target->groundOffset();
-				const auto attachedSphere = transformBSphere(m_localbsplayer, attachedSrt);
+				const auto attachedSphere = transformBSphere(m_carLocalSphere, attachedSrt);
 				// 移動する敵を追う際に壁を突き抜けるなら接続を解除する。
 				if (!target->isAirborne() && (!TransportNavigation::isClear(
 					{ followerSphere.center.x, followerSphere.center.z },
@@ -2505,7 +2507,7 @@ void WallScene::update(uint64_t deltatime)
 			follower->stopMove();
 			follower->setWallHit(false);
 			removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
-				transformBSphere(m_localbsplayer, followerSrt), enemyNavigationWalls);
+				transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls);
 			continue;
 		}
 
@@ -2556,7 +2558,7 @@ void WallScene::update(uint64_t deltatime)
 					followerSrt.pos.z += resolvedHorizontalMove.z;
 					followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
 					if (removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
-						transformBSphere(m_localbsplayer, followerSrt), enemyNavigationWalls)) continue;
+						transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls)) continue;
 					damageBreakableWall(hitBreakableWallSlot, 1.0f);
 					auto& damagedWall = *m_walls[BREAKABLE_WALL_FIRST_INDEX + hitBreakableWallSlot];
 					if (m_breakableWallHealth[hitBreakableWallSlot] == 0)
@@ -2668,7 +2670,7 @@ void WallScene::update(uint64_t deltatime)
 			follower->setMove(followerState.throwVelocity);
 
 			GM31::GE::Collision::BoundingSphere updatedThrownSphere =
-				transformBSphere(m_localbsplayer, followerSrt);
+				transformBSphere(m_carLocalSphere, followerSrt);
 
 			// 接触した投擲車は消滅し、敵への攻撃・アイテム接続へ進まない。
 			if (removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
@@ -2692,7 +2694,7 @@ void WallScene::update(uint64_t deltatime)
 						getCollectibleLocalSphere(
 							*collectible,
 							m_localbscollectible,
-							m_localbsplayer),
+							m_carLocalSphere),
 						collectible->getSRT());
 
 				if (!GM31::GE::Collision::CollisionSphere(
@@ -2735,7 +2737,7 @@ void WallScene::update(uint64_t deltatime)
 					itemToFollower);
 
 				removeFollowerTouchingChaseEnemy(followerIndex, updatedThrownSphere,
-					transformBSphere(m_localbsplayer, followerSrt), enemyNavigationWalls);
+					transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls);
 				attachedToCollectible = true;
 				break;
 			}
@@ -2756,7 +2758,7 @@ void WallScene::update(uint64_t deltatime)
 
 				const GM31::GE::Collision::BoundingSphere bossSphere =
 					transformBSphere(
-						m_localbsplayer,
+						m_carLocalSphere,
 						m_enemies[bossIndex]->getSRT());
 
 				if (!GM31::GE::Collision::CollisionSphere(
@@ -2818,7 +2820,7 @@ void WallScene::update(uint64_t deltatime)
 			follower->stopMove();
 
 			const GM31::GE::Collision::BoundingSphere waitingSphere =
-				transformBSphere(m_localbsplayer, followerSrt);
+				transformBSphere(m_carLocalSphere, followerSrt);
 			follower->setWallHit(hasWallCollision(
 				walldatas,
 				waitingSphere.radius,
@@ -2851,7 +2853,7 @@ void WallScene::update(uint64_t deltatime)
 			targetPosition - followerSrt.pos;
 		targetDirection.y = 0.0f;
 		// モデル原点からの中心ずれも含め、旋回しても車体が壁へ入らない半径を使う。
-		const float navigationRadius = (m_localbsplayer.radius + lengthXZ(m_localbsplayer.center)) *
+		const float navigationRadius = (m_carLocalSphere.radius + lengthXZ(m_carLocalSphere.center)) *
 			followerSettings.followerScale;
 		Vector3 followerMove = follower->calculateFollowMove(targetPosition, currentPlayerPosition,
 			navigationRadius, frameScale, transportWalls);
@@ -2929,7 +2931,7 @@ void WallScene::update(uint64_t deltatime)
 		follower->setMove(followerMove);
 
 		GM31::GE::Collision::BoundingSphere updatedFollowerSphere =
-			transformBSphere(m_localbsplayer, followerSrt);
+			transformBSphere(m_carLocalSphere, followerSrt);
 		follower->setWallHit(
 			followerHitWall ||
 			hasWallCollision(
@@ -3004,6 +3006,13 @@ size_t WallScene::getDeliveredItemCount() const
 		[](const auto& item) { return item && item->isDelivered(); }));
 }
 
+GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere(const SRT& pose) const
+{
+	// 元のステージの通路幅に合わせた半径と高さを基準にする。
+	return { pose.pos + Vector3(0.0f, m_carLocalSphere.center.y, 0.0f),
+		m_carLocalSphere.radius * m_playerCollisionScale };
+}
+
 bool WallScene::isStageExitUnlocked() const
 {
 	return m_totalCollectibleItemCount > 0 &&
@@ -3013,7 +3022,7 @@ bool WallScene::isStageExitUnlocked() const
 bool WallScene::isPlayerTouchingStageExit() const
 {
 	if (!m_player) return false;
-	const auto sphere = transformBSphere(m_localbsplayer, m_player->getSRT());
+	const auto sphere = getPlayerCollisionSphere(m_player->getSRT());
 	const Vector3 delta = sphere.center - m_stageExitPosition;
 	const float radius = m_stageExitRadius + sphere.radius;
 	return delta.x * delta.x + delta.z * delta.z <= radius * radius;
@@ -3247,7 +3256,7 @@ void WallScene::draw(uint64_t deltatime)
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
 	const float collectibleConnectionRadius =
-		m_localbsplayer.radius *
+		m_carLocalSphere.radius *
 		CollectibleItem::getSettings().connectionRadiusMultiplier;
 
 	if (m_isTitle)
@@ -3295,14 +3304,8 @@ void WallScene::draw(uint64_t deltatime)
 	drawStageExit();
 
 	// プレイヤーモデル
-	{
-		SRT srt = m_player->getSRT();
-		Matrix4x4 worldmtx = srt.GetMatrix();
-		Renderer::SetWorldMatrix(&worldmtx);
-
-		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		MeshManager::getRenderer<CStaticMeshRenderer>("car000.x")->Draw();
-	}
+	ShaderManager::Get<CShader>("Shader3D")->SetGPU();
+	m_playerModel.draw(m_player->getSRT(), m_playerModelScale);
 
 
 	// 判定と同じ中心・半径で、地面に沿う視野・攻撃範囲を表示する。
@@ -3312,7 +3315,7 @@ void WallScene::draw(uint64_t deltatime)
 		const float circleRange = std::max(range, 0.0f);
 		if (circleRange <= 0.0f) return;
 		const Vector3 circleCenter =
-			transformBSphere(m_localbsplayer, enemySrt).center;
+			transformBSphere(m_carLocalSphere, enemySrt).center;
 		const Matrix4x4 identityMtx = Matrix4x4::Identity;
 		const int visionSegments = std::max(enemySettings.visionSegments, 3);
 
@@ -3365,7 +3368,7 @@ void WallScene::draw(uint64_t deltatime)
 		MeshManager::getRenderer<CStaticMeshRenderer>(m_enemies[bossIndex]->meshId())->Draw();
 
 		const GM31::GE::Collision::BoundingSphere bossSphere =
-			transformBSphere(m_localbsplayer, bossSrt);
+			transformBSphere(m_carLocalSphere, bossSrt);
 		Vector3 cameraDirection =
 			m_camera.GetPosition() - bossSphere.center;
 		cameraDirection.y = 0.0f;
@@ -3573,7 +3576,7 @@ void WallScene::draw(uint64_t deltatime)
 			CInputManager::GetInstance().GetMouseHoldTime(
 				CInputManager::MOUSE_RIGHT);
 		const float minimumLongRecallRadius =
-			m_localbsplayer.radius * LONG_RECALL_MIN_RADIUS_MULTIPLIER;
+			m_carLocalSphere.radius * LONG_RECALL_MIN_RADIUS_MULTIPLIER;
 		const float maximumLongRecallRadius =
 			throwSelectionRadius * LONG_RECALL_RADIUS_MULTIPLIER;
 		const float longRecallRadius =
@@ -3634,34 +3637,28 @@ void WallScene::draw(uint64_t deltatime)
 		walldatas.push_back(wd);
 	}
 
-	Vector3 playervel = m_player->getVel();
-	GM31::GE::Collision::BoundingSphere worldbsplayer =
-		transformBSphere(m_localbsplayer, m_player->getSRT());
+	const auto playerSphere = getPlayerCollisionSphere(m_player->getSRT());
 
 	std::vector<WallCollision> hittedwalls = checkWallCollision(
 		walldatas,
-		worldbsplayer.radius,
-		worldbsplayer.center,
-		playervel);
+		playerSphere.radius,
+		playerSphere.center,
+		m_player->getVel());
 
-	// プレイヤーのBS。壁に当たると赤
-	Color playerSphereColor = hittedwalls.empty()
-		? Color(1, 1, 1, 0.5f)
-		: Color(1, 0, 0, 0.5f);
-
-	SphereDrawerDraw(
-		worldbsplayer.radius,
-		playerSphereColor,
-		worldbsplayer.center.x,
-		worldbsplayer.center.y,
-		worldbsplayer.center.z);
+	if (m_showPlayerCollision)
+	{
+		const Color color = hittedwalls.empty() ? Color(0.25f, 0.9f, 1.0f, 0.5f)
+			: Color(1.0f, 0.25f, 0.25f, 0.5f);
+		SphereDrawerDraw(playerSphere.radius, color,
+			playerSphere.center.x, playerSphere.center.y, playerSphere.center.z);
+	}
 
 	// 追従車のBS
 	for (auto& follower : m_followerCars)
 	{
 		if (!follower) continue;
 		GM31::GE::Collision::BoundingSphere worldbsfollower =
-			transformBSphere(m_localbsplayer, follower->getSRT());
+			transformBSphere(m_carLocalSphere, follower->getSRT());
 
 		Color followerSphereColor = follower->isWallHit()
 			? Color(1, 0, 0, 0.5f)
@@ -3714,7 +3711,7 @@ void WallScene::draw(uint64_t deltatime)
 					getCollectibleLocalSphere(
 						*collectible,
 						m_localbscollectible,
-						m_localbsplayer),
+						m_carLocalSphere),
 					collectible->getSRT());
 			Vector3 labelWorldPosition = collectibleSphere.center;
 			labelWorldPosition.y +=
@@ -3983,7 +3980,7 @@ void WallScene::damageEnemy(size_t bossIndex, float damage)
         if (ENEMY_DEFEAT_EFFECT_ENABLED)
         {
             // 空中撃破も、その瞬間の位置で一度だけ虹色の粒を出す。
-            const auto defeatSphere = transformBSphere(m_localbsplayer, m_enemies[bossIndex]->getSRT());
+            const auto defeatSphere = transformBSphere(m_carLocalSphere, m_enemies[bossIndex]->getSRT());
             m_collisionParticles.EmitEnemyDefeat(defeatSphere.center);
         }
 
@@ -4061,7 +4058,7 @@ void WallScene::updateAttachedFollowerAttacks(uint64_t deltaMicroseconds)
 			settings.attachedAttackIntervalSeconds, thrownDamage, settings.attachedAttackDamageMultiplier, &attackHits);
 		if (damage <= 0.0f) continue;
 		// 車体の対象側の端から火花を出す。破壊・撃破で接続が解除される前に位置を取得する。
-		const auto followerSphere = transformBSphere(m_localbsplayer, m_followerCars[i]->getSRT());
+		const auto followerSphere = transformBSphere(m_carLocalSphere, m_followerCars[i]->getSRT());
 		const Vector3 targetPosition = validEnemy ? m_enemies[targetEnemy]->getSRT().pos :
 		    m_walls[BREAKABLE_WALL_FIRST_INDEX + targetWall]->getSRT().pos;
 		Vector3 outward = followerSphere.center - targetPosition;
@@ -4120,7 +4117,7 @@ bool WallScene::removeFollowerTouchingChaseEnemy(size_t followerIndex,
 	for (const auto& chaseEnemy : m_chaseEnemies)
 	{
         if (!chaseEnemy->canTouchFollowers()) continue;
-		const auto chaseSphere = transformBSphere(m_localbsplayer, chaseEnemy->getSRT());
+		const auto chaseSphere = transformBSphere(m_carLocalSphere, chaseEnemy->getSRT());
 		if (ChaseEnemy::touchesFollower(before, after, chaseSphere, walls))
 		{
 			removeFollower(followerIndex);
@@ -4135,13 +4132,13 @@ void WallScene::updatePlayerContactDamage(
     const std::vector<TransportNavigation::Wall>& walls)
 {
     if (!m_player || m_player->isDead()) return;
-    const auto playerSphere = transformBSphere(m_localbsplayer, m_player->getSRT());
+    const auto playerSphere = getPlayerCollisionSphere(m_player->getSRT());
     int damage = 0;
     // 同じフレームで複数体に触れた場合、最大のダメージを1回だけ受ける。
     const auto checkContact = [&](const enemy& target)
     {
         if (target.isAirborne()) return;
-        const auto enemySphere = transformBSphere(m_localbsplayer, target.getSRT());
+        const auto enemySphere = transformBSphere(m_carLocalSphere, target.getSRT());
         if (ChaseEnemy::touchesFollower(beforePlayer, playerSphere, enemySphere, walls))
             damage = std::max(damage, target.contactDamage());
     };
@@ -4359,7 +4356,9 @@ void WallScene::init()
 			g_loadmodel[cnt].meshid, std::move(meshrenderer));
 	}
 
-	// PLAYER BS作成
+	m_playerModel.init();
+
+	// フォロワー・敵・車型アイテムが共有する車モデルの境界球。
 	{
 		CStaticMesh* mesh = MeshManager::getMesh<CStaticMesh>("car000.x");
 		const std::vector<VERTEX_3D>& vertices = mesh->GetVertices();
@@ -4371,7 +4370,7 @@ void WallScene::init()
 		}
 
 		SRT srt{};
-		m_localbsplayer = GM31::GE::Collision::calcBSphere(vs, srt);
+		m_carLocalSphere = GM31::GE::Collision::calcBSphere(vs, srt);
 	}
 
 	// 人型収集アイテムのローカル境界球を作成する。
@@ -4406,6 +4405,10 @@ void WallScene::init()
 	// 9側の地形凹凸
 	DebugUI::RedistDebugFunction([this]() {
 		DebugFieldUnduration();
+		});
+
+	DebugUI::RedistDebugFunction([this]() {
+		drawPlayerSettings();
 		});
 
 	// ImGuiがホイール入力を更新した直後に保存し、次のゲーム更新で1度だけ使う。
@@ -4513,6 +4516,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 
 	m_player = std::make_unique<player>(this);
 	m_player->init();
+	m_playerModel.reset();
 
 	m_field = std::make_unique<field>(this);
 	m_field->setsize(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z);
@@ -4722,7 +4726,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		CollectibleItem::getSettings();
 	const float collectibleScale =
 		(m_localbscollectible.radius > 0.0001f)
-		? (m_localbsplayer.radius *
+		? (m_carLocalSphere.radius *
 			collectibleSettings.playerSizeMultiplier) /
 			m_localbscollectible.radius
 		: 1.0f;
@@ -4895,6 +4899,34 @@ void WallScene::dispose()
 		m_titleSprite->Dispose();
 		m_titleSprite.reset();
 	}
+}
+
+void WallScene::drawPlayerSettings()
+{
+	if (!m_playerSettingsOpen || m_isTitle || m_isResult || m_floorIntro.isActive() || m_exitConfirmationOpen)
+		return;
+
+	const auto utf8 = [](const char8_t* label) { return reinterpret_cast<const char*>(label); };
+	ImGui::SetNextWindowPos(ImVec2(12.0f, 42.0f), ImGuiCond_FirstUseEver);
+	if (ImGui::Begin(utf8(u8"プレイヤー調整###PlayerSettings"), &m_playerSettingsOpen,
+		ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNavInputs))
+	{
+		ImGui::PushItemWidth(165.0f);
+		ImGui::SliderFloat(utf8(u8"見た目の大きさ"), &m_playerModelScale, 0.25f, 3.0f,
+			"%.2fx", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::SliderFloat(utf8(u8"当たり判定の大きさ"), &m_requestedPlayerCollisionScale, 0.5f, 2.0f,
+			"%.2fx", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::PopItemWidth();
+		if (m_requestedPlayerCollisionScale != m_playerCollisionScale)
+			ImGui::TextUnformatted(utf8(u8"反映待ち。ポーズ解除後、壁との間に空きができると反映されます"));
+		ImGui::Checkbox(utf8(u8"当たり判定を表示"), &m_showPlayerCollision);
+		if (ImGui::Button(utf8(u8"初期値に戻す")))
+		{
+			m_playerModelScale = 1.0f;
+			m_requestedPlayerCollisionScale = 1.0f;
+		}
+	}
+	ImGui::End();
 }
 
 // 壁パラメータ調整

@@ -6,6 +6,7 @@
 #include	"../scene/WallScene.h"	
 #include	"../system/commontypes.h"
 #include	"../system/Inputmanager.h"	
+#include "../system/imgui/imgui.h"
 #include "..\system\camera.h"
 
 namespace
@@ -98,15 +99,17 @@ void player::init() {
 void player::update(uint64_t dt) {
 
     auto& input = CInputManager::GetInstance();
+    const bool useKeyboard = !ImGui::GetIO().WantCaptureKeyboard;
+    const bool braking = useKeyboard && input.IsKeyPressed(DIK_SPACE);
 
     // 1. キー入力から移動ベクトル（ローカル）を決定
     float inputX = 0.0f;
     float inputZ = 0.0f;
 
-    if (input.IsKeyPressed(DIK_W)) inputZ += 1.0f; // 前
-    if (input.IsKeyPressed(DIK_S)) inputZ -= 1.0f; // 後
-    if (input.IsKeyPressed(DIK_A)) inputX -= 1.0f; // 左
-    if (input.IsKeyPressed(DIK_D)) inputX += 1.0f; // 右
+    if (useKeyboard && input.IsKeyPressed(DIK_W)) inputZ += 1.0f; // 前
+    if (useKeyboard && input.IsKeyPressed(DIK_S)) inputZ -= 1.0f; // 後
+    if (useKeyboard && input.IsKeyPressed(DIK_A)) inputX -= 1.0f; // 左
+    if (useKeyboard && input.IsKeyPressed(DIK_D)) inputX += 1.0f; // 右
 
     // 移動入力がある場合のみ処理する
     if (inputX != 0.0f || inputZ != 0.0f) {
@@ -126,7 +129,7 @@ void player::update(uint64_t dt) {
 
         // 目標角度をセット
         m_destrot.y = worldRadian;
-        if (!input.IsKeyPressed(DIK_SPACE))
+        if (!braking)
         {
             m_move.x -= std::sinf(worldRadian) * VALUE_MOVE_MODEL;
             m_move.z -= std::cosf(worldRadian) * VALUE_MOVE_MODEL;
@@ -134,7 +137,7 @@ void player::update(uint64_t dt) {
     }
 
 
-    if (input.IsKeyPressed(DIK_RIGHT)) {
+    if (useKeyboard && input.IsKeyPressed(DIK_RIGHT)) {
         // 左回転
         m_destrot.y = m_srt.rot.y - VALUE_ROTATE_MODEL;
         if (m_destrot.y < -PI) {
@@ -142,7 +145,7 @@ void player::update(uint64_t dt) {
         }
     }
 
-    if (input.IsKeyPressed(DIK_LEFT)) {
+    if (useKeyboard && input.IsKeyPressed(DIK_LEFT)) {
         // 右回転
         m_destrot.y = m_srt.rot.y + VALUE_ROTATE_MODEL;
         if (m_destrot.y > PI) {
@@ -167,7 +170,7 @@ void player::update(uint64_t dt) {
     }
 
     // スペースを押している間
-    if (input.IsKeyPressed(DIK_SPACE))
+    if (braking)
     {
         m_spaceHoldTime += static_cast<float>(dt) / 1000.0f;
 

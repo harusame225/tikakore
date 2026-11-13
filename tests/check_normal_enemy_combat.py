@@ -34,7 +34,7 @@ from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
 names = ('m_deliveryRewardNotice', 'm_enemies', 'm_bossEnemyHealth', 'm_followerCars', 'm_followerCarStates',
          'm_followerAvoidSides', 'm_collectibleItems', 'm_collectibleTransportRoutes',
-         'm_enemyChaseRoutes', 'm_bossEnemyTargetIndices', 'm_aimedFollowerIndex', 'm_isAimingThrow')
+         'm_enemyChaseRoutes', 'm_bossEnemyTargetIndices', 'm_aimedFollowerIndex', 'm_isAimingThrow', 'm_playerCollisionScale')
 declarations = re.search(r'[^\n]*BREAKABLE_WALL_COUNT =[^;]+;', header)[0] + '\n'
 declarations += block(header, 'struct FollowerCarState') + ';\n'
 declarations += '\n'.join(re.search(r'[^\n]*\b' + n + r'[^;]*;', header)[0] for n in names)
@@ -49,7 +49,8 @@ facing = scene[start:scene.index('afterBossSrt.pos.x =', start)]
 direction_helpers = '\n'.join(block(scene, m) for m in ('float lengthXZ(', 'Vector3 normalizeXZ('))
 dead = block(scene, 'if (m_bossEnemyHealth[bossIndex] <= 0)')
 methods = '\n'.join(block(scene, m) for m in (
-    'void WallScene::removeFollower(', 'size_t WallScene::getLivingFollowerCount()'))
+    'void WallScene::removeFollower(', 'size_t WallScene::getLivingFollowerCount()',
+    'GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere'))
 harness = r'''
 #include <array>
 #include <cassert>
@@ -70,12 +71,14 @@ void enemy::dispose() {}
 constexpr int BOSS_TARGET_NONE = -2;
 struct WallScene : IScene {
 DECLARATIONS
-    Sphere m_localbsplayer{{}, 1};
+    Sphere m_carLocalSphere{{}, 1};
     std::unique_ptr<gameobject> m_player = std::make_unique<gameobject>(this);
+    Sphere getPlayerCollisionSphere(const SRT&) const;
     void removeFollower(size_t);
     void startFollowerEscape(size_t i) {m_followerCarStates[i].isFleeing=true;}
     size_t getLivingFollowerCount() const;
     void combat(uint64_t deltatime, const std::vector<TransportNavigation::Wall>& enemyNavigationWalls = {}) {
+        const auto chasePlayerSphere = getPlayerCollisionSphere(m_player->getSRT());
         for (size_t bossIndex = 0; bossIndex < m_enemies.size(); ++bossIndex) {
             auto& bossEnemy = m_enemies[bossIndex];
             auto* breathEnemy = dynamic_cast<BreathEnemy*>(bossEnemy.get());
@@ -83,15 +86,15 @@ DEAD
 ANIMATION_UPDATE
             const auto& enemySettings = bossEnemy->settings();
             const SRT beforeBossSrt = bossEnemy->getSRT();
-            const Sphere beforeBossSphere = transformBSphere(m_localbsplayer, beforeBossSrt);
+            const Sphere beforeBossSphere = transformBSphere(m_carLocalSphere, beforeBossSrt);
             int& targetIndex = m_bossEnemyTargetIndices[bossIndex];
             bool hasChaseTarget = false;
             Sphere chaseTargetSphere{};
             Vector3 chaseTargetPosition{};
             auto loadChaseTarget = [&](int index) {
-                if (index==-1) chaseTargetSphere=transformBSphere(m_localbsplayer,m_player->getSRT());
+                if (index==-1) chaseTargetSphere=chasePlayerSphere;
                 else if(index>=0 && size_t(index)<m_followerCars.size() && m_followerCars[index])
-                    chaseTargetSphere=transformBSphere(m_localbsplayer,m_followerCars[index]->getSRT());
+                    chaseTargetSphere=transformBSphere(m_carLocalSphere,m_followerCars[index]->getSRT());
                 else return false;
                 chaseTargetPosition=chaseTargetSphere.center;
                 return true;
