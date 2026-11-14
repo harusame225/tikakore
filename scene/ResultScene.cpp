@@ -58,7 +58,6 @@ void ResultScene::draw(uint64_t)
 	if (m_fontSize != fontSize)
 	{
 		FontData font;
-		font.font = FontList::FontName::Google;
 		font.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
 		font.fontSize = fontSize;
 		font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;

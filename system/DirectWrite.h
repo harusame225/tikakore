@@ -37,6 +37,8 @@ namespace FontList
         Google,
     };
 
+    inline constexpr FontName GameFont = FontName::Google; // タイトル・HUD・リザルトで使うフォント
+
     inline const std::vector<std::wstring>& GetDefaultFontPaths()
     {
         static const std::vector<std::wstring> kPaths = {
@@ -100,7 +102,7 @@ namespace FontList
 
 struct FontData
 {
-    FontList::FontName    font = FontList::FontName::Google;
+    FontList::FontName    font = FontList::GameFont;
     DWRITE_FONT_WEIGHT    fontWeight = DWRITE_FONT_WEIGHT_NORMAL;
     DWRITE_FONT_STYLE     fontStyle = DWRITE_FONT_STYLE_NORMAL;
     DWRITE_FONT_STRETCH   fontStretch = DWRITE_FONT_STRETCH_NORMAL;
@@ -118,7 +120,7 @@ struct PartialStyle
     UINT32              start = 0;
     UINT32              length = 0;
     bool                useFont = false;
-    FontList::FontName  font = FontList::FontName::Google;
+    FontList::FontName  font = FontList::GameFont;
     bool                useColor = false;
     D2D1_COLOR_F        color = D2D1::ColorF(D2D1::ColorF::White);
 };

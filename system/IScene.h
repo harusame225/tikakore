@@ -11,5 +11,6 @@ public:
 	virtual void init() = 0;
 	virtual void onEnter() {}
 	virtual void drawDebugUI() {}
+	virtual bool showsDebugInformation() const { return true; }
 	virtual void dispose() = 0;
 };

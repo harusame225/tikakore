@@ -1,4 +1,5 @@
 #include "DebugUI.h"
+#include "scenemanager.h"
 
 namespace
 {
@@ -97,11 +98,15 @@ void DebugUI::Render() {
     ImGui::NewFrame();
 
     // ウィンドウとデバッグ情報の描画
-    ImGui::Begin("Debug Information");
-    ImGuiIO& io = ImGui::GetIO();
-    ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / io.Framerate, io.Framerate);
+    const auto* scene = SceneManager::GetCurrentScene();
+    if (scene && scene->showsDebugInformation())
+    {
+        ImGui::Begin("Debug Information");
+        ImGuiIO& io = ImGui::GetIO();
+        ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / io.Framerate, io.Framerate);
 
-    ImGui::End();
+        ImGui::End();
+    }
 
     // デバッグ関数の実行
     for (auto& f : m_debugfunction)

@@ -3063,7 +3063,6 @@ void WallScene::drawPauseMenu()
 	if (m_pauseMenuFontSize != fontSize)
 	{
 		FontData font;
-		font.font = FontList::FontName::Google;
 		font.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
 		font.fontSize = fontSize;
 		font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
@@ -3626,7 +3625,6 @@ void WallScene::drawFloorIntro()
 	if (m_floorIntroFontSize != settings.fontSize)
 	{
 		FontData font;
-		font.font = FontList::FontName::Google;
 		font.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
 		font.fontSize = settings.fontSize;
 		font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
@@ -4189,7 +4187,6 @@ void WallScene::init()
 {
 	// 収集アイテムの必要台数を頭上へ表示するためのフォントを初期化する。
 	FontData collectibleFont;
-	collectibleFont.font = FontList::FontName::Google;
 	collectibleFont.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
 	collectibleFont.fontSize = 32.0f;
 	collectibleFont.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
