@@ -16,6 +16,8 @@ public:
     bool update(uint64_t deltaMicroseconds, float distanceMoved, float throwYaw = 0.0f);
     void draw(const SRT& pose, float modelScale);
     Vector3 rightHandPosition(const SRT& pose, float modelScale) const;
+    static float bodyRadius();
+    float standingHeight() const { return m_standingHeight; }
 
 private:
     bool isWindingUpThrow() const;
@@ -34,6 +36,7 @@ private:
     CHumanSkeleton::Pose m_locomotionPose{};
     CHumanSkeleton::Pose m_pose{};
     Vector3 m_rightHandPosition{};
+    float m_standingHeight{};
     float m_footOffset{};
     float m_motionTime{};
     float m_blendTime{};

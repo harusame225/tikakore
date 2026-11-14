@@ -24,7 +24,7 @@ void CHumanMesh::Init(Color color)
     // 頭（首の付け根 y=47 あたりから上）
     AddCapsule(15.0f, 5.0f, color, 0.0f, 65.0f, 0.0f, 0.0f, 0.0f, divX, divY, CHumanSkeleton::JOINT::JOINT_HEAD);
     // 背骨（胸から腹まで：y=62 ～ -2）
-    AddCapsule(18.0f, 28.0f, color, 0.0f, 30.0f, 0.0f, 0.0f, 0.0f, divX, divY, CHumanSkeleton::JOINT::JOINT_SPINE);
+    AddCapsule(TORSO_RADIUS, 28.0f, color, 0.0f, 30.0f, 0.0f, 0.0f, 0.0f, divX, divY, CHumanSkeleton::JOINT::JOINT_SPINE);
     // 腰（骨盤：y=29 ～ -13）
     AddCapsule(16.0f, 10.0f, color, 0.0f, 8.0f, 0.0f, 0.0f, 0.0f, divX, divY, CHumanSkeleton::JOINT::JOINT_HIP);
 

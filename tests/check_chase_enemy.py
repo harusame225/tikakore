@@ -9,6 +9,7 @@ import re
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from player_test_support import player_capsule_logic, player_capsule_types
 
 root = Path(__file__).resolve().parent.parent
 scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
@@ -104,8 +105,9 @@ struct WallScene : IScene {
 DECLARATIONS
     Sphere m_carLocalSphere{{}, 11.1733f};
     SRT getFollowerContactSRT(size_t followerIndex) const;
-    float m_playerCollisionScale{1.0f};
-    Sphere getPlayerCollisionSphere(const SRT&) const;
+    HumanActor m_playerModel;
+    GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3&, float) const;
+    Sphere getPlayerFootprint() const;
     std::unique_ptr<field> m_field = std::make_unique<field>();
     std::unique_ptr<gameobject> m_player = std::make_unique<gameobject>(this);
     void spawnFollowerCars(int, const Vector3&, const Vector3&, bool);
@@ -553,7 +555,8 @@ int main() {
 state_names = ("m_deliveryRewardNotice", "m_stageReflection", "m_stageStartingFollowerCount", "m_enemies", "m_chaseEnemies", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
                "m_collectibleItems", "m_collectibleTransportRoutes", "m_enemyChaseRoutes",
                "m_bossEnemyTargetIndices", "m_aimedFollowerIndex", "m_isAimingThrow",
-               "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim")
+               "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim",
+               "DEFAULT_PLAYER_MODEL_SCALE", "m_playerCollisionScale")
 declarations = re.search(r"[^\n]*BREAKABLE_WALL_COUNT =[^;]+;", header)[0] + "\n"
 declarations += re.search(r"[^\n]*FOLLOWER_CAR_INITIAL_COUNT[^;]+;", header)[0] + "\n"
 declarations += re.search(r"[^\n]*FOLLOWER_CAR_MAX_COUNT[^;]+;", header)[0] + "\n"
@@ -566,8 +569,8 @@ assert reset_chase and "std::make_unique<ChaseEnemy>" in reset_chase
 chase_loop = re.search(r"const auto chasePlayerSphere =[^;]+;", scene)[0] + "\n" + block(scene,"for (auto& chaseEnemy : m_chaseEnemies)")
 methods = "\n".join(block(scene, marker) for marker in ("void WallScene::spawnFollowerCars",
     "size_t WallScene::getLivingFollowerCount", "void WallScene::removeFollower(",
-    "bool WallScene::removeFollowerTouchingChaseEnemy", "GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere",
-    "SRT WallScene::getFollowerContactSRT("))
+    "bool WallScene::removeFollowerTouchingChaseEnemy", "SRT WallScene::getFollowerContactSRT("))
+methods += "\n" + player_capsule_logic()
 from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
 
@@ -616,7 +619,7 @@ with tempfile.TemporaryDirectory(prefix="chase-enemy-") as temporary:
     (directory / "system").mkdir()
     (directory / "scene").mkdir()
     (directory / "scene/Stage.h").write_bytes((root / "scene/Stage.h").read_bytes())
-    (directory / "gameobject/gameobject.h").write_text(engine)
+    (directory / "gameobject/gameobject.h").write_text(engine + player_capsule_types())
     for name in ("IScene.h", "commontypes.h", "collision.h"):
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("enemy.h", "ChaseEnemy.cpp", "ChaseEnemy.h", "FollowerCar.cpp", "FollowerCar.h",

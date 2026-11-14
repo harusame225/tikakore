@@ -8,6 +8,7 @@ import ast
 import re
 import subprocess
 import tempfile
+from player_test_support import player_capsule_logic, player_capsule_types
 
 root = Path(__file__).resolve().parent.parent
 scene = (root / 'scene/WallScene.cpp').read_text(encoding='utf-8-sig')
@@ -34,7 +35,8 @@ from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
 names = ('m_deliveryRewardNotice', 'm_enemies', 'm_bossEnemyHealth', 'm_followerCars', 'm_followerCarStates',
          'm_followerAvoidSides', 'm_collectibleItems', 'm_collectibleTransportRoutes',
-         'm_enemyChaseRoutes', 'm_bossEnemyTargetIndices', 'm_aimedFollowerIndex', 'm_isAimingThrow', 'm_playerCollisionScale',
+         'm_enemyChaseRoutes', 'm_bossEnemyTargetIndices', 'm_aimedFollowerIndex', 'm_isAimingThrow',
+         'DEFAULT_PLAYER_MODEL_SCALE', 'm_playerCollisionScale',
          'm_throwingFollowerIndex', 'm_heldFollowerPosition', 'm_committedThrowAim')
 declarations = re.search(r'[^\n]*BREAKABLE_WALL_COUNT =[^;]+;', header)[0] + '\n'
 declarations += block(header, 'struct FollowerCarState') + ';\n'
@@ -51,8 +53,7 @@ direction_helpers = '\n'.join(block(scene, m) for m in ('float lengthXZ(', 'Vect
 dead = block(scene, 'if (m_bossEnemyHealth[bossIndex] <= 0)')
 methods = '\n'.join(block(scene, m) for m in (
     'void WallScene::removeFollower(', 'size_t WallScene::getLivingFollowerCount()',
-    'GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere',
-    'SRT WallScene::getFollowerContactSRT('))
+    'SRT WallScene::getFollowerContactSRT(')) + '\n' + player_capsule_logic()
 harness = r'''
 #include <array>
 #include <cassert>
@@ -75,13 +76,15 @@ struct WallScene : IScene {
 DECLARATIONS
     Sphere m_carLocalSphere{{}, 1};
     std::unique_ptr<gameobject> m_player = std::make_unique<gameobject>(this);
-    Sphere getPlayerCollisionSphere(const SRT&) const;
+    HumanActor m_playerModel;
+    GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3&, float) const;
+    Sphere getPlayerFootprint() const;
     SRT getFollowerContactSRT(size_t followerIndex) const;
     void removeFollower(size_t);
     void startFollowerEscape(size_t i) {m_followerCarStates[i].isFleeing=true;}
     size_t getLivingFollowerCount() const;
     void combat(uint64_t deltatime, const std::vector<TransportNavigation::Wall>& enemyNavigationWalls = {}) {
-        const auto chasePlayerSphere = getPlayerCollisionSphere(m_player->getSRT());
+        const auto chasePlayerSphere = getPlayerFootprint();
         for (size_t bossIndex = 0; bossIndex < m_enemies.size(); ++bossIndex) {
             auto& bossEnemy = m_enemies[bossIndex];
             auto* breathEnemy = dynamic_cast<BreathEnemy*>(bossEnemy.get());
@@ -368,7 +371,7 @@ assert 'attackSpin' not in chase_draw and 'getSRT().GetMatrix()' in chase_draw
 with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
     directory=Path(temp)
     (directory/'gameobject').mkdir(); (directory/'system').mkdir()
-    (directory/'gameobject/gameobject.h').write_text(engine)
+    (directory/'gameobject/gameobject.h').write_text(engine + player_capsule_types())
     for name in ('IScene.h','commontypes.h','collision.h'):
         (directory/'system'/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ('enemy.h','BreathEnemy.h','BreathEnemy.cpp','FollowerCar.h','FollowerCar.cpp','CollectibleItem.h','CollectibleItem.cpp'):

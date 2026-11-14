@@ -69,14 +69,15 @@ public:
 
 private:
 	void drawPlayerSettings();
-	GM31::GE::Collision::BoundingSphere getPlayerCollisionSphere(const SRT& pose) const;
+	GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3& feet, float scale) const;
+	GM31::GE::Collision::BoundingSphere getPlayerFootprint() const;
 	void drawTimer();
 	void drawResult();
 	bool updatePauseMenu();
 	void drawPauseMenu();
 	void restartCurrentStage();
     void drawPlayerHealth();
-    void updatePlayerContactDamage(const GM31::GE::Collision::BoundingSphere& beforePlayer,
+    void updatePlayerContactDamage(const GM31::GE::Collision::BoundingCapsule& beforePlayer,
         const std::vector<TransportNavigation::Wall>& walls);
 	void drawFollowerCount();
 	void drawDeliveryRewards();
@@ -186,8 +187,9 @@ private:
 
 	std::unique_ptr<player>	m_player;			//	プレイヤ
 	HumanActor m_playerModel;
-	float m_playerModelScale{1.0f};
-	float m_playerCollisionScale{1.0f};
+	static constexpr float DEFAULT_PLAYER_MODEL_SCALE = 0.6f;
+	float m_playerModelScale{DEFAULT_PLAYER_MODEL_SCALE};
+	float m_playerCollisionScale{DEFAULT_PLAYER_MODEL_SCALE}; // 壁判定へ反映済みの合計倍率。
 	float m_requestedPlayerCollisionScale{1.0f};
 	bool m_playerSettingsOpen{};
 	bool m_showPlayerCollision{};

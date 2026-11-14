@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from player_test_support import player_health_logic
+from player_test_support import player_capsule_logic, player_capsule_types, player_health_logic
 from enemy_test_support import enemy_logic
 
 root = Path(__file__).resolve().parent.parent
@@ -40,6 +40,7 @@ def declaration(name):
 
 engine = r'''
 #pragma once
+#include <cmath>
 #include <cstdint>
 constexpr float PI = 3.14159265358979323846f;
 struct Vector3 {
@@ -49,6 +50,8 @@ struct Vector3 {
     Vector3 operator+(Vector3 v) const { return {x+v.x, y+v.y, z+v.z}; }
     Vector3 operator-(Vector3 v) const { return {x-v.x, y-v.y, z-v.z}; }
     Vector3 operator*(float k) const { return {x*k, y*k, z*k}; }
+    float Dot(Vector3 v) const { return x*v.x+y*v.y+z*v.z; }
+    float Length() const { return std::sqrt(Dot(*this)); }
 };
 struct Color { float r{},g{},b{},a{}; Color()=default; Color(float w,float x,float y,float z):r(w),g(x),b(y),a(z){} };
 struct SRT { Vector3 pos{}, rot{}, scale{1,1,1}; };
@@ -81,6 +84,7 @@ stubs = r'''
 #include <memory>
 #include <random>
 #include <span>
+#include <utility>
 #include "system/FollowerAttack.h"
 #include <vector>
 #include <iostream>
@@ -114,6 +118,7 @@ public:
     float getheight() const { return height; }
     void calcEqation() { assert(width > 0 && height > 0); }
 };
+COLLISION_GEOMETRY
 class field : public gameobject {
 public:
     using gameobject::gameobject;
@@ -150,8 +155,9 @@ DECLARATIONS
     std::unique_ptr<player> m_player;
     std::unique_ptr<field> m_field;
     Sphere m_carLocalSphere{}, m_localbscollectible{};
-    struct PlayerModel { void reset() {} } m_playerModel;
-    Sphere getPlayerCollisionSphere(const SRT&) const;
+    HumanActor m_playerModel;
+    GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3&, float) const;
+    Sphere getPlayerFootprint() const;
     SRT getFollowerContactSRT(size_t followerIndex) const;
     Camera m_camera;
     Particles m_collisionParticles;
@@ -185,7 +191,8 @@ COLLECTIBLE_TIMER_UPDATE
     void damageBreakableWall(size_t,float);
     void removeFollower(size_t);
     void recall(const Vector3&,float,bool);
-    void updatePlayerContactDamage(const Sphere&, const std::vector<TransportNavigation::Wall>&);
+    void updatePlayerContactDamage(const GM31::GE::Collision::BoundingCapsule&,
+        const std::vector<TransportNavigation::Wall>&);
     void resetGame();
     void initializeStage0();
     void initializeStage1();
@@ -301,7 +308,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
             checkRoute(enemy->getSRT().pos,config.playerStartPosition,radius);
     }
     checkRoute(config.playerStartPosition,config.exitPosition,
-        scene.getPlayerCollisionSphere(scene.m_player->getSRT()).radius);
+        scene.getPlayerFootprint().radius);
     // Compare followers by ID with an unmirrored initialization; randomization never moves them into walls.
     struct SourceStage : Stage {
         StageSettings settings;
@@ -486,7 +493,8 @@ void checkPlayerHealth() {
     scene.m_enemies.clear();scene.m_bossEnemyHealth.clear();
     auto& p=*scene.m_player;p.setSRT(SRT{});
     assert(p.getHealth()==10 && p.getHealthRatio()==1 && !p.isDead());
-    const auto hit=[&](){scene.updatePlayerContactDamage(scene.getPlayerCollisionSphere(p.getSRT()),{});};
+    const auto hit=[&](){scene.updatePlayerContactDamage(
+        scene.getPlayerCollisionCapsule(p.getSRT().pos, scene.m_playerCollisionScale),{});};
     scene.m_enemies.push_back(std::make_unique<enemy>(&scene));
     scene.m_enemies[0]->init();scene.m_enemies[0]->setSRT(SRT{});scene.m_bossEnemyHealth.push_back(10);
     const auto followers=scene.getLivingFollowerCount();
@@ -511,12 +519,17 @@ void checkPlayerHealth() {
     auto pose=scene.m_enemies[0]->getSRT();pose.pos={200,0,0};scene.m_enemies[0]->setSRT(pose);
     hit();assert(p.getHealth()==10); // No contact, no damage.
     pose.pos={0,0,0};scene.m_enemies[0]->setSRT(pose);
-    pose.pos={-20,0,0};p.setSRT(pose);
-    scene.updatePlayerContactDamage(scene.getPlayerCollisionSphere(pose), {{{-10,0},0,2,100}});
-    assert(p.getHealth()==10); // Wall between overlapping spheres blocks contact.
-    pose.pos={-25,0,0};p.setSRT(pose);
+    scene.m_carLocalSphere.center.y = 4.377325f;
+    const auto target = transformBSphere(scene.m_carLocalSphere, pose);
+    const float originalScale = scene.m_playerCollisionScale;
+    const float touchingDistance = target.radius + scene.getPlayerFootprint().radius;
+    pose.pos={-touchingDistance+0.25f,0,0};p.setSRT(pose);
+    const auto besideWall = scene.getPlayerCollisionCapsule(pose.pos, originalScale);
+    scene.updatePlayerContactDamage(besideWall, {{{-2,0},PI*.5f,100,2}});
+    assert(p.getHealth()==10); // The wall blocks contact with the capsule on the other side.
+    pose.pos.x = -touchingDistance-0.5f; p.setSRT(pose);
     hit();assert(p.getHealth()==10);
-    scene.m_playerCollisionScale=1.5f;
+    scene.m_playerCollisionScale=originalScale*1.5f;
     hit();assert(p.getHealth()==9);
     assert(scene.m_carLocalSphere.radius==11.1733f);
     p.resetHealth();
@@ -524,10 +537,48 @@ void checkPlayerHealth() {
     assert(p.takeContactDamage(1000) && p.isDead() && p.getHealth()==0 && p.getHealthRatio()==0);
     assert(!p.takeContactDamage(1));
     scene.startStage(2,true);assert(scene.m_player->getHealth()==10);
-    assert(scene.getPlayerCollisionSphere(scene.m_player->getSRT()).radius==11.1733f*1.5f);
+    assert(std::abs(scene.getPlayerFootprint().radius - HumanActor::bodyRadius()*originalScale*1.5f)<.001f);
     assert(!scene.m_player->takeContactDamage(0) && !scene.m_player->takeContactDamage(-1));
     scene.m_player->takeContactDamage(4);scene.resetGame();assert(scene.m_player->getHealth()==10);
     std::cout << "Player health/contact checks passed: 10 HP, damage 2/1/4, immunity, death, resets and follower isolation.\n";
+}
+
+void checkPlayerCapsule() {
+    using namespace GM31::GE::Collision;
+    WallScene scene;
+    assert(scene.m_playerModelScale==.6f && scene.m_playerCollisionScale==.6f);
+    const auto capsule = scene.getPlayerCollisionCapsule({0,0,0}, scene.m_playerCollisionScale);
+    const auto larger = scene.getPlayerCollisionCapsule({0,0,0}, .9f);
+    assert(capsule.startpoint.y-capsule.radius==0);
+    assert(std::abs(capsule.endpoint.y+capsule.radius-scene.m_playerModel.standingHeight()*.6f)<.001f);
+    assert(std::abs(larger.radius-capsule.radius*1.5f)<.001f);
+
+    const Sphere atHead{{0,capsule.endpoint.y+capsule.radius-.1f,0},.25f};
+    const Sphere aboveHead{{0,capsule.endpoint.y+capsule.radius+.5f,0},.25f};
+    assert(touchesPlayerCapsule(capsule,capsule,atHead,{}));
+    assert(!touchesPlayerCapsule(capsule,capsule,aboveHead,{}));
+    const auto left = scene.getPlayerCollisionCapsule({-10,0,0}, .6f);
+    const auto right = scene.getPlayerCollisionCapsule({10,0,0}, .6f);
+    assert(!touchesPlayerCapsule(left,left,atHead,{}) && !touchesPlayerCapsule(right,right,atHead,{}));
+    assert(touchesPlayerCapsule(left,right,atHead,{}));
+
+    const float headHeight = capsule.endpoint.y;
+    std::vector<WallData> walls{{{5,headHeight,0},{0,PI*.5f,0},1,100,.2f}};
+    assert(!hasWallCollisionExact(walls,capsule.radius,capsule.startpoint));
+    assert(resolvePlayerCollisionScale(walls,larger,.6f,.9f)==.6f);
+    assert(resolvePlayerCollisionScale(walls,capsule,.9f,.6f)==.6f);
+    assert(resolvePlayerCollisionScale({},larger,.6f,.9f)==.9f);
+    std::vector<WallCollision> contacts;
+    const auto slide = calculatePlayerWallMove(walls,capsule,{12,0,9},contacts);
+    assert(!contacts.empty() && slide.x<5.0f && slide.z>7.0f);
+    assert(!hasWallCollisionExact(walls,capsule.radius,capsule.startpoint+slide,
+        capsule.endpoint.y-capsule.startpoint.y));
+
+    walls[0].pos.y = capsule.endpoint.y+capsule.radius+2;
+    contacts.clear();
+    const auto below = calculatePlayerWallMove(walls,capsule,{12,0,0},contacts);
+    assert(contacts.empty() && std::abs(below.x-12.0f)<.001f);
+    std::cout << "Player capsule: body dimensions, head contact, swept movement, wall slide, clearance and resizing passed.\n";
 }
 
 void checkWaterEscapeLifecycle() {
@@ -620,6 +671,7 @@ void checkWaterEscapeLifecycle() {
 }
 
 int main() {
+    checkPlayerCapsule();
     // The live wall adapter uses actual heights, excludes destroyed walls and starts after initialization.
     {
         WallScene scene;
@@ -933,7 +985,8 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
          "m_bossEnemyDamageBarDelay", "m_bossEnemyTargetIndices", "m_collectibleItems",
          "m_collectibleTransportRoutes", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
          "m_playerWallCollisionStates", "m_isAimingThrow",
-         "m_isThrowRangeVisible", "m_isRecallRangeVisible", "m_aimedFollowerIndex", "m_playerCollisionScale",
+         "m_isThrowRangeVisible", "m_isRecallRangeVisible", "m_aimedFollowerIndex",
+         "DEFAULT_PLAYER_MODEL_SCALE", "m_playerModelScale", "m_playerCollisionScale",
          "m_throwAimPosition", "m_recallAimPosition", "m_throwingFollowerIndex", "m_hasQueuedThrow",
          "m_heldFollowerPosition", "m_committedThrowAim")
 declarations = block(header, "struct FollowerCarState") + ";\n"
@@ -949,11 +1002,47 @@ configuration += "\n" + block(scene, "void updateBreakableWallHeight")
 configuration += "\n" + block(read("gameobject/player.cpp"), "namespace")
 configuration += "\n" + block(read("gameobject/player.cpp"), "const PlayerThrowSettings& player::getThrowSettings")
 configuration += "\n" + block(read("gameobject/player.cpp"), "float player::getFollowerEscapeSpeedMultiplier")
+collision_source = read("system/collision.cpp")
+collision_header = read("system/collision.h")
+collision_geometry = r'''
+struct PLANEINFO { struct { float a,b,c,d; } plane; };
+struct TestWallPlane {
+    PLANEINFO value;
+    PLANEINFO GetPlaneInfo() const { return value; }
+};
+struct WallData {
+    Vector3 pos, rot;
+    float height, width, depth;
+    TestWallPlane plane{{std::sin(rot.y), 0.0f, std::cos(rot.y),
+        -std::sin(rot.y)*pos.x - std::cos(rot.y)*pos.z}};
+    wall* pwallobj{};
+    bool hitflag{};
+};
+namespace GM31::GE::Collision {
+struct BoundingBoxOBB {
+    Vector3 worldcenter, axisX, axisY, axisZ;
+    float lengthx, lengthy, lengthz;
+};
+BoundingBoxOBB SetOBB(Vector3 rot, Vector3 pos, float width, float height, float depth) {
+    const float c = std::cos(rot.y), s = std::sin(rot.y);
+    return {pos, {c,0,-s}, {0,1,0}, {s,0,c}, width,height,depth};
+}
+'''
+collision_geometry += block(collision_header, "struct Segment") + ";\n"
+collision_geometry += "\n".join(block(collision_source, marker) for marker in (
+    "void ClosestPtPointOBB(", "float DistPointOBB(", "bool CollisionSphereOBB(", "float ClosestPtSegmentSegment(")) + "\n}\n"
+configuration += "\n" + block(scene, "struct WallCollision") + ";\n"
+configuration += "\n".join(block(scene, marker) for marker in (
+    "Vector3 wallCollisionAxisPoint(", "std::vector<WallCollision> checkWallCollision(",
+    "bool hasWallCollision(", "bool hasWallCollisionExact(", "float resolvePlayerCollisionScale(",
+    "Vector3 normalizeXZ(", "Vector3 calculateWallDepenetrationMove(", "Vector3 calculateWallSlidingMove(",
+    "Vector3 calculatePlayerWallMove(", "bool touchesPlayerCapsule("))
 methods = "\n".join(block(scene, marker) for marker in
-    ("void WallScene::updatePlayerContactDamage", "GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere", "void WallScene::resetGame()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
+    ("void WallScene::updatePlayerContactDamage", "void WallScene::resetGame()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
      "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "SRT WallScene::getFollowerContactSRT(", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
+methods += "\n" + player_capsule_logic()
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
 for marker, code in {
     "COLLECTIBLE_TIMER_UPDATE": block(block(scene,"void WallScene::update("),"for (auto& collectible : m_collectibleItems)"),
@@ -962,14 +1051,15 @@ for marker, code in {
     "PLAYER_TYPES": block(read("gameobject/player.h"), "struct PlayerThrowSettings")+";",
     "ENEMY_TYPES": block(enemy_header,"struct EnemySettings")+";\n"+block(enemy_header,"struct EnemyAttackSettings")+";",
     "CAMERA_WALL": block(read("system/camera.h"), "struct CameraWall") + ";",
-    "DECLARATIONS": declarations, "CONFIGURATION": configuration, "METHODS": methods
+    "DECLARATIONS": declarations, "CONFIGURATION": configuration, "METHODS": methods,
+    "COLLISION_GEOMETRY": collision_geometry
 }.items():
     stubs=stubs.replace("\n"+marker+"\n", "\n"+code+"\n")
 
 with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
     directory=Path(temporary)
     for folder in ("gameobject","system","scene"): (directory/folder).mkdir()
-    (directory/"gameobject/gameobject.h").write_text(engine)
+    (directory/"gameobject/gameobject.h").write_text(engine + player_capsule_types())
     for name in ("IScene.h","commontypes.h","collision.h"):
         (directory/"system"/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("player.h","CollectibleItem.cpp","CollectibleItem.h","FollowerCar.cpp","FollowerCar.h","enemy.h","WanderEnemy.h","WanderEnemy.cpp","ChaseEnemy.h","ChaseEnemy.cpp","BreathEnemy.h","BreathEnemy.cpp"):

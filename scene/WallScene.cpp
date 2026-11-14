@@ -29,6 +29,7 @@
 #include	"../system/DebugUI.h"
 #include	"../system/CPlane.h"
 #include	"../system/collision.h"
+#include	"../system/CapsuleDrawer.h"
 #include	"../system/SphereDrawer.h"
 #include	"../system/CPolar3D.h"
 #include	"../Application.h"
@@ -273,12 +274,20 @@ namespace {
 		Vector3 intersectionPoint;         // 交点（最近接点）
 	};
 
-	// 壁群と球の当たり判定を行う
+	// 壁はY軸回転のみ。縦カプセルの軸上で壁に最も近い高さの球を調べる。
+	Vector3 wallCollisionAxisPoint(Vector3 start, float axisHeight, const WallData& wall)
+	{
+		start.y = std::clamp(wall.pos.y, start.y, start.y + axisHeight);
+		return start;
+	}
+
+	// 軸の長さが0なら、フォロワーや敵の球として扱う。
 	std::vector<WallCollision> checkWallCollision(
 		std::vector<WallData>& walldatas,
 		float radius,
 		Vector3 pos,
-		Vector3 velocity)
+		Vector3 velocity,
+		float axisHeight = 0.0f)
 	{
 		std::vector<WallCollision> hitwalls{};
 		hitwalls.reserve(4);
@@ -300,7 +309,7 @@ namespace {
 					GM31::GE::Collision::SetOBB(
 						wall.rot, wall.pos, wall.width, wall.height, wall.depth);
 
-				GM31::GE::Collision::BoundingSphere sphere(nextpos, radius);
+				GM31::GE::Collision::BoundingSphere sphere(wallCollisionAxisPoint(nextpos, axisHeight, wall), radius);
 
 				bool sts = GM31::GE::Collision::CollisionSphereOBB(sphere, obb);
 
@@ -333,10 +342,10 @@ namespace {
 		const std::vector<WallData>& walldatas,
 		float radius,
 		const Vector3& pos,
-		const Vector3& velocity)
+		const Vector3& velocity,
+		float axisHeight = 0.0f)
 	{
 		const Vector3 nextpos = pos + velocity;
-		GM31::GE::Collision::BoundingSphere sphere(nextpos, radius);
 
 		for (const auto& wall : walldatas)
 		{
@@ -360,6 +369,7 @@ namespace {
 					wall.height,
 					wall.depth);
 
+			const GM31::GE::Collision::BoundingSphere sphere(wallCollisionAxisPoint(nextpos, axisHeight, wall), radius);
 			if (GM31::GE::Collision::CollisionSphereOBB(sphere, obb))
 			{
 				return true;
@@ -375,10 +385,9 @@ namespace {
 	bool hasWallCollisionExact(
 		const std::vector<WallData>& walldatas,
 		float radius,
-		const Vector3& pos)
+		const Vector3& pos,
+		float axisHeight = 0.0f)
 	{
-		GM31::GE::Collision::BoundingSphere sphere(pos, radius);
-
 		for (const auto& wall : walldatas)
 		{
 			GM31::GE::Collision::BoundingBoxOBB obb =
@@ -389,6 +398,7 @@ namespace {
 					wall.height,
 					wall.depth);
 
+			const GM31::GE::Collision::BoundingSphere sphere(wallCollisionAxisPoint(pos, axisHeight, wall), radius);
 			if (GM31::GE::Collision::CollisionSphereOBB(sphere, obb))
 			{
 				return true;
@@ -400,11 +410,12 @@ namespace {
 
 	// 拡大後の判定が壁に重なる場合は、移動できる大きさのまま待つ。
 	float resolvePlayerCollisionScale(const std::vector<WallData>& walls,
-		const Vector3& center,
-		float baseRadius, float currentScale, float requestedScale)
+		const GM31::GE::Collision::BoundingCapsule& requested,
+		float currentScale, float requestedScale)
 	{
 		if (requestedScale <= currentScale ||
-			!hasWallCollisionExact(walls, baseRadius * requestedScale, center))
+			!hasWallCollisionExact(walls, requested.radius, requested.startpoint,
+				requested.endpoint.y - requested.startpoint.y))
 			return requestedScale;
 		return currentScale;
 	}
@@ -631,38 +642,18 @@ namespace {
 		return false;
 	}
 
-	Vector3 resolveThrowLaunchPosition(const std::vector<WallData>& walls,
-		const GM31::GE::Collision::BoundingSphere& carBounds,
-		const Vector3& playerPosition, Vector3 launchPosition, float carScale)
-	{
-		const float radius = carBounds.radius * carScale;
-		const Vector3 offset(0.0f, carBounds.center.y * carScale, 0.0f);
-		const Vector3 start(playerPosition.x, launchPosition.y, playerPosition.z);
-		const Vector3 move = launchPosition - start;
-		const float stepLength = std::max(radius * 0.5f, 0.5f);
-		const int steps = std::max(1, static_cast<int>(std::ceil(lengthXZ(move) / stepLength)));
-		const Vector3 step = move * (1.0f / static_cast<float>(steps));
-		Vector3 clearPosition = start;
-		for (int i = 0; i < steps; ++i)
-		{
-			if (hasWallCollisionExact(walls, radius, clearPosition + step + offset)) break;
-			clearPosition = clearPosition + step;
-		}
-		return clearPosition;
-	}
-
-
-	// 壁の内側に入ってしまった球を、壁の外側へ押し戻す
+	// 壁の内側に入ってしまった球や縦カプセルを、壁の外側へ押し戻す
 	// 戻り値は現在位置へ加算する補正移動量
 	Vector3 calculateWallDepenetrationMove(
 		const std::vector<WallData>& walldatas,
 		float radius,
-		const Vector3& pos)
+		const Vector3& pos,
+		float axisHeight = 0.0f)
 	{
 		const Vector3 zeroMove(0, 0, 0);
 
 		// 現在位置が壁と重なっていなければ補正しない
-		if (!hasWallCollisionExact(walldatas, radius, pos))
+		if (!hasWallCollisionExact(walldatas, radius, pos, axisHeight))
 		{
 			return zeroMove;
 		}
@@ -690,9 +681,8 @@ namespace {
 						wall.height,
 						wall.depth);
 
-				GM31::GE::Collision::BoundingSphere sphere(
-					correctedPos,
-					radius);
+				const Vector3 axisPoint = wallCollisionAxisPoint(correctedPos, axisHeight, wall);
+				GM31::GE::Collision::BoundingSphere sphere(axisPoint, radius);
 
 				if (!GM31::GE::Collision::CollisionSphereOBB(
 					sphere,
@@ -703,11 +693,11 @@ namespace {
 
 				Vector3 closestPoint;
 				ClosestPtPointOBB(
-					correctedPos,
+					axisPoint,
 					obb,
 					closestPoint);
 
-				Vector3 pushDirection = correctedPos - closestPoint;
+				Vector3 pushDirection = axisPoint - closestPoint;
 				pushDirection.y = 0.0f;
 
 				float distance = lengthXZ(pushDirection);
@@ -732,7 +722,7 @@ namespace {
 			if (!hasWallCollisionExact(
 				walldatas,
 				radius,
-				correctedPos))
+				correctedPos, axisHeight))
 			{
 				return correctedPos - pos;
 			}
@@ -775,7 +765,7 @@ namespace {
 				if (!hasWallCollisionExact(
 					walldatas,
 					radius,
-					candidatePos))
+					candidatePos, axisHeight))
 				{
 					return candidatePos - pos;
 				}
@@ -785,6 +775,28 @@ namespace {
 		// 通常はここまで来ない。
 		// 探索範囲内に空きがない場合は補正なしとする。
 		return zeroMove;
+	}
+
+	Vector3 resolveThrowLaunchPosition(const std::vector<WallData>& walls,
+		const GM31::GE::Collision::BoundingSphere& carBounds,
+		const Vector3& playerPosition, Vector3 launchPosition, float carScale)
+	{
+		const float radius = carBounds.radius * carScale;
+		const Vector3 offset(0.0f, carBounds.center.y * carScale, 0.0f);
+		Vector3 start(playerPosition.x, launchPosition.y, playerPosition.z);
+		// プレイヤーより車の半径が大きい場合も、車が壁の外に出てから手元へ動かす。
+		start = start + calculateWallDepenetrationMove(walls, radius, start + offset);
+		const Vector3 move = launchPosition - start;
+		const float stepLength = std::max(radius * 0.5f, 0.5f);
+		const int steps = std::max(1, static_cast<int>(std::ceil(lengthXZ(move) / stepLength)));
+		const Vector3 step = move * (1.0f / static_cast<float>(steps));
+		Vector3 clearPosition = start;
+		for (int i = 0; i < steps; ++i)
+		{
+			if (hasWallCollisionExact(walls, radius, clearPosition + step + offset)) break;
+			clearPosition = clearPosition + step;
+		}
+		return clearPosition;
 	}
 
 	// XZ平面上でベクトルを回転する
@@ -827,7 +839,8 @@ namespace {
 		const std::vector<WallData>& walldatas,
 		float radius,
 		const Vector3& pos,
-		const Vector3& desiredMove)
+		const Vector3& desiredMove,
+		float axisHeight = 0.0f)
 	{
 		Vector3 resolvedMove = desiredMove;
 		resolvedMove.y = 0.0f;
@@ -837,7 +850,7 @@ namespace {
 		Vector3 escapeMove = calculateWallDepenetrationMove(
 			walldatas,
 			radius,
-			pos);
+			pos, axisHeight);
 
 		if (lengthXZ(escapeMove) > 0.0001f)
 		{
@@ -848,7 +861,7 @@ namespace {
 				walldatas,
 				radius,
 				escapedPos,
-				resolvedMove))
+				resolvedMove, axisHeight))
 			{
 				return escapeMove + resolvedMove;
 			}
@@ -862,7 +875,7 @@ namespace {
 		}
 
 		// 通常時は動的配列を作らず、衝突有無だけを調べる
-		if (!hasWallCollision(walldatas, radius, pos, resolvedMove))
+		if (!hasWallCollision(walldatas, radius, pos, resolvedMove, axisHeight))
 		{
 			return resolvedMove;
 		}
@@ -870,7 +883,7 @@ namespace {
 		// 実際に衝突した場合だけ、壁法線計算に必要な詳細情報を取得する
 		std::vector<WallData> firstCheckWalls = walldatas;
 		std::vector<WallCollision> firstHits = checkWallCollision(
-			firstCheckWalls, radius, pos, resolvedMove);
+			firstCheckWalls, radius, pos, resolvedMove, axisHeight);
 
 		constexpr float contactMargin = 0.05f;
 
@@ -879,7 +892,7 @@ namespace {
 		{
 			std::vector<WallData> checkWalls = walldatas;
 			std::vector<WallCollision> hits = checkWallCollision(
-				checkWalls, radius, pos, resolvedMove);
+				checkWalls, radius, pos, resolvedMove, axisHeight);
 
 			if (hits.empty())
 			{
@@ -933,7 +946,7 @@ namespace {
 		}
 
 		// 最終候補が通れるなら採用する
-		if (!hasWallCollision(walldatas, radius, pos, resolvedMove))
+		if (!hasWallCollision(walldatas, radius, pos, resolvedMove, axisHeight))
 		{
 			return resolvedMove;
 		}
@@ -960,7 +973,7 @@ namespace {
 			Vector3 candidateMove = tangent * tangentAmount;
 
 			if (!hasWallCollision(
-				walldatas, radius, pos, candidateMove))
+				walldatas, radius, pos, candidateMove, axisHeight))
 			{
 				float candidateLength = lengthXZ(candidateMove);
 				if (candidateLength > bestLength)
@@ -972,6 +985,43 @@ namespace {
 		}
 
 		return bestMove;
+	}
+
+	Vector3 calculatePlayerWallMove(std::vector<WallData>& walls,
+		const GM31::GE::Collision::BoundingCapsule& capsule, const Vector3& desiredMove,
+		std::vector<WallCollision>& contacts)
+	{
+		// 小さく調整したカプセルでも、移動中に薄い壁を飛び越えないようにする。
+		const float axisHeight = capsule.endpoint.y - capsule.startpoint.y;
+		const float stepLength = capsule.radius * 0.5f;
+		const int steps = std::max(1, static_cast<int>(std::ceil(lengthXZ(desiredMove) / stepLength)));
+		const Vector3 step(desiredMove.x / steps, 0.0f, desiredMove.z / steps);
+		Vector3 position = capsule.startpoint;
+		for (int i = 0; i < steps; ++i)
+		{
+			const auto hits = checkWallCollision(walls, capsule.radius, position, step, axisHeight);
+			contacts.insert(contacts.end(), hits.begin(), hits.end());
+			position = position + calculateWallSlidingMove(walls, capsule.radius, position, step, axisHeight);
+		}
+		return position - capsule.startpoint;
+	}
+
+	bool touchesPlayerCapsule(const GM31::GE::Collision::BoundingCapsule& before,
+		const GM31::GE::Collision::BoundingCapsule& after,
+		const GM31::GE::Collision::BoundingSphere& enemySphere,
+		const std::vector<TransportNavigation::Wall>& walls)
+	{
+		// カプセルを固定し、敵の球を相対移動させて軸との最短距離を調べる。
+		const Vector3 move = after.startpoint - before.startpoint;
+		const GM31::GE::Collision::Segment axis{before.startpoint, before.endpoint};
+		const GM31::GE::Collision::Segment enemyPath{enemySphere.center, enemySphere.center - move};
+		Vector3 onAxis, onPath;
+		float axisRate, moveRate;
+		const float distance = ClosestPtSegmentSegment(axis, enemyPath, axisRate, moveRate, onAxis, onPath);
+		if (distance > before.radius + enemySphere.radius + 0.0001f) return false;
+		const Vector3 contact = onAxis + move * moveRate;
+		return TransportNavigation::isClear({contact.x, contact.z},
+			{enemySphere.center.x, enemySphere.center.z}, 0.0f, walls);
 	}
 
 	// 指定した左右方向へ回り込める移動方向を探す
@@ -1388,10 +1438,11 @@ void WallScene::update(uint64_t deltatime)
 
 	// プレイヤー更新前の状態
 	const SRT beforePlayerSrt = m_player->getSRT();
+	const float requestedScale = m_playerModelScale * m_requestedPlayerCollisionScale;
 	m_playerCollisionScale = resolvePlayerCollisionScale(walldatas,
-		getPlayerCollisionSphere(beforePlayerSrt).center, m_carLocalSphere.radius,
-		m_playerCollisionScale, m_requestedPlayerCollisionScale);
-	const auto beforePlayerSphere = getPlayerCollisionSphere(beforePlayerSrt);
+		getPlayerCollisionCapsule(beforePlayerSrt.pos, requestedScale),
+		m_playerCollisionScale, requestedScale);
+	const auto beforePlayerCapsule = getPlayerCollisionCapsule(beforePlayerSrt.pos, m_playerCollisionScale);
 
 	// 通常更新
 	m_player->update(deltatime);
@@ -1400,15 +1451,11 @@ void WallScene::update(uint64_t deltatime)
 	const SRT afterPlayerSrt = m_player->getSRT();
 	const Vector3 playerMove = afterPlayerSrt.pos - beforePlayerSrt.pos;
 
-	// 壁滑りで位置を補正する前に、プレイヤーが実際に当たろうとした壁を取得する。
+	// カプセルを壁沿いに滑らせ、途中で触れた壁を取得する。
 	// 接触開始時だけ火花を出し、壁へ押し続けても毎フレーム増殖しないようにする。
-	std::vector<WallData> playerWallCheckData = walldatas;
-	std::vector<WallCollision> playerWallCollisions =
-		checkWallCollision(
-			playerWallCheckData,
-			beforePlayerSphere.radius,
-			beforePlayerSphere.center,
-			playerMove);
+	std::vector<WallCollision> playerWallCollisions;
+	const Vector3 playerSlidingMove = calculatePlayerWallMove(walldatas,
+		beforePlayerCapsule, playerMove, playerWallCollisions);
 
 	std::array<uint8_t, WALLNUM> currentPlayerWallCollisionStates{};
 
@@ -1422,6 +1469,7 @@ void WallScene::update(uint64_t deltatime)
 			{
 				continue;
 			}
+			if (currentPlayerWallCollisionStates[wallIndex]) break;
 
 			currentPlayerWallCollisionStates[wallIndex] = 1;
 
@@ -1429,10 +1477,11 @@ void WallScene::update(uint64_t deltatime)
 			{
 				Vector3 sparkPosition = collision.intersectionPoint;
 				Vector3 wallToPlayer =
-					beforePlayerSphere.center - collision.intersectionPoint;
+					beforePlayerCapsule.startpoint - collision.intersectionPoint;
+				wallToPlayer.y = 0.0f;
 
 				// 壁面と完全に同じ位置を避け、火花を見えやすくする。
-				sparkPosition.y += beforePlayerSphere.radius * 0.15f;
+				sparkPosition.y += beforePlayerCapsule.radius * 0.15f;
 				m_collisionParticles.Emit(sparkPosition, wallToPlayer);
 			}
 
@@ -1441,13 +1490,6 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	m_playerWallCollisionStates = currentPlayerWallCollisionStates;
-
-	// 壁へ斜めに当たった場合は完全停止せず、壁に沿う方向へ滑らせる
-	Vector3 playerSlidingMove = calculateWallSlidingMove(
-		walldatas,
-		beforePlayerSphere.radius,
-		beforePlayerSphere.center,
-		playerMove);
 
 	SRT resolvedPlayerSrt = afterPlayerSrt;
 	resolvedPlayerSrt.pos.x = beforePlayerSrt.pos.x + playerSlidingMove.x;
@@ -1474,7 +1516,7 @@ void WallScene::update(uint64_t deltatime)
 
 	// ChaseEnemyは地上で追跡し、時間で上昇・非表示・再出現・落下を繰り返す。
 	// 通常敵が標的を読む前に接触車を消し、消えた標的への参照を残さない。
-	const auto chasePlayerSphere = getPlayerCollisionSphere(m_player->getSRT());
+	const auto chasePlayerSphere = getPlayerFootprint();
 	for (auto& chaseEnemy : m_chaseEnemies)
 	{
         chaseEnemy->advanceCycle(deltatime);
@@ -1768,7 +1810,7 @@ void WallScene::update(uint64_t deltatime)
 				Vector3(0, 0, 0)));
 	}
 
-    updatePlayerContactDamage(beforePlayerSphere, enemyNavigationWalls);
+    updatePlayerContactDamage(beforePlayerCapsule, enemyNavigationWalls);
     if (m_player->isDead() && m_stageNumber != 0) { tryFinishGame(); return; }
 
 	// プレイヤー後方に、10台が固まって集まる中心位置を作る。
@@ -2868,11 +2910,20 @@ size_t WallScene::getDeliveredItemCount() const
 		[](const auto& item) { return item && item->isDelivered(); }));
 }
 
-GM31::GE::Collision::BoundingSphere WallScene::getPlayerCollisionSphere(const SRT& pose) const
+GM31::GE::Collision::BoundingCapsule WallScene::getPlayerCollisionCapsule(const Vector3& feet, float scale) const
 {
-	// 元のステージの通路幅に合わせた半径と高さを基準にする。
-	return { pose.pos + Vector3(0.0f, m_carLocalSphere.center.y, 0.0f),
-		m_carLocalSphere.radius * m_playerCollisionScale };
+	// 足元を固定し、待機・歩行・投擲中も判定の高さを一定に保つ。
+	const float radius = HumanActor::bodyRadius() * scale;
+	const float height = m_playerModel.standingHeight() * scale;
+	return { feet + Vector3(0.0f, radius, 0.0f),
+		feet + Vector3(0.0f, height - radius, 0.0f), radius };
+}
+
+GM31::GE::Collision::BoundingSphere WallScene::getPlayerFootprint() const
+{
+	// AIの視野と経路探索はXZ平面で計算する。
+	const auto capsule = getPlayerCollisionCapsule(m_player->getSRT().pos, m_playerCollisionScale);
+	return { (capsule.startpoint + capsule.endpoint) * 0.5f, capsule.radius };
 }
 
 bool WallScene::isStageExitUnlocked() const
@@ -2884,9 +2935,9 @@ bool WallScene::isStageExitUnlocked() const
 bool WallScene::isPlayerTouchingStageExit() const
 {
 	if (!m_player) return false;
-	const auto sphere = getPlayerCollisionSphere(m_player->getSRT());
-	const Vector3 delta = sphere.center - m_stageExitPosition;
-	const float radius = m_stageExitRadius + sphere.radius;
+	const auto footprint = getPlayerFootprint();
+	const Vector3 delta = footprint.center - m_stageExitPosition;
+	const float radius = m_stageExitRadius + footprint.radius;
 	return delta.x * delta.x + delta.z * delta.z <= radius * radius;
 }
 
@@ -3496,23 +3547,20 @@ void WallScene::draw(uint64_t deltatime)
 		wd.pos = m_walls[wcnt]->getSRT().pos;
 		wd.rot = m_walls[wcnt]->getSRT().rot;
 		wd.pwallobj = m_walls[wcnt].get();
+		wd.hitflag = m_playerWallCollisionStates[wcnt] != 0;
 		walldatas.push_back(wd);
 	}
 
-	const auto playerSphere = getPlayerCollisionSphere(m_player->getSRT());
-
-	std::vector<WallCollision> hittedwalls = checkWallCollision(
-		walldatas,
-		playerSphere.radius,
-		playerSphere.center,
-		m_player->getVel());
-
 	if (m_showPlayerCollision)
 	{
-		const Color color = hittedwalls.empty() ? Color(0.25f, 0.9f, 1.0f, 0.5f)
-			: Color(1.0f, 0.25f, 0.25f, 0.5f);
-		SphereDrawerDraw(playerSphere.radius, color,
-			playerSphere.center.x, playerSphere.center.y, playerSphere.center.z);
+		const auto capsule = getPlayerCollisionCapsule(m_player->getSRT().pos, m_playerCollisionScale);
+		const Vector3 center = (capsule.startpoint + capsule.endpoint) * 0.5f;
+		const bool touchingWall = std::any_of(walldatas.begin(), walldatas.end(),
+			[](const WallData& data) { return data.hitflag; });
+		const Color color = touchingWall ? Color(1.0f, 0.25f, 0.25f, 0.5f)
+			: Color(0.25f, 0.9f, 1.0f, 0.5f);
+		CapsuleDrawerDraw(capsule.radius, capsule.endpoint.y - capsule.startpoint.y, color,
+			center.x, center.y, center.z);
 	}
 
 	// 追従車のBS
@@ -4122,18 +4170,18 @@ bool WallScene::removeFollowerTouchingChaseEnemy(size_t followerIndex,
 }
 
 void WallScene::updatePlayerContactDamage(
-    const GM31::GE::Collision::BoundingSphere& beforePlayer,
+    const GM31::GE::Collision::BoundingCapsule& beforePlayer,
     const std::vector<TransportNavigation::Wall>& walls)
 {
     if (!m_player || m_player->isDead()) return;
-    const auto playerSphere = getPlayerCollisionSphere(m_player->getSRT());
+    const auto playerCapsule = getPlayerCollisionCapsule(m_player->getSRT().pos, m_playerCollisionScale);
     int damage = 0;
     // 同じフレームで複数体に触れた場合、最大のダメージを1回だけ受ける。
     const auto checkContact = [&](const enemy& target)
     {
         if (target.isAirborne()) return;
         const auto enemySphere = transformBSphere(m_carLocalSphere, target.getSRT());
-        if (ChaseEnemy::touchesFollower(beforePlayer, playerSphere, enemySphere, walls))
+        if (touchesPlayerCapsule(beforePlayer, playerCapsule, enemySphere, walls))
             damage = std::max(damage, target.contactDamage());
     };
     for (size_t i = 0; i < m_enemies.size(); ++i)
@@ -4913,12 +4961,12 @@ void WallScene::drawPlayerSettings()
 		ImGui::SliderFloat(utf8(u8"当たり判定の大きさ"), &m_requestedPlayerCollisionScale, 0.5f, 2.0f,
 			"%.2fx", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::PopItemWidth();
-		if (m_requestedPlayerCollisionScale != m_playerCollisionScale)
+		if (m_playerModelScale * m_requestedPlayerCollisionScale != m_playerCollisionScale)
 			ImGui::TextUnformatted(utf8(u8"反映待ち。ポーズ解除後、壁との間に空きができると反映されます"));
 		ImGui::Checkbox(utf8(u8"当たり判定を表示"), &m_showPlayerCollision);
 		if (ImGui::Button(utf8(u8"初期値に戻す")))
 		{
-			m_playerModelScale = 1.0f;
+			m_playerModelScale = DEFAULT_PLAYER_MODEL_SCALE;
 			m_requestedPlayerCollisionScale = 1.0f;
 		}
 	}

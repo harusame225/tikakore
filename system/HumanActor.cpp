@@ -35,6 +35,9 @@ void HumanActor::init()
     CHumanMesh mesh;
     mesh.Init(Color(0.20f, 0.65f, 0.95f, 1.0f));
     m_bindVertices = mesh.GetVertices();
+    const auto [feet, head] = std::minmax_element(m_bindVertices.begin(), m_bindVertices.end(),
+        [](const VERTEX_3D& a, const VERTEX_3D& b) { return a.Position.y < b.Position.y; });
+    m_standingHeight = (head->Position.y - feet->Position.y) * MODEL_BASE_SCALE;
     m_renderer.Init(mesh);
 
     MATERIAL material{};
@@ -49,6 +52,11 @@ void HumanActor::init()
     m_walk.load("assets/motions/walk.motion");
     m_hasThrowMotion = m_throw.load("assets/motions/throw_right.motion") &&
         m_throw.duration() >= THROW_RELEASE_SECONDS + THROW_BLEND_OUT_SECONDS;
+}
+
+float HumanActor::bodyRadius()
+{
+    return CHumanMesh::TORSO_RADIUS * MODEL_BASE_SCALE;
 }
 
 void HumanActor::reset()
