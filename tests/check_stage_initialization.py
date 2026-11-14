@@ -85,6 +85,12 @@ stubs = r'''
 #include <random>
 #include <span>
 #include <utility>
+#include "gameobject/gameobject.h"
+struct Renderer { static void SetClearColor(Color) {} };
+namespace {
+struct { Color backgroundColor{}; } SCENE_LIGHTING_SETTINGS;
+void applySceneLighting(bool) {}
+}
 #include "system/FollowerAttack.h"
 #include <vector>
 #include <iostream>
@@ -193,7 +199,8 @@ COLLECTIBLE_TIMER_UPDATE
     void recall(const Vector3&,float,bool);
     void updatePlayerContactDamage(const GM31::GE::Collision::BoundingCapsule&,
         const std::vector<TransportNavigation::Wall>&);
-    void resetGame();
+    void onEnter();
+    void startFloorIntroAndTimer();
     void initializeStage0();
     void initializeStage1();
     void initializeStage2();
@@ -431,7 +438,7 @@ void checkDefeatParticles() {
         scene.damageEnemy(i,100);found=true;break;
     }
     assert(found && scene.m_collisionParticles.defeatBursts==static_cast<uint64_t>(ENEMY_DEFEAT_EFFECT_ENABLED));
-    scene.resetGame();assert(scene.m_collisionParticles.defeatBursts==0);
+    scene.onEnter();assert(scene.m_collisionParticles.defeatBursts==0);
     std::cout<<"Defeat effect setting passed: normal and WanderEnemy, optional emission and stage reset.\n";
 }
 
@@ -474,7 +481,7 @@ void checkDefeatTransportDelay() {
             assert(first.isAcceptingFollowers() && second.isTransportLocked());
             scene.advanceCollectibleTimers(delay/2);assert(second.isAcceptingFollowers());
         }
-        scene.resetGame();assert(scene.m_collectibleItems.size()==1 && !scene.m_collectibleItems[0]->isTransportLocked());
+        scene.onEnter();assert(scene.m_collectibleItems.size()==1 && !scene.m_collectibleItems[0]->isTransportLocked());
     }
     for(uint64_t configured:{0ULL,2500000ULL}) {
         CollectibleItem custom(nullptr,3,CollectibleItem::VisualType::DefeatedEnemy,configured);
@@ -539,7 +546,7 @@ void checkPlayerHealth() {
     scene.startStage(2,true);assert(scene.m_player->getHealth()==10);
     assert(std::abs(scene.getPlayerFootprint().radius - HumanActor::bodyRadius()*originalScale*1.5f)<.001f);
     assert(!scene.m_player->takeContactDamage(0) && !scene.m_player->takeContactDamage(-1));
-    scene.m_player->takeContactDamage(4);scene.resetGame();assert(scene.m_player->getHealth()==10);
+    scene.m_player->takeContactDamage(4);scene.onEnter();assert(scene.m_player->getHealth()==10);
     std::cout << "Player health/contact checks passed: 10 HP, damage 2/1/4, immunity, death, resets and follower isolation.\n";
 }
 
@@ -706,7 +713,7 @@ int main() {
         const auto position=retry.m_playerRespawnPosition;
         const auto random=retry.m_stageRandom;
         retry.restartCurrentStage();
-        assert(retry.m_stageNumber==floor && !retry.m_isPaused && !retry.m_isTitle && !retry.m_isResult);
+        assert(retry.m_stageNumber==floor && !retry.m_isPaused);
         assert(retry.m_stageReflection==static_cast<StageReflection>(pattern) && retry.m_stageRandom==random);
         sameXZ(position,retry.m_playerRespawnPosition);
         assert(retry.getLivingFollowerCount()==(floor==0?20:31));
@@ -720,7 +727,7 @@ int main() {
     for (int previous=1;previous<=WallScene::FINAL_STAGE_NUMBER;++previous) {
         WallScene test;test.startStage(previous);assert(test.startStage(0));
         assert(dynamic_cast<Stage0*>(test.m_stage.get()));
-        assert(test.m_stageNumber==0 && !test.m_isTitle && !test.m_isResult);
+        assert(test.m_stageNumber==0);
         assert(test.m_enemies.size()==1 && test.m_chaseEnemies.empty());
         assert(dynamic_cast<BreathEnemy*>(test.m_enemies[0].get()));
         assert(test.m_collectibleItems.empty() && test.m_totalCollectibleItemCount==1);
@@ -742,9 +749,9 @@ int main() {
     checkDefeatParticles();
     WallScene scene;
     for (int cycle=0; cycle<4; ++cycle) {
-        chooseNextReflection(scene,cycle);scene.resetGame();
+        chooseNextReflection(scene,cycle);scene.onEnter();
         checkMirroredInitialization(scene,cycle);
-        assert(scene.m_isTitle && scene.m_stageNumber == 1);
+        assert(scene.m_stageNumber == 1 && scene.m_floorIntro.isActive());
         assert(dynamic_cast<Stage1*>(scene.m_stage.get()));
         assert(scene.getLivingFollowerCount() == 20 && scene.m_totalCollectibleItemCount == 2);
         checkPosition(scene,scene.m_playerRespawnPosition,{-200,0,250});
@@ -907,7 +914,7 @@ int main() {
         scene.recall({takeoff.x,0,takeoff.z},1,false);
         assert(!scene.m_followerCarStates[0].isWaitingForRecall && !scene.m_followerCarStates[1].isWaitingForRecall);
     }
-    scene.resetGame();
+    scene.onEnter();
     scene.m_followerCarStates[0].attachedEnemyIndex=0;
     scene.m_followerCarStates[1].attachedEnemyIndex=0;
     scene.damageEnemy(0,1);
@@ -977,8 +984,8 @@ int main() {
 names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COUNT",
          "BREAKABLE_WALL_FIRST_INDEX", "WALLNUM", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "COLLECTIBLE_ITEM_COUNT",
          "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY",
-         "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
-         "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_totalFollowersAdded", "m_isTopDownCamera",
+         "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
+         "m_totalCollectibleItemCount", "m_totalFollowersAdded", "m_isTopDownCamera",
          "m_pendingTopDownCameraWheelSteps", "m_topDownCameraAngleDegrees", "m_playerRespawnPosition",
          "m_walls", "m_breakableWallHealth", "m_enemies", "m_chaseEnemies", "m_enemyChaseRoutes",
          "m_playerEnemyCollisionStates", "m_bossEnemyHealth", "m_bossEnemyDamageBarHealth",
@@ -1038,7 +1045,7 @@ configuration += "\n".join(block(scene, marker) for marker in (
     "Vector3 normalizeXZ(", "Vector3 calculateWallDepenetrationMove(", "Vector3 calculateWallSlidingMove(",
     "Vector3 calculatePlayerWallMove(", "bool touchesPlayerCapsule("))
 methods = "\n".join(block(scene, marker) for marker in
-    ("void WallScene::updatePlayerContactDamage", "void WallScene::resetGame()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
+    ("void WallScene::updatePlayerContactDamage", "void WallScene::onEnter()", "void WallScene::startFloorIntroAndTimer()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
      "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "SRT WallScene::getFollowerContactSRT(", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))

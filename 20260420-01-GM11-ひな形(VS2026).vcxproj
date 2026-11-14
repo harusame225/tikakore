@@ -160,7 +160,9 @@
     <ClInclude Include="gameobject\player.h" />
     <ClInclude Include="gameobject\wall.h" />
     <ClInclude Include="main.h" />
+    <ClInclude Include="scene\TitleScene.h" />
     <ClInclude Include="scene\WallScene.h" />
+    <ClInclude Include="scene\ResultScene.h" />
     <ClInclude Include="scene\Stage.h" />
     <ClInclude Include="scene\Stage0.h" />
     <ClInclude Include="scene\Stage1.h" />
@@ -256,7 +258,9 @@
     <ClCompile Include="gameobject\player.cpp" />
     <ClCompile Include="gameobject\wall.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="scene\TitleScene.cpp" />
     <ClCompile Include="scene\WallScene.cpp" />
+    <ClCompile Include="scene\ResultScene.cpp" />
     <ClCompile Include="scene\Stage0.cpp" />
     <ClCompile Include="scene\Stage1.cpp" />
     <ClCompile Include="scene\Stage2.cpp" />

@@ -602,7 +602,7 @@ for marker, code in {"LIGHTING_CODE": scene[scene.index("struct SceneLightingSet
 draw=block(scene, "void WallScene::draw(")
 assert draw.index("applySceneLighting(dim);") < draw.index("m_field->draw(deltatime);")
 assert "chaseEnemy->isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US)" in draw
-assert "!m_isTitle && !m_isResult && !m_floorIntro.isActive()" in draw
+assert "!m_floorIntro.isActive() &&" in draw
 
 # Project registration and the actual completion total must exclude the immortal enemy.
 for project in root.glob("*.vcxproj*"):

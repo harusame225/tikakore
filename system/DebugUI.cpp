@@ -78,6 +78,7 @@ void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context)
 }
 
 void DebugUI::DisposeUI() {
+    m_debugfunction.clear();
     // Cleanup
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();

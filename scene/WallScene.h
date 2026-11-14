@@ -5,13 +5,11 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-#include "../system/SceneClassFactory.h"
 #include "../system/IScene.h"
 #include "../system/C3DShape.h"
 #include "../system/camera.h"
 #include "../system/collision.h"
 #include "../system/CollisionParticleSystem.h"
-#include "../system/CSprite.h"
 #include "../system/DirectWrite.h"
 #include "../system/Timer.h"
 #include "../system/DeliveryRewardNotice.h"
@@ -30,6 +28,7 @@
 #include "Stage.h"
 
 struct WallData;
+enum class ResultOutcome;
 
 class WallScene : public IScene
 {
@@ -52,6 +51,8 @@ public:
 	void update(uint64_t deltatime) override;
 	void draw(uint64_t deltatime) override;
 	void init() override;
+	void onEnter() override;
+	void drawDebugUI() override;
 	void dispose() override;
 
 	player* getplayer() {
@@ -72,7 +73,6 @@ private:
 	GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3& feet, float scale) const;
 	GM31::GE::Collision::BoundingSphere getPlayerFootprint() const;
 	void drawTimer();
-	void drawResult();
 	bool updatePauseMenu();
 	void drawPauseMenu();
 	void restartCurrentStage();
@@ -103,7 +103,8 @@ private:
 	void drawCollectionProgress();
 	size_t getDeliveredItemCount() const;
 	bool tryFinishGame(bool requestedByPlayer = false);
-	void resetGame();
+	void finishGame(ResultOutcome outcome) const;
+	void startFloorIntroAndTimer();
 	void initializeStage0();
 	void initializeStage1();
 	void initializeStage2();
@@ -151,9 +152,6 @@ private:
 	void spawnFollowerCars(int count, const Vector3& center,
 		const Vector3& rotation, bool waitingForRecall);
 
-	bool m_isTitle = true;
-	bool m_isResult{ false };
-	bool m_isClear{ false };
 	bool m_isPaused{ false };
 	int m_pauseMenuSelection{ 0 };
 	int m_pauseMouseX{};
@@ -164,19 +162,17 @@ private:
 	FloorIntro m_floorIntro;
 	float m_floorIntroFontSize{0.0f};
 	size_t m_totalCollectibleItemCount{};
-	size_t m_resultCollectedItemCount{};
 	// プレイ開始から運搬報酬で実際に追加した台数。初期車両・階層移動時の再配置は含めない。
 	size_t m_totalFollowersAdded{};
-	float m_resultDisplayFontSize{0.0f};
+	float m_pauseMenuFontSize{0.0f};
 	std::unique_ptr<DirectWrite> m_timerTextRenderer;
 	std::unique_ptr<DirectWrite> m_timerRewardTextRenderer;
 	std::unique_ptr<DirectWrite> m_followerRewardTextRenderer;
 	std::unique_ptr<DirectWrite> m_followerCountTextRenderer;
 	std::unique_ptr<DirectWrite> m_collectionProgressTextRenderer;
-	std::unique_ptr<DirectWrite> m_resultTextRenderer;
-	std::unique_ptr<DirectWrite> m_resultDisplayTextRenderer;
+	std::unique_ptr<DirectWrite> m_exitConfirmationTextRenderer;
+	std::unique_ptr<DirectWrite> m_pauseMenuTextRenderer;
 	std::unique_ptr<DirectWrite> m_floorIntroTextRenderer;
-	std::unique_ptr<CSprite> m_titleSprite;
 	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;
 
 	Camera m_camera;									// プレイヤー追従カメラ
@@ -265,5 +261,3 @@ private:
 	GM31::GE::Collision::BoundingSphere m_localbscollectible{};
 
 };
-
-REGISTER_CLASS(WallScene)

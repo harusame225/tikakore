@@ -7,9 +7,9 @@ import tempfile
 from enemy_test_support import block
 
 root = Path(__file__).resolve().parent.parent
-scene = (root / 'scene/WallScene.cpp').read_text(encoding='utf-8-sig')
-result_branch = block(block(scene, 'void WallScene::draw('), 'if (m_isResult)')
-assert 'drawResult();' in result_branch and 'drawTimer();' not in result_branch
+scene = (root / 'scene/ResultScene.cpp').read_text(encoding='utf-8-sig')
+result_types = (root / 'scene/ResultScene.h').read_text().split('class DirectWrite;', 1)[0]
+result_types = result_types[result_types.index('enum class ResultOutcome'):]
 harness = r'''
 #include <algorithm>
 #include <array>
@@ -54,37 +54,27 @@ struct Application {
     static int GetWidth(){return width;}
     static int GetHeight(){return height;}
 };
-struct Player {bool dead{};bool isDead() const{return dead;}};
-struct Timer {
-    bool expired{};
-    std::string text="01:23";
-    bool hasExpired()const{return expired;}
-    std::string getDisplayText()const{return text;}
-};
-struct WallScene {
-    bool m_isClear{};
-    std::unique_ptr<Player> m_player=std::make_unique<Player>();
-    Timer m_gameTimer;
-    size_t living=20,m_resultCollectedItemCount=3,m_totalCollectibleItemCount=12,m_totalFollowersAdded=22;
-    float m_resultDisplayFontSize{};
-    std::unique_ptr<DirectWrite> m_resultDisplayTextRenderer=std::make_unique<DirectWrite>();
-    size_t getLivingFollowerCount()const{return living;}
-    void drawResult();
+RESULT_TYPES
+struct ResultScene {
+    GameResult m_result;
+    float m_fontSize{};
+    std::unique_ptr<DirectWrite> m_textRenderer=std::make_unique<DirectWrite>();
+    void draw(uint64_t);
 };
 DRAW_RESULT
 bool near(float a,float b){return std::abs(a-b)<.001f;}
 float centerX(Rect r){return (r.left+r.right)*.5f;}
 int main() {
-    const char* headings[]{"タイムアップ","ゲームオーバー","クリア","FINISHED","ゲームオーバー"};
+    const char* headings[]{"タイムアップ","ゲームオーバー","クリア","FINISHED"};
+    const ResultOutcome outcomes[]{ResultOutcome::TimeUp,ResultOutcome::GameOver,
+        ResultOutcome::Cleared,ResultOutcome::Finished};
     for(const auto size:std::vector<std::array<int,2>>{{1280,720},{1920,1080},{1600,900},{960,720},{640,360},{2560,1080}}) {
         Application::width=size[0];Application::height=size[1];
-        for(int mode=0;mode<5;++mode) {
-            WallScene scene;scene.m_isClear=mode==2;scene.m_player->dead=mode==1;
-            if(mode==4)scene.living=0;
-            scene.m_gameTimer.expired=mode==0;
-            scene.m_gameTimer.text=mode==0?"00:00":"01:23";
-            scene.drawResult();
-            auto& renderer=*scene.m_resultDisplayTextRenderer;
+        for(int mode=0;mode<4;++mode) {
+            ResultScene scene;
+            scene.m_result={outcomes[mode],3,12,mode==0?"00:00":"01:23",22};
+            scene.draw(0);
+            auto& renderer=*scene.m_textRenderer;
             const auto& draws=renderer.draws;
             const float width=static_cast<float>(size[0]),height=static_cast<float>(size[1]);
             assert(renderer.fontChanges==1 && draws.size()==8);
@@ -96,7 +86,7 @@ int main() {
             assert(renderer.background.right==width && renderer.background.bottom==height);
             assert(draws[0].text==headings[mode] && draws[7].text=="ENTERでタイトルへ");
             assert(draws[1].text=="回収数" && draws[2].text=="3/12");
-            assert(draws[3].text=="残り時間" && draws[4].text==scene.m_gameTimer.text);
+            assert(draws[3].text=="残り時間" && draws[4].text==scene.m_result.remainingTime);
             assert(draws[5].text=="増やした仲間" && draws[6].text=="22");
             assert(near(centerX(draws[0].rect),width*.5f) && near(centerX(draws[7].rect),width*.5f));
             for(const auto& draw:draws) {
@@ -120,15 +110,16 @@ int main() {
                 for(const auto& d:draws)std::cout<<mode<<'\t'<<width<<'\t'<<height<<'\t'<<d.text<<'\t'
                     <<d.rect.left<<'\t'<<d.rect.top<<'\t'<<d.rect.right<<'\t'<<d.rect.bottom<<'\t'<<renderer.font.fontSize<<'\n';
             }
-            renderer.draws.clear();scene.drawResult();assert(renderer.fontChanges==1);
+            renderer.draws.clear();scene.draw(0);assert(renderer.fontChanges==1);
             Application::width=size[0]/2;Application::height=size[1]/2;
-            scene.drawResult();assert(renderer.fontChanges==2);
+            scene.draw(0);assert(renderer.fontChanges==2);
             Application::width=size[0];Application::height=size[1];
         }
     }
-    WallScene absent;absent.m_resultDisplayTextRenderer.reset();absent.drawResult();
+    ResultScene absent;absent.m_textRenderer.reset();absent.draw(0);
 }
-'''.replace('DRAW_RESULT', block(scene, 'void WallScene::drawResult()'))
+'''.replace('RESULT_TYPES', result_types).replace('DRAW_RESULT',
+    block(scene, 'const char* resultHeading(') + '\n' + block(scene, 'void ResultScene::draw('))
 with tempfile.TemporaryDirectory(prefix='result-layout-') as temporary:
     directory = Path(temporary)
     source = directory / 'check.cpp'

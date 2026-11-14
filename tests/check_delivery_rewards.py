@@ -44,15 +44,18 @@ reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size
 progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
 progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame(")
 progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCount()")
-for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(", "void WallScene::resetGame()", "void WallScene::respondToStageExitConfirmation(", "bool WallScene::updatePauseMenu()", "void WallScene::restartCurrentStage()") :
+for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(",
+               "void WallScene::onEnter()", "void WallScene::startFloorIntroAndTimer()", "void WallScene::finishGame(",
+               "void WallScene::respondToStageExitConfirmation(", "bool WallScene::updatePauseMenu()", "void WallScene::restartCurrentStage()"):
     progress_methods += "\n" + block(scene, marker)
 progress_methods += "\n" + player_capsule_logic()
 for marker in ("void WallScene::updateRewardLaunches(", "SRT WallScene::getFollowerContactSRT(", "bool WallScene::getFollowerDrawSRT("):
     progress_methods += "\n" + block(scene, marker)
-result_title = re.search(r"const char\* resultTitle =[^;]+;", scene)[0]
 update = block(scene, "void WallScene::update(")
-result_input = block(update, "if (m_isResult)")
-title_input = block(update, "if (m_isTitle)")
+result_source = (root / "scene/ResultScene.cpp").read_text(encoding="utf-8-sig")
+title_source = (root / "scene/TitleScene.cpp").read_text()
+scene_input = (block(title_source, "void TitleScene::update(") + "\n" +
+               block(result_source, "void ResultScene::update("))
 game_input = update[update.index("\tif (m_stageNumber != 0) m_gameTimer.updateMicroseconds(deltatime);"):
                     update.index("\n\t// Cキーを押した瞬間")]
 game_input = "if (updatePauseMenu()) return;\n" + block(update, "if (!ImGui::GetIO().WantCaptureKeyboard)") + "\n" + block(update, "if (m_floorIntro.isActive())") + "\n" + block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
@@ -77,7 +80,13 @@ struct Vector3 {
 constexpr float PI=3.14159265358979323846f;
 struct Color { Color()=default; Color(float,float,float,float){} };
 struct SRT { Vector3 pos{}, rot{}, scale{1,1,1}; };
-struct IScene {};
+struct IScene {
+    virtual ~IScene() = default;
+    virtual void init() {}
+    virtual void update(uint64_t) {}
+    virtual void draw(uint64_t) {}
+    virtual void dispose() {}
+};
 class gameobject {
 public:
     explicit gameobject(IScene* scene) : m_ownerscene(scene) {}
@@ -106,6 +115,7 @@ harness = r'''
 #include <limits>
 #include <memory>
 #include <random>
+#include <utility>
 #include <vector>
 #include "gameobject/player.h"
 PLAYER_HEALTH_CODE
@@ -122,6 +132,9 @@ struct RewardParticles {
     void EmitDeliveryReward(Vector3 origin) { ++bursts; position = origin; }
 };
 struct Application { static int GetWidth(){return 1280;} static int GetHeight(){return 720;} };
+struct Renderer { static void SetClearColor(Color) {} };
+struct { Color backgroundColor{}; } SCENE_LIGHTING_SETTINGS;
+void applySceneLighting(bool) {}
 struct D2D1_RECT_F { float left,top,right,bottom; };
 namespace D2D1 { D2D1_RECT_F RectF(float l,float t,float r,float b){return {l,t,r,b};} }
 CONFIRM_BUTTON_RECT
@@ -161,8 +174,32 @@ struct TestStage : Stage {
     TestStage(int number,Vector3 exit) {settings.number=number;settings.exitPosition=exit;settings.exitRadius=32;}
     const StageSettings& getSettings() const override {return settings;}
 };
+#include "scene/ResultScene.h"
+struct SceneManager {
+    static inline std::string pending;
+    static IScene* SetCurrentScene(std::string name) { pending = std::move(name); return nullptr; }
+};
+namespace { GameResult shownResult; }
+class DirectWrite {};
+ResultScene::ResultScene() = default;
+ResultScene::~ResultScene() = default;
+void ResultScene::init() {}
+void ResultScene::draw(uint64_t) {}
+void ResultScene::dispose() {}
+void ResultScene::show(GameResult result) {
+    shownResult = std::move(result);
+    SceneManager::SetCurrentScene("ResultScene");
+}
+struct TitleScene { void update(uint64_t); };
+SCENE_INPUT
 struct WallScene : IScene {
 DECLARATIONS
+    enum class Screen { Title, Gameplay, Result };
+    Screen screen{Screen::Gameplay};
+    GameResult result;
+    bool isTitle() const { return screen == Screen::Title; }
+    bool isResult() const { return screen == Screen::Result; }
+    bool isClear() const { return isResult() && result.outcome == ResultOutcome::Cleared; }
     std::unique_ptr<field> m_field = std::make_unique<field>();
     std::unique_ptr<player> m_player = std::make_unique<player>(this);
     Vector3 m_playerRespawnPosition{-250,7,-250};
@@ -183,7 +220,10 @@ DECLARATIONS
     size_t getLivingFollowerCount() const;
     bool tryFinishGame(bool requestedByPlayer = false);
     void respondToStageExitConfirmation(bool);
-    void resetGame();
+    void onEnter();
+    void resetToTitle() { screen = Screen::Title; result = {}; }
+    void startFloorIntroAndTimer();
+    void finishGame(ResultOutcome) const;
     bool updatePauseMenu();
     void restartCurrentStage();
     void initializeStage(std::unique_ptr<Stage> stage,bool chooseReflection=true) {
@@ -198,21 +238,36 @@ DECLARATIONS
     void initializeStage1() { resetProgress(1, 1, 1); }
     void initializeStage2() { resetProgress(4, 0, 2); }
     void initializeStage3() { resetProgress(6, 6, 3); }
-    void updateControls(uint64_t deltatime) {
-RESULT_INPUT
-TITLE_INPUT
+    void gameplayUpdate(uint64_t deltatime) {
 GAME_INPUT
     }
-    const char* getResultTitle() const {
-RESULT_TITLE
-        return resultTitle;
+    void applySceneChange() {
+        const auto pending = std::exchange(SceneManager::pending, {});
+        if (pending == "TitleScene") screen = Screen::Title;
+        else if (pending == "WallScene") { screen = Screen::Gameplay; onEnter(); }
+        else if (pending == "ResultScene") { screen = Screen::Result; result = shownResult; }
+    }
+    void updateControls(uint64_t deltatime) {
+        if (isTitle()) { TitleScene title; title.update(deltatime); }
+        else if (isResult()) { ResultScene resultScene; resultScene.update(deltatime); }
+        else gameplayUpdate(deltatime);
+        applySceneChange();
+    }
+    bool finishIfReady(bool requested = false) {
+        if (isTitle()) return false;
+        if (isResult()) return true;
+        const bool finished = tryFinishGame(requested);
+        applySceneChange();
+        return finished;
     }
     void checkAfterGameplay() {
-FINISH_UPDATE
+        finishIfReady();
     }
     void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 5,bool chooseReflection=true) {
         auto stage = std::make_unique<TestStage>(stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : (stageNumber == 2 ? STAGE2_EXIT_POSITION : (stageNumber == 3 ? STAGE3_EXIT_POSITION : (stageNumber == 4 ? STAGE4_EXIT_POSITION : STAGE5_EXIT_POSITION))));
 RESET_PROGRESS
+        screen = Screen::Gameplay;
+        result = {};
         m_player->resetHealth();
         m_collectibleItems.clear();
         m_enemies.clear();
@@ -243,6 +298,7 @@ MINIMUM
 DELIVERY
         }
 FINISH_UPDATE
+        applySceneChange();
     }
 };
 SPAWN
@@ -376,7 +432,7 @@ void checkDeliveryEffects() {
 void checkFollowerCap() {
     static_assert(WallScene::FOLLOWER_CAR_MAX_COUNT==50);
     WallScene capped;capped.resetProgress(0,1);
-    capped.m_isTitle=false;capped.m_gameTimer.start();
+    capped.m_gameTimer.start();
     capped.spawnFollowerCars(29,capped.m_playerRespawnPosition,{},true);
     assert(capped.getLivingFollowerCount()==49 && capped.m_totalFollowersAdded==0);
     // Every living state counts, including cars away from the player's formation.
@@ -416,7 +472,7 @@ void checkFollowerCap() {
     assert(capped.startStage(5,true));
     assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
     assert(capped.m_totalFollowersAdded==4);
-    capped.resetGame();assert(capped.getLivingFollowerCount()==20 && capped.m_totalFollowersAdded==0);
+    capped.onEnter();assert(capped.getLivingFollowerCount()==20 && capped.m_totalFollowersAdded==0);
     // Even a large direct spawn request is bounded before reserving memory.
     capped.spawnFollowerCars(std::numeric_limits<int>::max(),{}, {},false);
     assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
@@ -431,30 +487,30 @@ void checkGClear() {
         WallScene scene;input.setG(false);assert(scene.startStage(floor));scene.m_floorIntro.reset();
         scene.addCargo(1);++scene.m_totalCollectibleItemCount;
         auto& cargo=*scene.m_collectibleItems.back();attachMinimum(cargo);scene.deliver(cargo,{-100,0,0});
-        assert(scene.getDeliveredItemCount()==1 && !scene.m_isResult);
+        assert(scene.getDeliveredItemCount()==1 && !scene.isResult());
         if(phase==1) scene.m_floorIntro.start(scene.m_stageSettings.intro);
         if(phase==2) scene.m_exitConfirmationOpen=true;
         const auto time=scene.m_gameTimer.getRemainingMilliseconds();
         input.setG(true);scene.updateControls(1000000);
-        assert(scene.m_isResult && scene.m_isClear && !scene.m_isTitle);
-        assert(std::string(scene.getResultTitle())==EXPECTED_CLEAR && scene.m_resultCollectedItemCount==1);
+        assert(scene.isResult() && scene.isClear() && !scene.isTitle());
+        assert(scene.result.outcome==ResultOutcome::Cleared && scene.result.collectedItems==1);
         assert(!scene.m_floorIntro.isActive() && !scene.m_exitConfirmationOpen);
         assert(scene.m_stageNumber==floor && scene.m_gameTimer.getRemainingMilliseconds()==time);
         input.setG(true);scene.updateControls(1000000);
-        assert(scene.m_isResult && scene.m_isClear && scene.m_resultCollectedItemCount==1);
+        assert(scene.isResult() && scene.isClear() && scene.result.collectedItems==1);
         assert(scene.m_gameTimer.getRemainingMilliseconds()==time);
     }
-    WallScene scene;scene.resetGame();input.setG(false);input.setG(true);scene.updateControls(0);
-    assert(scene.m_isTitle && !scene.m_isResult); // Title ignores G.
-    input.setG(false);scene.startStage(1);scene.m_floorIntro.reset();
+    WallScene scene;scene.resetToTitle();input.setG(false);input.setG(true);scene.updateControls(0);
+    assert(scene.isTitle() && !scene.isResult()); // Title ignores G.
+    input.setG(false);scene.onEnter();scene.m_floorIntro.reset();
     ImGui::GetIO().WantCaptureKeyboard=true;input.setG(true);scene.updateControls(0);
-    assert(!scene.m_isResult); // Editing debug UI must not trigger the shortcut.
+    assert(!scene.isResult()); // Editing debug UI must not trigger the shortcut.
     ImGui::GetIO().WantCaptureKeyboard=false;input.setG(true);scene.updateControls(0);
-    assert(!scene.m_isResult); // Holding a previously captured G does not count as a new press.
+    assert(!scene.isResult()); // Holding a previously captured G does not count as a new press.
     input.setG(false);input.setEnter(true);scene.updateControls(0);
-    assert(scene.m_isResult && !scene.m_isClear);
+    assert(scene.isResult() && !scene.isClear());
     input.setEnter(false);input.setG(true);scene.updateControls(0);
-    assert(scene.m_isResult && !scene.m_isClear); // An existing result is not overwritten.
+    assert(scene.isResult() && !scene.isClear()); // An existing result is not overwritten.
     input.setG(false);
     std::cout<<"G clear shortcut passed: all floors, paused overlays, partial collection, held key, title/result guards and UI capture.\n";
 }
@@ -470,10 +526,10 @@ int main() {
         assert(paused.m_isPaused && paused.m_pauseMenuSelection==0);
         paused.m_pendingTopDownCameraWheelSteps=3;
         pauseInput.setG(true);pauseInput.setDigit(5);paused.updateControls(60000000);
-        assert(paused.m_isPaused && !paused.m_isResult && paused.m_stageNumber==floor);
+        assert(paused.m_isPaused && !paused.isResult() && paused.m_stageNumber==floor);
         assert(paused.m_gameTimer.getRemainingMilliseconds()==remaining);
         assert(paused.m_pendingTopDownCameraWheelSteps==0);
-        assert(!paused.tryFinishGame(true));
+        assert(!paused.finishIfReady(true));
         pauseInput.setG(false);pauseInput.setDigit(-1);
         // Stationary cursor over Continue must not overwrite keyboard selection.
         pauseInput.setMouse(false,640,266);paused.updateControls(0);
@@ -487,7 +543,7 @@ int main() {
         pauseInput.next=true;paused.updateControls(0);pauseInput.next=false;
         assert(paused.m_pauseMenuSelection==0); // S wraps downward.
         pauseInput.setEnter(true);paused.updateControls(5000000);pauseInput.setEnter(false);
-        assert(!paused.m_isPaused && !paused.m_isResult);
+        assert(!paused.m_isPaused && !paused.isResult());
         assert(paused.m_gameTimer.getRemainingMilliseconds()==remaining); // Resume frame consumed.
         // Mouse hover and click share the rendered rectangles. Outside clicks do nothing.
         pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
@@ -497,11 +553,11 @@ int main() {
         assert(paused.m_pauseMenuSelection==2);
         ImGui::GetIO().WantCaptureMouse=true;
         pauseInput.setMouse(true,640,526);paused.updateControls(0);
-        assert(paused.m_isPaused && !paused.m_isTitle);
+        assert(paused.m_isPaused && !paused.isTitle());
         ImGui::GetIO().WantCaptureMouse=false;
         pauseInput.setMouse(false,640,266);paused.updateControls(0);
         pauseInput.setMouse(true,640,266);paused.updateControls(0);
-        assert(!paused.m_isPaused && !paused.m_isResult);
+        assert(!paused.m_isPaused && !paused.isResult());
         pauseInput.setMouse(false,0,0);
         // Esc resumes without advancing time or releasing the pending game action.
         pauseInput.escape=true;paused.updateControls(0);paused.updateControls(0);pauseInput.escape=false;
@@ -523,7 +579,7 @@ int main() {
         pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
         pauseInput.next=true;paused.updateControls(0);pauseInput.next=false;
         pauseInput.setEnter(true);paused.updateControls(90000000);pauseInput.setEnter(false);
-        assert(!paused.m_isPaused && !paused.m_isTitle && !paused.m_isResult && paused.m_stageNumber==4);
+        assert(!paused.m_isPaused && !paused.isTitle() && !paused.isResult() && paused.m_stageNumber==4);
         assert(paused.getLivingFollowerCount()==27 && paused.m_totalFollowersAdded==7);
         assert(paused.m_stageReflection==reflection && paused.getDeliveredItemCount()==0);
         assert(paused.m_floorIntro.isActive() && paused.m_gameTimer.getRemainingMilliseconds()==300000);
@@ -536,15 +592,18 @@ int main() {
         paused.m_floorIntro.reset();paused.m_exitConfirmationOpen=true;
         pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
         paused.updateControls(10000000);assert(paused.m_exitConfirmationOpen && paused.m_isPaused);
-        // Mouse title action resets the whole run and cannot also start gameplay.
+        // The title action stops gameplay. The next start resets the run to floor one.
         pauseInput.setMouse(true,640,526);paused.updateControls(10000000);pauseInput.setMouse(false,0,0);
-        assert(paused.m_isTitle && !paused.m_isPaused && paused.m_stageNumber==1);
+        assert(paused.isTitle() && paused.m_stageNumber==4);
+        pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
+        assert(paused.isTitle());
+        pauseInput.setEnter(true);paused.updateControls(0);pauseInput.setEnter(false);
+        assert(!paused.isTitle() && !paused.m_isPaused && paused.m_stageNumber==1);
         assert(paused.getLivingFollowerCount()==20 && paused.m_totalFollowersAdded==0);
+        paused.m_floorIntro.reset();
+        assert(paused.finishIfReady(true));
         pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
-        assert(paused.m_isTitle && !paused.m_isPaused);
-        paused.m_isTitle=false;paused.m_isResult=true;
-        pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
-        assert(paused.m_isResult && !paused.m_isPaused);
+        assert(paused.isResult());
     }
 
     checkGClear();
@@ -553,9 +612,9 @@ int main() {
     {
         WallScene healthScene;healthScene.startStage(1);healthScene.m_floorIntro.reset();
         healthScene.m_player->takeContactDamage(10);
-        assert(healthScene.tryFinishGame() && healthScene.m_isResult && !healthScene.m_isClear);
-        assert(std::string(healthScene.getResultTitle())==EXPECTED_GAME_OVER);
-        healthScene.resetGame();assert(healthScene.m_player->getHealth()==10);
+        assert(healthScene.finishIfReady() && healthScene.isResult() && !healthScene.isClear());
+        assert(healthScene.result.outcome==ResultOutcome::GameOver);
+        healthScene.onEnter();assert(healthScene.m_player->getHealth()==10);
     }
     const int normalRequired = CollectibleItem::getSettings().requiredFollowerCount;
     const int enemyRequired = ENEMY_REQUIRED;
@@ -632,8 +691,7 @@ int main() {
     // The denominator includes future cargo from enemies from the start.
     scene.resetProgress(7, 5);
     assert(scene.m_totalCollectibleItemCount == 12 && scene.getDeliveredItemCount() == 0);
-    assert(scene.m_isTitle && !scene.m_isResult && !scene.tryFinishGame());
-    scene.m_isTitle = false;
+    assert(!scene.isResult() && !scene.finishIfReady());
     scene.m_gameTimer.start();
     scene.m_gameTimer.updateMicroseconds(1000000);
     const auto beforeDeliveries = scene.m_gameTimer.getRemainingMilliseconds();
@@ -642,13 +700,13 @@ int main() {
     auto lockedPose = scene.m_player->getSRT();
     lockedPose.pos = scene.m_stageExitPosition;
     scene.m_player->setSRT(lockedPose);
-    assert(scene.isPlayerTouchingStageExit() && !scene.tryFinishGame());
+    assert(scene.isPlayerTouchingStageExit() && !scene.finishIfReady());
     lockedPose.pos = scene.m_playerRespawnPosition;
     scene.m_player->setSRT(lockedPose);
     auto& first = *scene.m_collectibleItems.front();
     assert(first.tryAttachFollower(0));
     scene.deliver(first, {-100,0,0}); // Too few carriers: still 0/12.
-    assert(scene.getDeliveredItemCount() == 0 && !scene.m_isResult);
+    assert(scene.getDeliveredItemCount() == 0 && !scene.isResult());
     for (int f = 1; f < first.getRequiredFollowerCount(); ++f) assert(first.tryAttachFollower(f));
     scene.deliver(first, {}); // Transport started, but not home yet.
     assert(scene.getDeliveredItemCount() == 0);
@@ -661,45 +719,45 @@ int main() {
         auto& item = *scene.m_collectibleItems[i];
         attachMinimum(item, 1);
         scene.deliver(item, {-100,0,0});
-        assert(scene.getDeliveredItemCount() == i + 1 && !scene.m_isResult);
+        assert(scene.getDeliveredItemCount() == i + 1 && !scene.isResult());
         scene.deliver(item, {}); // Repeated frames must not increment progress again.
         assert(scene.getDeliveredItemCount() == i + 1);
         assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries + (i + 1) * bonusMilliseconds);
         assert(scene.m_deliveryRewardNotice.seconds()==(i+1)*Timer::getSettings().deliveryBonusSeconds);
         assert(scene.m_deliveryRewardNotice.followers()==(i+1)*normalRequired);
     }
-    assert(scene.getDeliveredItemCount() == 7 && !scene.tryFinishGame());
+    assert(scene.getDeliveredItemCount() == 7 && !scene.finishIfReady());
     for (int i = 0; i < 5; ++i) {
         scene.addCargo(enemyRequired); // Defeat spawns cargo; total stays 12.
         assert(scene.m_totalCollectibleItemCount == 12);
         assert(scene.getDeliveredItemCount() == static_cast<size_t>(7 + i));
-        assert(!scene.tryFinishGame()); // Defeating the final enemy alone is not clear.
+        assert(!scene.finishIfReady()); // Defeating the final enemy alone is not clear.
         auto& item = *scene.m_collectibleItems.back();
         attachMinimum(item, 1);
         scene.deliver(item, {-100,0,0});
         assert(scene.getDeliveredItemCount() == static_cast<size_t>(8 + i));
-        assert(!scene.m_isResult); // Full delivery only unlocks the exit.
+        assert(!scene.isResult()); // Full delivery only unlocks the exit.
     }
-    assert(scene.isStageExitUnlocked() && !scene.tryFinishGame());
+    assert(scene.isStageExitUnlocked() && !scene.finishIfReady());
     const auto finalStagePose = scene.m_player->getSRT();
     auto exitPose = finalStagePose; exitPose.pos = scene.m_stageExitPosition;
     const float playerRadius = scene.getPlayerFootprint().radius;
     exitPose.pos.x += scene.m_stageExitRadius + playerRadius + .02f;
     scene.m_player->setSRT(exitPose);
-    assert(!scene.isPlayerTouchingStageExit() && !scene.tryFinishGame());
+    assert(!scene.isPlayerTouchingStageExit() && !scene.finishIfReady());
     scene.m_playerCollisionScale=WallScene::DEFAULT_PLAYER_MODEL_SCALE*1.5f;
     assert(scene.isPlayerTouchingStageExit());
     scene.m_playerCollisionScale=WallScene::DEFAULT_PLAYER_MODEL_SCALE;
     exitPose.pos.x -= .03f;
     scene.m_player->setSRT(exitPose);
-    assert(scene.isPlayerTouchingStageExit() && scene.tryFinishGame());
-    assert(scene.m_isClear && scene.m_resultCollectedItemCount == 12);
+    assert(scene.isPlayerTouchingStageExit() && scene.finishIfReady());
+    assert(scene.isClear() && scene.result.collectedItems == 12);
     assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries + 12 * bonusMilliseconds);
-    assert(std::string(scene.getResultTitle()) == EXPECTED_CLEAR);
+    assert(scene.result.outcome==ResultOutcome::Cleared);
     assert(!scene.m_gameTimer.hasExpired()); // Full collection ends the game early.
     assert(scene.m_followerCars.size() == fullMapFollowers); // Last delivery's reward was applied.
-    const auto resultCount = scene.m_resultCollectedItemCount;
-    assert(scene.tryFinishGame() && scene.m_resultCollectedItemCount == resultCount);
+    const auto resultCount = scene.result.collectedItems;
+    assert(scene.finishIfReady() && scene.result.collectedItems == resultCount);
 
     // All five floors: collection unlocks the goal; only floor 5 finishes the run.
     WallScene nextStage;
@@ -707,11 +765,10 @@ int main() {
     auto& controls=CInputManager::GetInstance();
     const size_t itemCounts[]{1,4,6,7,4}, enemyCounts[]{1,0,6,5,6};
     for(const int casualties:{0,2}) {
-        nextStage.resetGame();assert(nextStage.m_isTitle);
-        assert(nextStage.startStage(1));
+        nextStage.onEnter();
         size_t living=20, addedTotal=0;
         for(int floor=1;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) {
-            assert(nextStage.m_stageNumber==floor && !nextStage.m_isResult);
+            assert(nextStage.m_stageNumber==floor && !nextStage.isResult());
             assert(nextStage.getLivingFollowerCount()==living && nextStage.m_totalFollowersAdded==addedTotal);
             assert(nextStage.getDeliveredItemCount()==0);
             assert(nextStage.m_totalCollectibleItemCount==itemCounts[floor-1]+enemyCounts[floor-1]);
@@ -720,7 +777,7 @@ int main() {
             controls.setEnter(false);nextStage.updateControls(2200000);
             assert(!nextStage.m_floorIntro.isActive());
             auto pose=nextStage.m_player->getSRT();pose.pos=nextStage.m_stageExitPosition;nextStage.m_player->setSRT(pose);
-            assert(!nextStage.tryFinishGame());
+            assert(!nextStage.finishIfReady());
             pose.pos=nextStage.m_playerRespawnPosition;nextStage.m_player->setSRT(pose);
             const auto livingBeforeDeliveries=living;
             for(size_t i=0;i<itemCounts[floor-1];++i) {
@@ -737,13 +794,13 @@ int main() {
             assert(nextStage.m_totalFollowersAdded==addedTotal);
             assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000+
                 (itemCounts[floor-1]+enemyCounts[floor-1])*bonusMilliseconds);
-            assert(!nextStage.tryFinishGame()); // Collection alone never advances a floor.
+            assert(!nextStage.finishIfReady()); // Collection alone never advances a floor.
             for(int i=0;i<casualties;++i) nextStage.m_followerCars[i*2].reset();
             living-=casualties;
             pose.pos=nextStage.m_stageExitPosition;nextStage.m_player->setSRT(pose);
-            assert(nextStage.tryFinishGame());
-            if(floor==WallScene::FINAL_STAGE_NUMBER) {assert(nextStage.m_isClear && nextStage.m_isResult);break;}
-            assert(nextStage.m_exitConfirmationOpen && !nextStage.m_isResult);
+            assert(nextStage.finishIfReady());
+            if(floor==WallScene::FINAL_STAGE_NUMBER) {assert(nextStage.isClear() && nextStage.isResult());break;}
+            assert(nextStage.m_exitConfirmationOpen && !nextStage.isResult());
             const auto remaining=nextStage.m_gameTimer.getRemainingMilliseconds();
             controls.setMouse(true,10,10);nextStage.updateControls(1000000);
             assert(nextStage.m_exitConfirmationOpen && nextStage.m_gameTimer.getRemainingMilliseconds()==remaining);
@@ -756,9 +813,9 @@ int main() {
             }
             nextStage.updateControls(1000000);controls.setEnter(false);controls.setMouse(false,640,480);
             assert(!nextStage.m_exitConfirmationOpen && nextStage.m_stageNumber==floor);
-            assert(!nextStage.tryFinishGame());
-            pose.pos=nextStage.m_playerRespawnPosition;nextStage.m_player->setSRT(pose);nextStage.tryFinishGame();
-            pose.pos=nextStage.m_stageExitPosition;nextStage.m_player->setSRT(pose);assert(nextStage.tryFinishGame());
+            assert(!nextStage.finishIfReady());
+            pose.pos=nextStage.m_playerRespawnPosition;nextStage.m_player->setSRT(pose);nextStage.finishIfReady();
+            pose.pos=nextStage.m_stageExitPosition;nextStage.m_player->setSRT(pose);assert(nextStage.finishIfReady());
             if(casualties==0) controls.setMouse(true,640,360); else controls.setEnter(true);
             nextStage.updateControls(1000000);
             controls.setMouse(false,640,360);controls.setEnter(casualties!=0);
@@ -776,7 +833,7 @@ int main() {
         confirm.deliver(item,{-100,0,0});
         auto pose=confirm.m_player->getSRT();pose.pos=confirm.m_stageExitPosition;confirm.m_player->setSRT(pose);
         controls.setEnter(false);controls.setMouse(false,640,360);
-        assert(confirm.tryFinishGame() && confirm.m_exitConfirmationOpen && confirm.m_exitConfirmationProceed);
+        assert(confirm.finishIfReady() && confirm.m_exitConfirmationOpen && confirm.m_exitConfirmationProceed);
         const auto remaining=confirm.m_gameTimer.getRemainingMilliseconds();
         controls.cancel=true;confirm.updateControls(1000000);controls.cancel=false;
         assert(confirm.m_exitConfirmationOpen && confirm.m_exitConfirmationProceed); // N no longer dismisses.
@@ -797,10 +854,10 @@ int main() {
         assert(confirm.m_exitConfirmationOpen && !confirm.m_exitConfirmationProceed);
         controls.setMouse(false,640,360);ImGui::GetIO().WantCaptureMouse=false;
         controls.setEnter(true);confirm.updateControls(1000000);controls.setEnter(false);
-        assert(!confirm.m_exitConfirmationOpen && confirm.m_stageNumber==floor && !confirm.m_isResult);
-        assert(!confirm.tryFinishGame()); // Remain on the circle after selecting Back.
-        pose.pos=confirm.m_playerRespawnPosition;confirm.m_player->setSRT(pose);confirm.tryFinishGame();
-        pose.pos=confirm.m_stageExitPosition;confirm.m_player->setSRT(pose);assert(confirm.tryFinishGame());
+        assert(!confirm.m_exitConfirmationOpen && confirm.m_stageNumber==floor && !confirm.isResult());
+        assert(!confirm.finishIfReady()); // Remain on the circle after selecting Back.
+        pose.pos=confirm.m_playerRespawnPosition;confirm.m_player->setSRT(pose);confirm.finishIfReady();
+        pose.pos=confirm.m_stageExitPosition;confirm.m_player->setSRT(pose);assert(confirm.finishIfReady());
         assert(confirm.m_exitConfirmationProceed); // Every fresh confirmation starts on Proceed.
         controls.setMouse(false,640,480);confirm.updateControls(0);assert(!confirm.m_exitConfirmationProceed);
         controls.setMouse(false,640,360);confirm.updateControls(0);assert(confirm.m_exitConfirmationProceed);
@@ -808,24 +865,24 @@ int main() {
         controls.setEnter(true);confirm.updateControls(1000000);
         assert(confirm.m_stageNumber==floor+1 && confirm.getLivingFollowerCount()==living);
         controls.setEnter(true);confirm.updateControls(0);controls.setEnter(false);
-        assert(confirm.m_floorIntro.isActive() && !confirm.m_isResult);
+        assert(confirm.m_floorIntro.isActive() && !confirm.isResult());
     }
     std::cout<<"Exit confirmation passed: W/S wrap, selected Enter action, mouse, N removal, UI capture, pause and all floor transitions.\n";
     // Debug digits are edge-triggered, reset stage state, and are ignored by title/result/UI input.
-    nextStage.resetGame();controls.setDigit(3);nextStage.updateControls(0);
-    assert(nextStage.m_isTitle && nextStage.m_stageNumber==1);
-    controls.setDigit(-1);nextStage.startStage(1);
+    nextStage.resetToTitle();controls.setDigit(3);nextStage.updateControls(0);
+    assert(nextStage.isTitle());
+    controls.setDigit(-1);nextStage.onEnter();
     controls.setDigit(0);nextStage.updateControls(0);
     assert(nextStage.m_stageNumber==0 && !nextStage.m_floorIntro.isActive());
-    assert(nextStage.getLivingFollowerCount()==20 && !nextStage.m_isResult);
+    assert(nextStage.getLivingFollowerCount()==20 && !nextStage.isResult());
     assert(!nextStage.isStageExitUnlocked());
     const auto testTime=nextStage.m_gameTimer.getRemainingMilliseconds();
     controls.setDigit(-1);nextStage.updateControls(600000000);
-    assert(!nextStage.m_isResult && !nextStage.m_exitConfirmationOpen);
+    assert(!nextStage.isResult() && !nextStage.m_exitConfirmationOpen);
     assert(nextStage.m_gameTimer.getRemainingMilliseconds()==testTime);
     // Explicit Enter still opens the result; a restart returns to normal floor 1.
-    controls.setEnter(true);nextStage.updateControls(0);assert(nextStage.m_isResult);
-    controls.setEnter(false);nextStage.resetGame();nextStage.startStage(1);
+    controls.setEnter(true);nextStage.updateControls(0);assert(nextStage.isResult());
+    controls.setEnter(false);nextStage.onEnter();
     for(int digit:{5,4,2,3,1,2}) {
         nextStage.m_exitConfirmationOpen=true;
         nextStage.m_followerCars[0].reset();nextStage.m_gameTimer.updateMicroseconds(10000000);
@@ -841,50 +898,49 @@ int main() {
     assert(nextStage.m_stageNumber==2);
     ImGui::GetIO().WantCaptureKeyboard=false;controls.setDigit(-1);controls.setDigit(6);nextStage.updateControls(0);
     assert(nextStage.m_stageNumber==2);
-    controls.setDigit(-1);nextStage.m_isResult=true;controls.setDigit(1);nextStage.updateControls(0);
-    assert(nextStage.m_stageNumber==2 && nextStage.m_isResult);
+    controls.setDigit(-1);assert(nextStage.finishIfReady(true));
+    controls.setDigit(1);nextStage.updateControls(0);
+    assert(nextStage.m_stageNumber==2 && nextStage.isResult());
     controls.setDigit(-1);
-    nextStage.resetGame();
+    nextStage.onEnter();
     assert(nextStage.m_stageNumber == 1 && nextStage.getLivingFollowerCount() == 20);
     assert(nextStage.m_totalCollectibleItemCount == 2 && nextStage.getDeliveredItemCount() == 0);
     // Full collection does not protect the player from time running out en route to the exit.
-    nextStage.resetProgress(1, 0); nextStage.m_isTitle = false; nextStage.m_gameTimer.start();
+    nextStage.resetProgress(1, 0); nextStage.m_gameTimer.start();
     auto& lateCargo = *nextStage.m_collectibleItems.front();
     attachMinimum(lateCargo);
     nextStage.deliver(lateCargo, {-100,0,0});
-    assert(nextStage.isStageExitUnlocked() && !nextStage.m_isResult);
+    assert(nextStage.isStageExitUnlocked() && !nextStage.isResult());
     nextStage.m_gameTimer.updateMicroseconds(nextStage.m_gameTimer.getRemainingMilliseconds() * 1000);
     auto latePose = nextStage.m_player->getSRT(); latePose.pos = nextStage.m_stageExitPosition;
     nextStage.m_player->setSRT(latePose);
-    assert(nextStage.tryFinishGame() && !nextStage.m_isClear);
-    assert(std::string(nextStage.getResultTitle()) == EXPECTED_TIME_UP);
+    assert(nextStage.finishIfReady() && !nextStage.isClear());
+    assert(nextStage.result.outcome==ResultOutcome::TimeUp);
 
     // Restart clears progress/outcome as well as rewards and the timer.
     scene.resetProgress(7, 5);
-    assert(scene.m_isTitle && !scene.m_isResult && !scene.m_isClear);
+    assert(!scene.isResult() && !scene.isClear());
     assert(!scene.m_floorIntro.isActive());
-    assert(scene.m_resultCollectedItemCount == 0 && scene.getDeliveredItemCount() == 0);
+    assert(scene.result.collectedItems == 0 && scene.getDeliveredItemCount() == 0);
     assert(scene.m_totalCollectibleItemCount == 12 && scene.m_gameTimer.getDisplayText() == Timer().getDisplayText());
     assert(scene.m_followerCars.size() == WallScene::FOLLOWER_CAR_INITIAL_COUNT);
-    scene.m_isTitle = false;
     scene.m_gameTimer.start();
     auto& timeoutCargo = *scene.m_collectibleItems.front();
     attachMinimum(timeoutCargo);
     scene.deliver(timeoutCargo, {-100,0,0});
     scene.m_gameTimer.updateMicroseconds(scene.m_gameTimer.getRemainingMilliseconds() * 1000);
-    assert(scene.tryFinishGame() && scene.m_isResult && !scene.m_isClear);
-    assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 12);
-    assert(std::string(scene.getResultTitle()) == EXPECTED_TIME_UP);
+    assert(scene.finishIfReady() && scene.isResult() && !scene.isClear());
+    assert(scene.result.collectedItems == 1 && scene.m_totalCollectibleItemCount == 12);
+    assert(scene.result.outcome==ResultOutcome::TimeUp);
 
     // Title remains idle even when no followers are present yet.
-    scene.resetProgress(7, 5);
+    scene.resetToTitle();
     for (auto& car : scene.m_followerCars) car.reset();
     scene.checkAfterGameplay();
-    assert(!scene.m_isResult);
+    assert(!scene.isResult());
 
     // Finish a delivery, then lose every car including those earned as rewards.
     scene.resetProgress(7, 5);
-    scene.m_isTitle = false;
     scene.m_gameTimer.start();
     auto& wipeoutCargo = *scene.m_collectibleItems.front();
     attachMinimum(wipeoutCargo);
@@ -898,27 +954,26 @@ int main() {
         survivor.isThrown = mode == 1;
         survivor.attachedCollectibleIndex = mode == 2 ? 1 : -1;
         scene.checkAfterGameplay();
-        assert(scene.getLivingFollowerCount() == 1 && !scene.m_isResult);
+        assert(scene.getLivingFollowerCount() == 1 && !scene.isResult());
     }
     scene.m_followerCars.back().reset();
     scene.checkAfterGameplay(); // Same completion call as the end of WallScene::update.
     assert(scene.getLivingFollowerCount() == 0 && !scene.m_followerCars.empty());
-    assert(scene.m_isResult && !scene.m_isClear && !scene.m_gameTimer.hasExpired());
-    assert(std::string(scene.getResultTitle()) == EXPECTED_GAME_OVER);
-    assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 12);
-    assert(scene.tryFinishGame() && scene.m_resultCollectedItemCount == 1);
+    assert(scene.isResult() && !scene.isClear() && !scene.m_gameTimer.hasExpired());
+    assert(scene.result.outcome==ResultOutcome::GameOver);
+    assert(scene.result.collectedItems == 1 && scene.m_totalCollectibleItemCount == 12);
+    assert(scene.finishIfReady() && scene.result.collectedItems == 1);
 
     scene.resetProgress(7, 5);
-    assert(scene.getLivingFollowerCount() == 20 && !scene.m_isResult && !scene.m_isClear);
+    assert(scene.getLivingFollowerCount() == 20 && !scene.isResult() && !scene.isClear());
     assert(scene.m_gameTimer.getDisplayText() == Timer().getDisplayText() && scene.getDeliveredItemCount() == 0);
 
     // An empty/uninitialized map must not immediately clear with 0/0.
     scene.resetProgress(0, 0);
-    scene.m_isTitle = false;
     scene.m_gameTimer.start();
-    assert(!scene.tryFinishGame());
+    assert(!scene.finishIfReady());
     scene.m_gameTimer.updateMicroseconds(scene.m_gameTimer.getRemainingMilliseconds() * 1000);
-    assert(scene.tryFinishGame() && !scene.m_isClear);
+    assert(scene.finishIfReady() && !scene.isClear());
 
     // A fresh left click skips each phase on every floor without advancing gameplay that frame.
     {
@@ -934,113 +989,110 @@ int main() {
             skipInput.setMouse(true,100,100);
             scene.updateControls(500000);
             assert(!scene.m_floorIntro.isActive() && scene.m_floorIntro.opacity()==0);
-            assert(!scene.m_isResult && !scene.m_isTitle && scene.m_gameTimer.getRemainingMilliseconds()==300000);
+            assert(!scene.isResult() && !scene.isTitle() && scene.m_gameTimer.getRemainingMilliseconds()==300000);
             skipInput.setMouse(true,100,100);
             scene.updateControls(1000000);
             assert(scene.m_gameTimer.getRemainingMilliseconds()==299000);
             skipInput.setMouse(false,100,100);
         }
         // Entering the first floor from the title uses the same skip behavior.
-        scene.resetGame();skipInput.setEnter(true);scene.updateControls(0);skipInput.setEnter(false);
+        scene.resetToTitle();skipInput.setEnter(true);scene.updateControls(0);skipInput.setEnter(false);
         assert(scene.m_floorIntro.isActive());
         skipInput.setMouse(true,100,100);scene.updateControls(16667);
-        assert(!scene.m_floorIntro.isActive() && !scene.m_isResult);
+        assert(!scene.m_floorIntro.isActive() && !scene.isResult());
         skipInput.setMouse(false,100,100);
     }
 
     // Run the real title/result guards and gameplay completion block with edge-triggered Enter.
-    scene.resetGame();
+    scene.resetToTitle();
     auto& input = CInputManager::GetInstance();
     input.setEnter(true);
     scene.updateControls(16667);
-    assert(!scene.m_isTitle && !scene.m_isResult); // Starting Enter must not also end the game.
+    assert(!scene.isTitle() && !scene.isResult()); // Starting Enter must not also end the game.
     input.setEnter(true);
     scene.updateControls(16667);
-    assert(!scene.m_isResult); // Holding the starting Enter continues gameplay.
+    assert(!scene.isResult()); // Holding the starting Enter continues gameplay.
     input.setEnter(false);
     scene.updateControls(16667);
     assert(scene.m_floorIntro.isActive());
     assert(scene.m_gameTimer.getRemainingMilliseconds()==300000);
     input.setEnter(true); // Ignore a fresh Enter during the intro too.
     scene.updateControls(16667);
-    assert(!scene.m_isResult && scene.m_floorIntro.isActive());
+    assert(!scene.isResult() && scene.m_floorIntro.isActive());
     input.setEnter(false);
     scene.updateControls(2200000);
-    assert(!scene.m_floorIntro.isActive() && !scene.m_isResult);
+    assert(!scene.m_floorIntro.isActive() && !scene.isResult());
     assert(scene.m_gameTimer.getRemainingMilliseconds()==300000);
     auto& manualCargo = *scene.m_collectibleItems.front();
     attachMinimum(manualCargo);
     scene.deliver(manualCargo, {-100,0,0});
     input.setEnter(true);
     scene.updateControls(16667);
-    assert(scene.m_isResult && !scene.m_isClear && !scene.m_gameTimer.hasExpired());
-    assert(scene.m_resultCollectedItemCount == 1 && scene.m_totalCollectibleItemCount == 2);
-    assert(std::string(scene.getResultTitle()) == "FINISHED");
+    assert(scene.isResult() && !scene.isClear() && !scene.m_gameTimer.hasExpired());
+    assert(scene.result.collectedItems == 1 && scene.result.totalItems == 2);
+    assert(scene.result.remainingTime == scene.m_gameTimer.getDisplayText());
+    assert(scene.result.followersAdded == scene.m_totalFollowersAdded);
+    assert(scene.result.outcome==ResultOutcome::Finished);
     const auto stoppedTime = scene.m_gameTimer.getRemainingMilliseconds();
     for (int frame = 0; frame < 3; ++frame) {
         input.setEnter(true);
         scene.updateControls(1000000);
-        assert(scene.m_isResult && !scene.m_isTitle);
+        assert(scene.isResult() && !scene.isTitle());
         assert(scene.m_gameTimer.getRemainingMilliseconds() == stoppedTime);
     }
     input.setEnter(false);
     scene.updateControls(16667);
-    assert(scene.m_isResult);
+    assert(scene.isResult());
     input.setEnter(true);
     scene.updateControls(16667);
-    assert(scene.m_isTitle && !scene.m_isResult && !scene.m_isClear);
-    assert(!scene.m_floorIntro.isActive());
-    assert(scene.getLivingFollowerCount() == 20 && scene.getDeliveredItemCount() == 0);
-    assert(scene.m_gameTimer.getDisplayText() == Timer().getDisplayText());
+    assert(scene.isTitle() && !scene.isResult());
+    assert(scene.getDeliveredItemCount() == 1 && scene.m_gameTimer.getRemainingMilliseconds() == stoppedTime);
     input.setEnter(true);
     scene.updateControls(1000000);
-    assert(scene.m_isTitle && !scene.m_isResult); // Returning Enter must not restart immediately.
+    assert(scene.isTitle() && !scene.isResult()); // Returning Enter must not restart immediately.
     input.setEnter(false);
     scene.updateControls(16667);
     input.setEnter(true);
     scene.updateControls(16667);
-    assert(!scene.m_isTitle && !scene.m_isResult);
+    assert(!scene.isTitle() && !scene.isResult());
+    assert(scene.m_stageNumber == 1 && scene.m_floorIntro.isActive());
+    assert(scene.getLivingFollowerCount() == 20 && scene.getDeliveredItemCount() == 0);
+    assert(scene.m_gameTimer.getDisplayText() == Timer().getDisplayText());
 
-
-    // Corpse activation uses only gameplay time; title, intro, confirmation and results all pause it.
+    // Corpse activation uses only gameplay time; the intro and confirmation pause it.
     {
-        WallScene paused;paused.resetProgress(0,0);
+        WallScene paused;paused.onEnter();paused.m_floorIntro.reset();
         auto corpse=std::make_unique<CollectibleItem>(&paused,3,CollectibleItem::VisualType::DefeatedEnemy,1000000);
         corpse->init();auto& delayed=*corpse;paused.m_collectibleItems.push_back(std::move(corpse));
         paused.m_totalCollectibleItemCount=1;
         input.setEnter(false);input.setDigit(-1);input.setMouse(false,0,0);
-        paused.updateControls(5000000);assert(delayed.isTransportLocked());
-        input.setEnter(true);paused.updateControls(0);input.setEnter(false);
+        paused.m_floorIntro.start(paused.m_stageSettings.intro);
         paused.updateControls(5000000);assert(delayed.isTransportLocked() && !paused.m_floorIntro.isActive());
         paused.m_exitConfirmationOpen=true;paused.updateControls(5000000);assert(delayed.isTransportLocked());
         paused.m_exitConfirmationOpen=false;
         paused.updateControls(999999);assert(delayed.isTransportLocked() && !delayed.tryAttachFollower(0));
-        paused.m_isResult=true;paused.updateControls(5000000);assert(delayed.isTransportLocked());
-        paused.m_isResult=false;paused.updateControls(1);assert(delayed.isAcceptingFollowers());
+        assert(paused.finishIfReady(true) && paused.isResult());
+        paused.updateControls(5000000);assert(delayed.isTransportLocked());
     }
 
     std::cout << "Delivery/progress checks passed: minimum counts, overstaffing, one-time rewards, "
                  "cancel/reconnect, growth using configured rewards, preserved states, base spawns and restart.\n";
     std::cout << "Collection results passed: fixed 12-item total, 0/12 through 12/12, "
                  "unlocked exit contact, timeout, last-follower game over, manual Enter finish, held keys, "
-                 "result labels, restart and empty-map guard.\n";
+                 "result data, restart and empty-map guard.\n";
 }
 '''
 
 enemy_source = (root / "gameobject/enemy.cpp").read_text(encoding="utf-8-sig")
 enemy_required = re.search(r"(\d+),\s*// defeatedCollectibleRequiredFollowerCount:", enemy_source)[1]
 harness = harness.replace("ENEMY_REQUIRED", enemy_required)
-labels = re.findall(r'"(?:[^"\\]|\\.)*"', result_title)
-for marker, value in zip(("EXPECTED_CLEAR", "EXPECTED_GAME_OVER", "EXPECTED_TIME_UP"), labels):
-    harness = harness.replace(marker, value)
-
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "REWARD_LAUNCH_DURATION_MICROSECONDS",
      "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
      "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim",
      "DEFAULT_PLAYER_MODEL_SCALE", "m_playerCollisionScale",
-     "m_collectibleItems", "m_isTitle", "m_isResult", "m_isClear", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
-     "m_totalCollectibleItemCount", "m_resultCollectedItemCount", "m_totalFollowersAdded"))
+     "m_collectibleItems", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
+     "m_totalCollectibleItemCount", "m_totalFollowersAdded"))
 state_declarations += "\n    using StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")
 state_declarations += "\n" + block(header, "struct FollowerCarState") + ";\n"
 state_declarations += "\n".join(declaration(name) for name in ("m_followerCarStates", "m_followerAvoidSides"))
@@ -1048,8 +1100,7 @@ for marker, code in {"PLAYER_HEALTH_CODE": player_health_logic(), "CONFIRM_BUTTO
                      "MINIMUM": minimum, "DELIVERY": delivery, "SPAWN": spawn,
                      "RESET_PROGRESS": reset_progress, "RESET_TOTAL": reset_total,
                      "FINISH_UPDATE": finish_update, "PROGRESS_METHODS": progress_methods,
-                     "RESULT_TITLE": result_title, "RESULT_INPUT": result_input,
-                     "TITLE_INPUT": title_input, "GAME_INPUT": game_input}.items():
+                     "SCENE_INPUT": scene_input, "GAME_INPUT": game_input}.items():
     harness = harness.replace("\n" + marker + "\n", "\n" + code + "\n")
 
 with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
@@ -1057,7 +1108,8 @@ with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
     (directory / "gameobject").mkdir()
     (directory / "system").mkdir()
     (directory / "scene").mkdir()
-    (directory / "scene/Stage.h").write_bytes((root / "scene/Stage.h").read_bytes())
+    for filename in ("Stage.h", "ResultScene.h"):
+        (directory / "scene" / filename).write_bytes((root / "scene" / filename).read_bytes())
     (directory / "gameobject/gameobject.h").write_text(engine + player_capsule_types())
     for name in ("IScene.h", "commontypes.h"):
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')

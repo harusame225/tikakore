@@ -1,40 +1,52 @@
-#include	"scenemanager.h"
-#include	"SceneClassFactory.h"
-
-// “o˜^‚³‚ê‚Ä‚¢‚éƒV[ƒ“‚ð‘S‚Ä”jŠü‚·‚é
-void SceneManager::Dispose() 
-{
-	// “o˜^‚³‚ê‚Ä‚¢‚é‚·‚×‚ÄƒV[ƒ“‚ÌI—¹ˆ—
-	for (auto& s : m_scenes) 
-	{
-		s.second->dispose();
-	}
-
-	m_scenes.clear();
-	m_currentSceneName.clear();
-}
-
-void SceneManager::SetCurrentScene(std::string currentscenename) 
-{
-	m_currentSceneName = currentscenename;
-	auto obj = SceneClassFactory::getInstance().create(currentscenename);
-	obj->init();
-	m_scenes[m_currentSceneName] = std::move(obj);
-}
+ï»¿#include "scenemanager.h"
+#include "SceneClassFactory.h"
+#include <utility>
 
 void SceneManager::Init()
 {
 }
 
-void SceneManager::Draw(uint64_t deltatime)
+void SceneManager::Dispose()
 {
+	m_pendingScene = nullptr;
+	m_currentScene = nullptr;
+	for (auto& scene : m_scenes)
+		scene.second->dispose();
+	m_scenes.clear();
+}
 
-	// Œ»Ý‚ÌƒV[ƒ“‚ð•`‰æ
-	m_scenes[m_currentSceneName]->draw(deltatime);
+IScene* SceneManager::SetCurrentScene(std::string sceneName)
+{
+	auto entry = m_scenes.find(sceneName);
+	if (entry == m_scenes.end())
+	{
+		// ãƒ¡ãƒƒã‚·ãƒ¥ã‚„æç”»ãƒªã‚½ãƒ¼ã‚¹ã‚’å†å…¥å ´æ™‚ã«èª­ã¿ç›´ã•ãªã„ã‚ˆã†ã€åˆå›žã ã‘åˆæœŸåŒ–ã™ã‚‹ã€‚
+		auto scene = SceneClassFactory::getInstance().create(sceneName);
+		if (!scene) return nullptr;
+		scene->init();
+		entry = m_scenes.emplace(std::move(sceneName), std::move(scene)).first;
+	}
+
+	m_pendingScene = entry->second.get();
+	if (!m_currentScene) applySceneChange();
+	return entry->second.get();
+}
+
+void SceneManager::applySceneChange()
+{
+	if (!m_pendingScene) return;
+	m_currentScene = std::exchange(m_pendingScene, nullptr);
+	m_currentScene->onEnter();
 }
 
 void SceneManager::Update(uint64_t deltatime)
 {
-	// Œ»Ý‚ÌƒV[ƒ“‚ðXV
-	m_scenes[m_currentSceneName]->update(deltatime);
+	// åŒã˜ãƒ•ãƒ¬ãƒ¼ãƒ ã®ã‚­ãƒ¼å…¥åŠ›ã‚’2ã¤ã®ã‚·ãƒ¼ãƒ³ã§å‡¦ç†ã—ãªã„ã€‚
+	if (m_currentScene) m_currentScene->update(deltatime);
+	applySceneChange();
+}
+
+void SceneManager::Draw(uint64_t deltatime)
+{
+	if (m_currentScene) m_currentScene->draw(deltatime);
 }
