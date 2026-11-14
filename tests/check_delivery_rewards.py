@@ -53,9 +53,7 @@ for marker in ("void WallScene::updateRewardLaunches(", "SRT WallScene::getFollo
     progress_methods += "\n" + block(scene, marker)
 update = block(scene, "void WallScene::update(")
 result_source = (root / "scene/ResultScene.cpp").read_text(encoding="utf-8-sig")
-title_source = (root / "scene/TitleScene.cpp").read_text()
-scene_input = (block(title_source, "void TitleScene::update(") + "\n" +
-               block(result_source, "void ResultScene::update("))
+scene_input = block(result_source, "void ResultScene::update(")
 game_input = update[update.index("\tif (m_stageNumber != 0) m_gameTimer.updateMicroseconds(deltatime);"):
                     update.index("\n\t// Cキーを押した瞬間")]
 game_input = "if (updatePauseMenu()) return;\n" + block(update, "if (!ImGui::GetIO().WantCaptureKeyboard)") + "\n" + block(update, "if (m_floorIntro.isActive())") + "\n" + block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
@@ -190,10 +188,6 @@ void ResultScene::show(GameResult result) {
     shownResult = std::move(result);
     SceneManager::SetCurrentScene("ResultScene");
 }
-struct TitleScene {
-    void update(uint64_t);
-    void updateMouseMenu() {}
-};
 SCENE_INPUT
 struct WallScene : IScene {
 DECLARATIONS
@@ -251,7 +245,11 @@ GAME_INPUT
         else if (pending == "ResultScene") { screen = Screen::Result; result = shownResult; }
     }
     void updateControls(uint64_t deltatime) {
-        if (isTitle()) { TitleScene title; title.update(deltatime); }
+        // The real title loading and transitions are exercised by check_scene_transitions.py.
+        if (isTitle()) {
+            if (!ImGui::GetIO().WantCaptureKeyboard && CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN))
+                SceneManager::SetCurrentScene("WallScene");
+        }
         else if (isResult()) { ResultScene resultScene; resultScene.update(deltatime); }
         else gameplayUpdate(deltatime);
         applySceneChange();
@@ -1006,7 +1004,7 @@ int main() {
         skipInput.setMouse(false,100,100);
     }
 
-    // Run the real title/result guards and gameplay completion block with edge-triggered Enter.
+    // Exercise the gameplay and result guards after entering from the title.
     scene.resetToTitle();
     auto& input = CInputManager::GetInstance();
     input.setEnter(true);

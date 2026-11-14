@@ -169,7 +169,8 @@ public:
         const std::string& textUtf8,
         D2D1_RECT_F rect,
         D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_NONE,
-        bool shadow = false);
+        bool shadow = false,
+        float rotationDegrees = 0.0f);
 
     // 白枠の円形体力ゲージ。残量を緑色の扇形で表示する。
     HRESULT DrawHealthCircle(D2D1_POINT_2F center, float radius, float ratio);
