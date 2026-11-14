@@ -388,13 +388,22 @@ HRESULT DirectWrite::DrawString(
     const std::string& textUtf8,
     D2D1_RECT_F rect,
     D2D1_DRAW_TEXT_OPTIONS options,
-    bool shadow)
+    bool shadow,
+    float rotationDegrees)
 {
     if (!m_renderTarget || !m_textFormat || !m_textBrush) { return E_FAIL; }
 
     const std::wstring text = NormalizeText(Utf8OrAcpToWide(textUtf8));
 
     m_renderTarget->BeginDraw();
+
+    D2D1::Matrix3x2F previousTransform;
+    if (rotationDegrees != 0.0f)
+    {
+        m_renderTarget->GetTransform(&previousTransform);
+        const auto center = D2D1::Point2F((rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f);
+        m_renderTarget->SetTransform(D2D1::Matrix3x2F::Rotation(rotationDegrees, center) * previousTransform);
+    }
 
     if (shadow && m_shadowBrush)
     {
@@ -420,6 +429,9 @@ HRESULT DirectWrite::DrawString(
         rect,
         m_textBrush.Get(),
         options);
+
+    if (rotationDegrees != 0.0f)
+        m_renderTarget->SetTransform(previousTransform);
 
     return m_renderTarget->EndDraw();
 }
