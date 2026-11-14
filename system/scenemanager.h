@@ -1,25 +1,26 @@
 #pragma once
-#include <memory>
-#include <unordered_map>
-#include <string>
+
 #include <cstdint>
+#include <memory>
+#include <string>
+#include <unordered_map>
 #include "IScene.h"
 #include "noncopyable.h"
 
-// �O���錾
-class IScene;
-
-class SceneManager : NonCopyable{
-
-	static inline std::unordered_map<std::string, std::unique_ptr<IScene>> m_scenes{};
-	static inline std::string m_currentSceneName{};
-
+class SceneManager : NonCopyable
+{
 public:
-	static void SetCurrentScene(std::string);
-	static void Dispose();
 	static void Init();
+	static void Dispose();
+	// 次の描画に間に合うよう、現在の更新を終えてから切り替える。
+	static IScene* SetCurrentScene(std::string sceneName);
+	static IScene* GetCurrentScene() { return m_currentScene; }
 	static void Update(uint64_t deltatime);
 	static void Draw(uint64_t deltatime);
-	static IScene* GetCurrentScene() { return m_scenes[m_currentSceneName].get(); }
 
+private:
+	static void applySceneChange();
+	static inline std::unordered_map<std::string, std::unique_ptr<IScene>> m_scenes;
+	static inline IScene* m_currentScene{};
+	static inline IScene* m_pendingScene{};
 };

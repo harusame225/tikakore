@@ -255,6 +255,12 @@
     <ClInclude Include="main.h">
       <Filter>ソース ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="scene\TitleScene.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="scene\ResultScene.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
     <ClInclude Include="scene\WallScene.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
@@ -472,6 +478,12 @@
     </ClCompile>
     <ClCompile Include="system\DirectWrite.cpp">
       <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\TitleScene.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\ResultScene.cpp">
+      <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
     <ClCompile Include="scene\WallScene.cpp">
       <Filter>ソース ファイル\scene</Filter>

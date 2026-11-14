@@ -24,7 +24,11 @@ void gameinit()
 	SceneManager::Init();
 
 	//　シーン選択
-	SceneManager::SetCurrentScene("WallScene");
+	SceneManager::SetCurrentScene("TitleScene");
+
+	DebugUI::RedistDebugFunction([]() {
+		if (auto* scene = SceneManager::GetCurrentScene()) scene->drawDebugUI();
+	});
 
 }
 

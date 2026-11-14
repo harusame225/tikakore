@@ -13,7 +13,7 @@ engine=next(ast.literal_eval(n.value) for n in module.body if isinstance(n,ast.A
             and any(isinstance(t,ast.Name) and t.id=='engine' for t in n.targets))
 scene=(root/'scene/WallScene.cpp').read_text(encoding='utf-8-sig')
 update=scene[scene.index('void WallScene::update('):scene.index('size_t WallScene::getDeliveredItemCount()')]
-for pause in ('if (m_isTitle)','if (m_floorIntro.isActive())','if (m_exitConfirmationOpen)'):
+for pause in ('if (updatePauseMenu())', 'if (m_floorIntro.isActive())', 'if (m_exitConfirmationOpen)'):
     assert update.index(pause)<update.index('advanceFollowerEscapeTimers(deltatime);')
 assert update.index('advanceFollowerEscapeTimers(deltatime);')<update.index('breathEnemy->updateBreath(')
 # WallScene builds every car's collision sphere from car000.x, then applies its scale.

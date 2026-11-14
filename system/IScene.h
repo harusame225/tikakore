@@ -9,5 +9,7 @@ public:
 	virtual void update(uint64_t delta) = 0;
 	virtual void draw(uint64_t delta) = 0;
 	virtual void init() = 0;
+	virtual void onEnter() {}
+	virtual void drawDebugUI() {}
 	virtual void dispose() = 0;
 };

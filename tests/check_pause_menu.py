@@ -10,7 +10,6 @@ root = Path(__file__).resolve().parent.parent
 scene = (root / 'scene/WallScene.cpp').read_text(encoding='utf-8-sig')
 update = block(scene, 'void WallScene::update(')
 pause = update.index('if (updatePauseMenu()) return;')
-assert update.index('if (m_isResult)') < update.index('if (m_isTitle)') < pause
 for marker in ('if (!ImGui::GetIO().WantCaptureKeyboard)', 'if (m_floorIntro.isActive())',
                'if (m_exitConfirmationOpen)', 'm_gameTimer.updateMicroseconds(',
                'm_deliveryRewardNotice.updateMicroseconds(', 'm_player->update(',
@@ -70,23 +69,15 @@ struct Application {
     static int GetWidth(){return width;}
     static int GetHeight(){return height;}
 };
-struct Player {bool isDead()const{return false;}};
-struct Timer {bool hasExpired()const{return false;}std::string getDisplayText()const{return "05:00";}};
 struct WallScene {
     int m_pauseMenuSelection{};
-    bool m_isClear{};
-    std::unique_ptr<Player> m_player=std::make_unique<Player>();
-    Timer m_gameTimer;
-    size_t m_resultCollectedItemCount{},m_totalCollectibleItemCount=12,m_totalFollowersAdded{};
-    size_t getLivingFollowerCount()const{return 20;}
-    float m_resultDisplayFontSize{};
-    std::unique_ptr<DirectWrite> m_resultDisplayTextRenderer=std::make_unique<DirectWrite>();
+    float m_pauseMenuFontSize{};
+    std::unique_ptr<DirectWrite> m_pauseMenuTextRenderer=std::make_unique<DirectWrite>();
     bool m_exitConfirmationOpen=true,m_isPaused{},m_exitConfirmationProceed=true;
     int m_stageNumber=1;
-    std::unique_ptr<DirectWrite> m_resultTextRenderer=std::make_unique<DirectWrite>();
+    std::unique_ptr<DirectWrite> m_exitConfirmationTextRenderer=std::make_unique<DirectWrite>();
     void drawStageExitConfirmation();
     void drawPauseMenu();
-    void drawResult();
 };
 FUNCTIONS
 bool near(float a,float b){return std::abs(a-b)<.001f;}
@@ -95,15 +86,14 @@ int main(){
     for(const auto size:std::vector<std::array<int,2>>{{1280,720},{1920,1080},{1600,900},{960,720},{640,360},{2560,1080}}){
         Application::width=size[0];Application::height=size[1];
         WallScene scene;
-        auto& renderer=*scene.m_resultDisplayTextRenderer;
-        scene.drawResult();
-        const auto resultFont=renderer.font;
+        auto& renderer=*scene.m_pauseMenuTextRenderer;
         for(int selected=0;selected<3;++selected){
             renderer.draws.clear();scene.m_pauseMenuSelection=selected;scene.drawPauseMenu();
             const float width=static_cast<float>(size[0]),height=static_cast<float>(size[1]);
             assert(renderer.fontChanges==1 && renderer.draws.size()==3);
-            assert(renderer.font.font==resultFont.font && renderer.font.fontWeight==resultFont.fontWeight);
-            assert(renderer.font.fontSize==resultFont.fontSize && renderer.font.Color.value==D2D1::ColorF::White);
+            assert(renderer.font.font==FontList::FontName::Google && renderer.font.fontWeight==DWRITE_FONT_WEIGHT_BOLD);
+            assert(near(renderer.font.fontSize,48.0f*std::min(width/1280.0f,height/720.0f)));
+            assert(renderer.font.Color.value==D2D1::ColorF::White);
             assert(renderer.font.textAlignment==DWRITE_TEXT_ALIGNMENT_CENTER);
             assert(renderer.font.paragraphAlignment==DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             assert(near(renderer.backgroundOpacity,.65f));
@@ -133,10 +123,9 @@ int main(){
                     <<r.right<<'\t'<<r.bottom<<'\t'<<renderer.font.fontSize<<'\n';
             }
         }
-        renderer.draws.clear();scene.drawResult();assert(renderer.fontChanges==1);
         // The actual exit-confirmation drawing reflects keyboard selection, not a stationary cursor.
         for(bool proceed:{true,false}){
-            auto& confirmation=*scene.m_resultTextRenderer;confirmation.draws.clear();
+            auto& confirmation=*scene.m_exitConfirmationTextRenderer;confirmation.draws.clear();
             confirmation.operations.clear();
             scene.m_exitConfirmationProceed=proceed;scene.drawStageExitConfirmation();
             const auto& lines=confirmation.draws;
@@ -157,13 +146,13 @@ int main(){
             }
         }
     }
-    WallScene absent;absent.m_resultDisplayTextRenderer.reset();absent.drawPauseMenu();
-    absent.m_resultTextRenderer.reset();absent.drawStageExitConfirmation();
+    WallScene absent;absent.m_pauseMenuTextRenderer.reset();absent.drawPauseMenu();
+    absent.m_exitConfirmationTextRenderer.reset();absent.drawStageExitConfirmation();
 }
 '''
 harness = harness.replace('FUNCTIONS', '\n'.join(block(scene, marker) for marker in (
     'D2D1_RECT_F getPauseMenuButtonRect', 'D2D1_RECT_F getExitConfirmationButtonRect', 'bool containsExitConfirmationButton',
-    'void WallScene::drawPauseMenu()', 'void WallScene::drawResult()', 'void WallScene::drawStageExitConfirmation()')))
+    'void WallScene::drawPauseMenu()', 'void WallScene::drawStageExitConfirmation()')))
 with tempfile.TemporaryDirectory(prefix='pause-menu-') as temporary:
     directory = Path(temporary)
     source = directory / 'check.cpp'

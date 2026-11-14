@@ -20,6 +20,8 @@ jobs:
         run: python3 tests/check_delivery_rewards.py
       - name: Result layout
         run: python3 tests/check_result_layout.py
+      - name: Title, gameplay and result transitions
+        run: python3 tests/check_scene_transitions.py
       - name: Pause menu and layout
         run: python3 tests/check_pause_menu.py
       - name: Fullscreen and display coordinates

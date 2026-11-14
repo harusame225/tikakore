@@ -8,6 +8,7 @@
 #include	<vector>
 #include	<cmath>
 #include	"WallScene.h"
+#include "ResultScene.h"
 #include "Stage0.h"
 #include "Stage1.h"
 #include "Stage2.h"
@@ -26,12 +27,13 @@
 #include	"../system/commontypes.h"
 #include	"../system/PlaneDrawer.h"
 #include	"../system/imgui/imgui.h"
-#include	"../system/DebugUI.h"
 #include	"../system/CPlane.h"
 #include	"../system/collision.h"
 #include	"../system/CapsuleDrawer.h"
 #include	"../system/SphereDrawer.h"
 #include	"../system/CPolar3D.h"
+#include "../system/SceneClassFactory.h"
+#include "../system/scenemanager.h"
 #include	"../Application.h"
 #include	"../gameobject/player.h"
 #include	"../gameobject/field.h"
@@ -41,6 +43,8 @@
 
 #include <dinput.h>
 #include "../system/Inputmanager.h"
+
+REGISTER_CLASS(WallScene)
 
 struct WallData
 {
@@ -1219,16 +1223,6 @@ WallScene::WallScene()
 
 void WallScene::update(uint64_t deltatime)
 {
-	// リザルト中はEnterだけ受け付け、初期配置を復元してタイトルへ戻す。
-	if (m_isResult)
-	{
-		if (CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN))
-		{
-			resetGame();
-		}
-		return;
-	}
-
 	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
 	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
 	const FollowerCarSettings& followerSettings =
@@ -1265,25 +1259,6 @@ void WallScene::update(uint64_t deltatime)
 	const float launchRadius = m_carLocalSphere.radius;
 	const float defaultLaunchHeight = launchRadius * throwSettings.launchHeightRadiusMultiplier;
 
-	// =========================
-   // タイトル画面
-   // =========================
-	if (m_isTitle)
-	{
-		auto& input = CInputManager::GetInstance();
-
-		// 押した瞬間だけ開始。リザルトからのEnter長押しで再開させない。
-		if (input.IsKeyTriggered(DIK_RETURN))
-		{
-			m_isTitle = false;
-			m_floorIntro.start(m_stageSettings.intro);
-			m_gameTimer.start();
-		}
-
-		// タイトル中はゲームを更新しない
-		return;
-	}
-
 	if (CInputManager::GetInstance().IsKeyTriggered(DIK_F2))
 		m_playerSettingsOpen = !m_playerSettingsOpen;
 
@@ -1298,9 +1273,7 @@ void WallScene::update(uint64_t deltatime)
 		{
 			m_floorIntro.reset();
 			m_exitConfirmationOpen = false;
-			m_isResult = true;
-			m_isClear = true;
-			m_resultCollectedItemCount = getDeliveredItemCount();
+			finishGame(ResultOutcome::Cleared);
 			return;
 		}
 		for (int stageNumber = 0; stageNumber <= FINAL_STAGE_NUMBER; ++stageNumber)
@@ -2954,24 +2927,26 @@ bool WallScene::startStage(int stageNumber, bool carryFollowers)
 		? static_cast<int>(getLivingFollowerCount()) : FOLLOWER_CAR_INITIAL_COUNT;
 	(this->*initialize)();
 	m_stageNumber = stageNumber;
-	m_isTitle = false;
-	if (stageNumber != 0)
-	{
-		m_floorIntro.start(m_stageSettings.intro);
-		m_gameTimer.start();
-	}
+	startFloorIntroAndTimer();
 	return true;
+}
+
+void WallScene::startFloorIntroAndTimer()
+{
+	if (m_stageNumber == 0) return;
+	m_floorIntro.start(m_stageSettings.intro);
+	m_gameTimer.start();
 }
 
 bool WallScene::tryFinishGame(bool requestedByPlayer)
 {
-	if (m_isTitle || m_isPaused || m_floorIntro.isActive()) return false;
-	if (m_isResult) return true;
+	if (m_isPaused || m_floorIntro.isActive()) return false;
 	// テスト空間は時間切れ・フォロワー0台・出口で終了しない。Enter終了は共通。
 	if (m_stageNumber == 0 && !requestedByPlayer) return false;
 
-	const bool failed = (m_player && m_player->isDead()) ||
-        getLivingFollowerCount() == 0 || m_gameTimer.hasExpired();
+	const bool gameOver = (m_player && m_player->isDead()) || getLivingFollowerCount() == 0;
+	const bool timeUp = m_gameTimer.hasExpired();
+	const bool failed = gameOver || timeUp;
 	const bool reachedExit = !failed && !requestedByPlayer &&
 		isStageExitUnlocked() && isPlayerTouchingStageExit();
 	if (!isPlayerTouchingStageExit()) m_exitConfirmationDismissed = false;
@@ -2988,10 +2963,18 @@ bool WallScene::tryFinishGame(bool requestedByPlayer)
 	}
 	if (!requestedByPlayer && !reachedExit && !failed) return false;
 
-	m_isResult = true;
-	m_isClear = reachedExit && m_stageNumber == FINAL_STAGE_NUMBER;
-	m_resultCollectedItemCount = getDeliveredItemCount();
+	ResultOutcome outcome = ResultOutcome::Finished;
+	if (reachedExit) outcome = ResultOutcome::Cleared;
+	else if (gameOver) outcome = ResultOutcome::GameOver;
+	else if (timeUp) outcome = ResultOutcome::TimeUp;
+	finishGame(outcome);
 	return true;
+}
+
+void WallScene::finishGame(ResultOutcome outcome) const
+{
+	ResultScene::show({outcome, getDeliveredItemCount(), m_totalCollectibleItemCount,
+		m_gameTimer.getDisplayText(), m_totalFollowersAdded});
 }
 
 void WallScene::respondToStageExitConfirmation(bool proceed)
@@ -3056,7 +3039,7 @@ bool WallScene::updatePauseMenu()
 		{
 		case 0: m_isPaused = false; break;
 		case 1: restartCurrentStage(); break;
-		case 2: resetGame(); break;
+		case 2: SceneManager::SetCurrentScene("TitleScene"); break;
 		}
 	}
 	return true;
@@ -3068,21 +3051,16 @@ void WallScene::restartCurrentStage()
 	// 現在の階の報酬・消滅だけを戻し、前の階までの増加数と入場時の台数・反転配置を保つ。
 	m_totalFollowersAdded = m_stageStartingFollowersAdded;
 	initializeStage(std::move(m_stage), false);
-	m_isTitle = false;
-	if (m_stageNumber != 0)
-	{
-		m_floorIntro.start(m_stageSettings.intro);
-		m_gameTimer.start();
-	}
+	startFloorIntroAndTimer();
 }
 
 void WallScene::drawPauseMenu()
 {
-	if (!m_resultDisplayTextRenderer) return;
+	if (!m_pauseMenuTextRenderer) return;
 	const float width = static_cast<float>(Application::GetWidth());
 	const float height = static_cast<float>(Application::GetHeight());
 	const float fontSize = std::max(1.0f, 48.0f * std::min(width / 1280.0f, height / 720.0f));
-	if (m_resultDisplayFontSize != fontSize)
+	if (m_pauseMenuFontSize != fontSize)
 	{
 		FontData font;
 		font.font = FontList::FontName::Google;
@@ -3091,101 +3069,36 @@ void WallScene::drawPauseMenu()
 		font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
 		font.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
 		font.Color = D2D1::ColorF(D2D1::ColorF::White);
-		m_resultDisplayTextRenderer->SetFont(font);
-		m_resultDisplayFontSize = fontSize;
+		m_pauseMenuTextRenderer->SetFont(font);
+		m_pauseMenuFontSize = fontSize;
 	}
-	m_resultDisplayTextRenderer->DrawFadedOverlay("", D2D1::RectF(0, 0, width, height), 0.0f, 0.65f);
+	m_pauseMenuTextRenderer->DrawFadedOverlay("", D2D1::RectF(0, 0, width, height), 0.0f, 0.65f);
 	const std::array<std::string, 3> labels{ "続ける", "やり直す", "タイトルに戻る" };
 	for (int selection = 0; selection < 3; ++selection)
 	{
 		const std::string text = selection == m_pauseMenuSelection
 			? "> " + labels[selection] + " <" : labels[selection];
-		m_resultDisplayTextRenderer->DrawString(text, getPauseMenuButtonRect(width, height, selection),
+		m_pauseMenuTextRenderer->DrawString(text, getPauseMenuButtonRect(width, height, selection),
 			D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 	}
-}
-
-void WallScene::drawResult()
-{
-	if (!m_resultDisplayTextRenderer) return;
-	const float width = static_cast<float>(Application::GetWidth());
-	const float height = static_cast<float>(Application::GetHeight());
-	// 1280×720を基準に、全て同じ書体・大きさ・中央揃えで表示する。
-	const float fontSize = std::max(1.0f, 48.0f * std::min(width / 1280.0f, height / 720.0f));
-	if (m_resultDisplayFontSize != fontSize)
-	{
-		FontData font;
-		font.font = FontList::FontName::Google;
-		font.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
-		font.fontSize = fontSize;
-		font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
-		font.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
-		font.Color = D2D1::ColorF(D2D1::ColorF::White);
-		m_resultDisplayTextRenderer->SetFont(font);
-		m_resultDisplayFontSize = fontSize;
-	}
-	m_resultDisplayTextRenderer->DrawFadedOverlay("", D2D1::RectF(0, 0, width, height), 0.0f, 1.0f);
-	const auto drawText = [&](const std::string& text, float left, float top, float right, float bottom)
-	{
-		m_resultDisplayTextRenderer->DrawString(text,
-			D2D1::RectF(width * left, height * top, width * right, height * bottom),
-			D2D1_DRAW_TEXT_OPTIONS_NONE, true);
-	};
-	const char* resultTitle = m_isClear ? "クリア" :
-		((m_player && m_player->isDead()) || getLivingFollowerCount() == 0 ? "ゲームオーバー" :
-			(m_gameTimer.hasExpired() ? "タイムアップ" : "FINISHED"));
-	drawText(resultTitle, 0.0f, 0.02f, 1.0f, 0.16f);
-	const std::array<std::string, 3> labels{"回収数", "残り時間", "増やした仲間"};
-	const std::array<std::string, 3> values{
-		std::to_string(m_resultCollectedItemCount) + "/" + std::to_string(m_totalCollectibleItemCount),
-		m_gameTimer.getDisplayText(), std::to_string(m_totalFollowersAdded)};
-	for (size_t column = 0; column < labels.size(); ++column)
-	{
-		const float left = 0.02f + static_cast<float>(column) * 0.33f;
-		drawText(labels[column], left, 0.27f, left + 0.30f, 0.40f);
-		drawText(values[column], left, 0.41f, left + 0.30f, 0.55f);
-	}
-	drawText("ENTERでタイトルへ", 0.0f, 0.86f, 1.0f, 0.98f);
 }
 
 void WallScene::draw(uint64_t deltatime)
 {
-    // タイトル・開始演出・リザルトでは通常光に戻す。点滅の時計はゲーム更新と共に止まる。
-    const bool dim = !m_isTitle && !m_isResult && !m_floorIntro.isActive() &&
+    // 開始演出や階層移動の確認では通常光に戻す。
+    const bool dim = !m_floorIntro.isActive() &&
         !m_exitConfirmationOpen && std::any_of(m_chaseEnemies.begin(), m_chaseEnemies.end(),
             [](const auto& chaseEnemy)
             {
                 return chaseEnemy->isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US);
             });
     applySceneLighting(dim);
-	// 全回収・フォロワー全滅・時間切れ・Enterによる終了のリザルトを表示する。
-	if (m_isResult)
-	{
-		drawResult();
-		return;
-	}
-
 	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
 	const float throwSelectionRadius =
 		player::getThrowSelectionRadius();
 	const float collectibleConnectionRadius =
 		m_carLocalSphere.radius *
 		CollectibleItem::getSettings().connectionRadiusMultiplier;
-
-	if (m_isTitle)
-	{
-		Renderer::SetDepthEnable(false);
-
-		Matrix4x4 titleWorld = Matrix4x4::CreateTranslation(
-			static_cast<float>(Application::GetWidth()) * 0.5f,
-			static_cast<float>(Application::GetHeight()) * 0.5f,
-			0.0f);
-
-		m_titleSprite->Draw(titleWorld);
-
-		Renderer::SetDepthEnable(true);
-		return;
-	}
 
 	m_camera.Draw();
 
@@ -3687,20 +3600,20 @@ void WallScene::draw(uint64_t deltatime)
 
 void WallScene::drawStageExitConfirmation()
 {
-	if (!m_resultTextRenderer) return;
+	if (!m_exitConfirmationTextRenderer) return;
 	const float width = static_cast<float>(Application::GetWidth());
 	const float height = static_cast<float>(Application::GetHeight());
-	m_resultTextRenderer->DrawFadedOverlay("", D2D1::RectF(0, 0, width, height), 0.0f, 0.65f);
+	m_exitConfirmationTextRenderer->DrawFadedOverlay("", D2D1::RectF(0, 0, width, height), 0.0f, 0.65f);
 	const std::string text = "地下" + std::to_string(m_stageNumber + 1) +
 		"階へ進みますか？";
-	m_resultTextRenderer->DrawString(text,
+	m_exitConfirmationTextRenderer->DrawString(text,
 		D2D1::RectF(0.0f, height * 0.25f, width, height * 0.42f),
 		D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 	for (bool proceed : {true, false})
 	{
 		const auto rect = getExitConfirmationButtonRect(width, height, proceed);
 		const std::string label = proceed ? "進む" : "戻る";
-		m_resultTextRenderer->DrawString(
+		m_exitConfirmationTextRenderer->DrawString(
 			proceed == m_exitConfirmationProceed ? "> " + label + " <" : label,
 			rect, D2D1_DRAW_TEXT_OPTIONS_NONE, true);
 	}
@@ -4274,15 +4187,6 @@ void WallScene::drawCollectionProgress()
 
 void WallScene::init()
 {
-	applySceneLighting(false);
-	Renderer::SetClearColor(SCENE_LIGHTING_SETTINGS.backgroundColor);
-
-	// ウィンドウ全体を覆うタイトル画像を作成する。
-	m_titleSprite = std::make_unique<CSprite>(
-		static_cast<int>(Application::GetWidth()),
-		static_cast<int>(Application::GetHeight()),
-		"assets/texture/Title.png");
-
 	// 収集アイテムの必要台数を頭上へ表示するためのフォントを初期化する。
 	FontData collectibleFont;
 	collectibleFont.font = FontList::FontName::Google;
@@ -4338,25 +4242,25 @@ void WallScene::init()
 	m_followerRewardTextRenderer = std::make_unique<DirectWrite>(followerCountFont);
 	if (FAILED(m_followerRewardTextRenderer->Init(Renderer::GetSwapChain()))) m_followerRewardTextRenderer.reset();
 
-	FontData resultFont = collectibleFont;
-	resultFont.fontSize = 48.0f;
-	m_resultTextRenderer = std::make_unique<DirectWrite>(resultFont);
-	if (FAILED(m_resultTextRenderer->Init(Renderer::GetSwapChain())))
+	FontData overlayFont = collectibleFont;
+	overlayFont.fontSize = 48.0f;
+	m_exitConfirmationTextRenderer = std::make_unique<DirectWrite>(overlayFont);
+	if (FAILED(m_exitConfirmationTextRenderer->Init(Renderer::GetSwapChain())))
 	{
-		m_resultTextRenderer.reset();
+		m_exitConfirmationTextRenderer.reset();
 	}
-	// リザルト専用。階層移動の確認表示とは別に、画面サイズに合わせて調整する。
-	FontData resultDisplayFont = resultFont;
-	resultDisplayFont.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
-	m_resultDisplayTextRenderer = std::make_unique<DirectWrite>(resultDisplayFont);
-	if (FAILED(m_resultDisplayTextRenderer->Init(Renderer::GetSwapChain())))
+	// ポーズメニューの文字サイズは描画領域に合わせる。
+	FontData pauseMenuFont = overlayFont;
+	pauseMenuFont.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
+	m_pauseMenuTextRenderer = std::make_unique<DirectWrite>(pauseMenuFont);
+	if (FAILED(m_pauseMenuTextRenderer->Init(Renderer::GetSwapChain())))
 	{
-		m_resultDisplayTextRenderer.reset();
+		m_pauseMenuTextRenderer.reset();
 	}
-	m_resultDisplayFontSize = resultDisplayFont.fontSize;
+	m_pauseMenuFontSize = pauseMenuFont.fontSize;
 
 	// 開始表示専用のフォント。文字サイズは各階の設定を初回描画時に適用する。
-	m_floorIntroTextRenderer = std::make_unique<DirectWrite>(resultFont);
+	m_floorIntroTextRenderer = std::make_unique<DirectWrite>(overlayFont);
 	if (FAILED(m_floorIntroTextRenderer->Init(Renderer::GetSwapChain())))
 	{
 		m_floorIntroTextRenderer.reset();
@@ -4434,45 +4338,26 @@ void WallScene::init()
 			GM31::GE::Collision::calcBSphere(positions, srt);
 	}
 
-	// 8側の壁選択式デバッグ
-	DebugUI::RedistDebugFunction([this]() {
-		DebugWalls();
-		});
-
-	// 9側のフリーカメラ
-	DebugUI::RedistDebugFunction([this]() {
-		DebugFreeCamera();
-		});
-
-	// 9側の地形凹凸
-	DebugUI::RedistDebugFunction([this]() {
-		DebugFieldUnduration();
-		});
-
-	DebugUI::RedistDebugFunction([this]() {
-		drawPlayerSettings();
-		});
-
-	// ImGuiがホイール入力を更新した直後に保存し、次のゲーム更新で1度だけ使う。
-	DebugUI::RedistDebugFunction([this]() {
-		m_pendingTopDownCameraWheelSteps = m_isTopDownCamera && !m_isPaused
-			? ImGui::GetIO().MouseWheel
-			: 0.0f;
-		});
-
 	SphereDrawerInit();
-	resetGame();
 }
 
-// 初回開始とリザルトからの再挑戦で共通の初期状態を作る。
-// 画像・メッシュ・フォントの読み込みとデバッグ登録はinitで1回だけ行う。
-void WallScene::resetGame()
+void WallScene::onEnter()
 {
+	applySceneLighting(false);
+	Renderer::SetClearColor(SCENE_LIGHTING_SETTINGS.backgroundColor);
 	startStage(START_STAGE_NUMBER);
-	m_isTitle = true;
-	m_floorIntro.reset();
-	m_gameTimer.reset();
-	m_deliveryRewardNotice.reset();
+}
+
+void WallScene::drawDebugUI()
+{
+	DebugWalls();
+	DebugFreeCamera();
+	DebugFieldUnduration();
+	drawPlayerSettings();
+	// ImGuiが更新したホイール量を次のゲーム更新で1度だけ使う。
+	m_pendingTopDownCameraWheelSteps = m_isTopDownCamera && !m_isPaused
+		? ImGui::GetIO().MouseWheel
+		: 0.0f;
 }
 
 void WallScene::initializeStage0()
@@ -4527,15 +4412,11 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	m_exitConfirmationProceed = true;
 	m_exitConfirmationMouseX = 0;
 	m_exitConfirmationMouseY = 0;
-	m_isTitle = true;
-	m_isResult = false;
-	m_isClear = false;
 	m_isPaused = false;
 	m_pauseMenuSelection = 0;
 	m_pauseMouseX = 0;
 	m_pauseMouseY = 0;
 	m_totalCollectibleItemCount = 0;
-	m_resultCollectedItemCount = 0;
 	m_gameTimer.reset();
 	m_deliveryRewardNotice.reset();
 
@@ -4901,7 +4782,7 @@ void WallScene::dispose()
 	m_timerRewardTextRenderer.reset();
 	m_followerRewardTextRenderer.reset();
 	m_floorIntroTextRenderer.reset();
-	m_resultDisplayTextRenderer.reset();
+	m_pauseMenuTextRenderer.reset();
 	if (m_collectionProgressTextRenderer)
 	{
 		m_collectionProgressTextRenderer->Shutdown();
@@ -4917,10 +4798,10 @@ void WallScene::dispose()
 		m_timerTextRenderer->Shutdown();
 		m_timerTextRenderer.reset();
 	}
-	if (m_resultTextRenderer)
+	if (m_exitConfirmationTextRenderer)
 	{
-		m_resultTextRenderer->Shutdown();
-		m_resultTextRenderer.reset();
+		m_exitConfirmationTextRenderer->Shutdown();
+		m_exitConfirmationTextRenderer.reset();
 	}
 
 	for (auto& collectible : m_collectibleItems)
@@ -4937,17 +4818,11 @@ void WallScene::dispose()
 		m_collectibleTextRenderer->Shutdown();
 		m_collectibleTextRenderer.reset();
 	}
-
-	if (m_titleSprite)
-	{
-		m_titleSprite->Dispose();
-		m_titleSprite.reset();
-	}
 }
 
 void WallScene::drawPlayerSettings()
 {
-	if (!m_playerSettingsOpen || m_isTitle || m_isResult || m_floorIntro.isActive() || m_exitConfirmationOpen)
+	if (!m_playerSettingsOpen || m_floorIntro.isActive() || m_exitConfirmationOpen)
 		return;
 
 	const auto utf8 = [](const char8_t* label) { return reinterpret_cast<const char*>(label); };
