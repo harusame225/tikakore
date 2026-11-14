@@ -190,7 +190,10 @@ void ResultScene::show(GameResult result) {
     shownResult = std::move(result);
     SceneManager::SetCurrentScene("ResultScene");
 }
-struct TitleScene { void update(uint64_t); };
+struct TitleScene {
+    void update(uint64_t);
+    void updateMouseMenu() {}
+};
 SCENE_INPUT
 struct WallScene : IScene {
 DECLARATIONS
