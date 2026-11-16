@@ -92,8 +92,8 @@ private:
 	{
 		bool playerCollision{};
 		bool throwRange{};
-		bool recallRange{};
-		bool throwAim{};
+		bool recallRange{true};
+		bool throwAim{true};
 		DebugOverlayGroup followers;
 		DebugOverlayGroup enemies;
 		DebugOverlayGroup chases;
