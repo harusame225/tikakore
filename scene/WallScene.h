@@ -183,7 +183,7 @@ private:
 
 	std::unique_ptr<player>	m_player;			//	プレイヤ
 	HumanActor m_playerModel;
-	static constexpr float DEFAULT_PLAYER_MODEL_SCALE = 0.6f;
+	static constexpr float DEFAULT_PLAYER_MODEL_SCALE = HumanActor::DEFAULT_MODEL_SCALE;
 	float m_playerModelScale{DEFAULT_PLAYER_MODEL_SCALE};
 	float m_playerCollisionScale{DEFAULT_PLAYER_MODEL_SCALE}; // 壁判定へ反映済みの合計倍率。
 	float m_requestedPlayerCollisionScale{1.0f};

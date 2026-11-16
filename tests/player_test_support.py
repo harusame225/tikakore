@@ -4,6 +4,11 @@ from enemy_test_support import block
 
 root = Path(__file__).resolve().parent.parent
 
+def player_model_scale_declaration():
+    header = (root / 'system/HumanActor.h').read_text(encoding='utf-8-sig')
+    return next(line.strip() for line in header.splitlines()
+                if 'static constexpr float DEFAULT_MODEL_SCALE =' in line)
+
 def player_health_logic():
     source = (root / 'gameobject/player.cpp').read_text(encoding='utf-8-sig')
     return '\n'.join(block(source, marker) for marker in (
@@ -16,11 +21,12 @@ def player_capsule_types():
     collision = (root / 'system/collision.h').read_text(encoding='cp932')
     return ('namespace GM31::GE::Collision {\n' + block(collision, 'struct BoundingCapsule') + ';\n}\n' + r'''
 struct HumanActor {
+    PLAYER_MODEL_SCALE_DECLARATION
     static float bodyRadius() { return 6.3f; }
     float standingHeight() const { return 58.275f; }
     void reset() {}
 };
-''')
+'''.replace('PLAYER_MODEL_SCALE_DECLARATION', player_model_scale_declaration()))
 
 def player_capsule_logic():
     scene = (root / 'scene/WallScene.cpp').read_text(encoding='utf-8-sig')

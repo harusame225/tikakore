@@ -1,12 +1,15 @@
 #pragma once
 
+#include <array>
 #include <memory>
+#include <random>
 #include "../system/IScene.h"
 
 class CShader;
 class CStaticMeshRenderer;
 class DirectWrite;
 class field;
+class HumanActor;
 
 class TitleScene final : public IScene
 {
@@ -22,16 +25,25 @@ public:
 
 private:
 	enum class StartState { Idle, WaitingForDraw, Loading };
+	static constexpr std::size_t CROSSING_ROUTE_COUNT = 8;
 
 	void updateMouseMenu();
+	void updateCrossing(float seconds);
+	void drawCrossing(float viewWidth, float viewHeight);
 	std::unique_ptr<field> m_floor;
-	std::unique_ptr<CShader> m_followerShader;
+	std::unique_ptr<CShader> m_modelShader;
+	std::unique_ptr<HumanActor> m_playerModel;
 	std::unique_ptr<CStaticMeshRenderer> m_followerRenderer;
+	std::unique_ptr<CStaticMeshRenderer> m_chaseRenderer;
 	std::unique_ptr<DirectWrite> m_titleText;
 	std::unique_ptr<DirectWrite> m_menuText;
 	std::unique_ptr<DirectWrite> m_loadingText;
 	float m_textScale{};
 	float m_introSeconds{};
+	std::array<int, CROSSING_ROUTE_COUNT> m_crossingOrder{0, 1, 2, 3, 4, 5, 6, 7};
+	std::mt19937 m_crossingRandom{std::random_device{}()};
+	std::size_t m_crossingIndex{};
+	float m_crossingSeconds{};
 	StartState m_startState{StartState::Idle};
 	uint64_t m_loadingMicroseconds{};
 };
