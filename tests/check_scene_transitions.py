@@ -41,9 +41,7 @@ struct LIGHT { bool Enable{}; Vector4 Direction, Diffuse, Ambient; };
 struct Matrix4x4 {
     float width{}, height{};
     Vector3 position, scale, rotation;
-    static const Matrix4x4 Identity;
 };
-inline const Matrix4x4 Matrix4x4::Identity{};
 struct SRT {
     Vector3 pos{}, scale{1.0f, 1.0f, 1.0f}, rot{};
     Matrix4x4 GetMatrix() const { return {0.0f, 0.0f, pos, scale, rot}; }
@@ -108,17 +106,6 @@ struct CStaticMeshRenderer {
     }
     ~CStaticMeshRenderer() { ++disposals; }
 };
-struct Segment {
-    struct Endpoints { Vector2 from, to; };
-    static inline std::vector<Endpoints> tethers;
-    Vector3 start, end;
-    Segment(Vector3 from, Vector3 to) : start(from), end(to) {}
-    void SetWidth(float width) { assert(width > 0.0f); }
-    void Draw(Matrix4x4, Color) {
-        CShader::bound = false;
-        tethers.push_back({Renderer::screenPoint(start), Renderer::screenPoint(end)});
-    }
-};
 class IScene;
 struct field {
     static inline int loads{}, draws{}, disposals{};
@@ -131,6 +118,7 @@ struct field {
         assert(Renderer::brightness == 0.32f);
         const float aspect = static_cast<float>(Application::width) / Application::height;
         assert(std::abs(Renderer::projection.width / Renderer::projection.height - aspect) < .001f);
+        CShader::bound = false;
         ++draws;
     }
     void dispose() { ++disposals; }
@@ -224,7 +212,6 @@ void frame(bool enter, int x = 0, int y = 0, bool click = false, uint64_t elapse
     DirectWrite::lines.clear();
     DirectWrite::hovered.clear();
     CStaticMeshRenderer::cars.clear();
-    Segment::tethers.clear();
     SceneManager::Update(elapsed);
     SceneManager::Draw(elapsed);
     SceneManager::GetCurrentScene()->drawDebugUI();
@@ -262,20 +249,20 @@ void checkIntro(unsigned width, unsigned height) {
         assert(start.x * directions[i].x < expected.x * directions[i].x);
         assert(start.y * directions[i].y < expected.y * directions[i].y);
         assert(CStaticMeshRenderer::cars.size() >= 3);
-        const auto firstCar = CStaticMeshRenderer::cars.back();
-        for (std::size_t j = CStaticMeshRenderer::cars.size() - 3; j < CStaticMeshRenderer::cars.size(); ++j)
-            assert(outside(CStaticMeshRenderer::cars[j].position));
+        const auto& cars = CStaticMeshRenderer::cars;
+        const std::vector<CStaticMeshRenderer::DrawnCar> enteringCars(cars.end() - 3, cars.end());
+        for (const auto& car : enteringCars) assert(outside(car.position));
 
         frame(false, 0, 0, false, 900000);
         const auto moving = center(DirectWrite::draws[i].rect);
         assert(!outside(moving) && (moving.x - start.x) * directions[i].x > 0 && (moving.y - start.y) * directions[i].y > 0);
-        assert(CStaticMeshRenderer::cars.size() == 3 && Segment::tethers.size() == 3);
+        assert(cars.size() == 3);
         for (std::size_t j = 0; j < 3; ++j) {
-            const auto& car = CStaticMeshRenderer::cars[j];
-            const auto& tether = Segment::tethers[j];
-            assert(near(car.position.x, tether.from.x) && near(car.position.y, tether.from.y));
-            assert(near(moving.x, tether.to.x) && near(moving.y, tether.to.y));
-            assert(near(car.yaw, firstCar.yaw));
+            const auto& car = cars[j];
+            const auto& entered = enteringCars[j];
+            assert(near(car.position.x - entered.position.x, moving.x - start.x));
+            assert(near(car.position.y - entered.position.y, moving.y - start.y));
+            assert(near(car.yaw, entered.yaw));
         }
         const float movingTilt = DirectWrite::draws[i].tilt;
         assert(i == 3 ? movingTilt > 0.0f && movingTilt < 17.0f : movingTilt == 0.0f);
@@ -284,19 +271,19 @@ void checkIntro(unsigned width, unsigned height) {
         const auto placed = center(DirectWrite::draws[i].rect);
         assert(near(placed.x, expected.x) && near(placed.y, expected.y));
         assert(DirectWrite::draws[i].tilt == (i == 3 ? 17.0f : 0.0f));
-        assert(CStaticMeshRenderer::cars.size() == 3 && Segment::tethers.empty());
+        assert(cars.size() == 3);
         const auto parked = CStaticMeshRenderer::cars.back().position;
 
         frame(false, 0, 0, false, 350000);
         const auto leaving = CStaticMeshRenderer::cars[2];
         assert((leaving.position.x - parked.x) * directions[i].x < 0);
         assert((leaving.position.y - parked.y) * directions[i].y < 0);
-        assert(near(leaving.yaw - firstCar.yaw, DirectX::XM_PI));
+        assert(near(leaving.yaw - enteringCars.back().yaw, DirectX::XM_PI));
         const auto stillPlaced = center(DirectWrite::draws[i].rect);
         assert(near(stillPlaced.x, placed.x) && near(stillPlaced.y, placed.y));
     }
     frame(false, 0, 0, false, 1000000);
-    assert(CStaticMeshRenderer::cars.empty() && Segment::tethers.empty());
+    assert(CStaticMeshRenderer::cars.empty());
     assert(DirectWrite::lines == std::vector<std::string>({"チ", "カ", "コ", "レ", "はじめる", "おわる"}));
     assert(DirectWrite::draws.front().fontSize > DirectWrite::draws.back().fontSize);
     for (std::size_t i = 1; i < 4; ++i)
@@ -430,7 +417,7 @@ with tempfile.TemporaryDirectory(prefix='scene-transitions-') as tmp:
         dest.write_bytes((root / name).read_bytes())
     (directory / 'gameobject').mkdir()
     (directory / 'system/imgui').mkdir()
-    for name in ('system/renderer.h', 'system/DirectWrite.h', 'system/C3DShape.h',
+    for name in ('system/renderer.h', 'system/DirectWrite.h', 'system/transform.h',
                  'system/CShader.h', 'system/CStaticMeshRenderer.h', 'gameobject/field.h'):
         (directory / name).write_text('#include "../rendering.h"\n')
     (directory / 'system/imgui/imgui.h').write_text('''#pragma once
