@@ -1,9 +1,12 @@
 ﻿#include "TitleScene.h"
 #include "../system/DirectWrite.h"
 #include "../Application.h"
+#include "../gameobject/ChaseEnemy.h"
+#include "../gameobject/FollowerCar.h"
 #include "../gameobject/field.h"
 #include "../system/CShader.h"
 #include "../system/CStaticMeshRenderer.h"
+#include "../system/HumanActor.h"
 #include "../system/Inputmanager.h"
 #include "../system/renderer.h"
 #include "../system/SceneClassFactory.h"
@@ -31,6 +34,10 @@ namespace
 	constexpr float TURN_SECONDS = 0.24f;
 	constexpr float RETURN_SECONDS = 0.75f;
 	constexpr float DELIVERY_SECONDS = CARRY_SECONDS + TURN_SECONDS + RETURN_SECONDS;
+	constexpr float CROSSING_SCREEN_SECONDS = 2.0f;
+	constexpr float CROSSING_PAUSE_SECONDS = 0.6f;
+	constexpr float CROSSING_EDGE_MARGIN = 50.0f;
+	constexpr float CHASE_DISTANCE_BEHIND_PLAYER = 165.0f;
 	constexpr uint64_t LOADING_DISPLAY_US = 250000;
 
 	struct Layout
@@ -80,6 +87,64 @@ namespace
 		{176.0f, 0.0f}, {-66.0f, -155.0f}, {-66.0f, 155.0f},
 	}};
 
+	struct CrossingLine
+	{
+		Vector2 start;
+		Vector2 end;
+	};
+
+	// 参考画像の白線。各線は両端から進入できる。
+	const std::array<CrossingLine, 4> CROSSING_LINES{{
+		{{0.0f, 133.0f}, {1920.0f, 886.0f}},   // 1 ↔ 5
+		{{435.0f, 0.0f}, {1520.0f, 1080.0f}},  // 2 ↔ 6
+		{{1418.0f, 0.0f}, {445.0f, 1080.0f}},  // 3 ↔ 7
+		{{1920.0f, 141.0f}, {0.0f, 886.0f}},   // 4 ↔ 8
+	}};
+
+	// プレイヤー後方への距離と左右へのずれ。10台を3列のまとまりにする。
+	const std::array<Vector2, 10> CROSSING_FOLLOWER_OFFSETS{{
+		{44.0f, -12.0f}, {42.0f, 0.0f}, {45.0f, 12.0f},
+		{62.0f, -22.0f}, {60.0f, -8.0f}, {62.0f, 6.0f}, {61.0f, 20.0f},
+		{79.0f, -12.0f}, {80.0f, 0.0f}, {78.0f, 12.0f},
+	}};
+
+	struct CrossingPath
+	{
+		Vector3 start;
+		Vector3 direction;
+		float speed;
+		float duration;
+	};
+
+	float floorViewHeight(float aspect)
+	{
+		return std::min(360.0f, FLOOR_SIZE * 0.98f / aspect);
+	}
+
+	CrossingPath crossingPath(int route, float viewWidth, float viewHeight)
+	{
+		const auto& line = CROSSING_LINES[route / 2];
+		const bool reverse = route % 2 != 0;
+		const Vector2 entry = reverse ? line.end : line.start;
+		const Vector2 exit = reverse ? line.start : line.end;
+		const auto toFloor = [viewWidth, viewHeight](Vector2 point)
+		{
+			return Vector3((point.x / REFERENCE_WIDTH - 0.5f) * viewWidth, 0.0f,
+				(0.5f - point.y / REFERENCE_HEIGHT) * viewHeight);
+		};
+		const Vector3 entryPoint = toFloor(entry);
+		const Vector3 delta = toFloor(exit) - entryPoint;
+		const float length = delta.Length();
+		const Vector3 direction = delta * (1.0f / length);
+		const float speed = length / CROSSING_SCREEN_SECONDS;
+
+		// 端を越えてからも車体が見切れるまで進む。最後尾の敵が抜けたら1回分を終える。
+		const bool crossesSides = entry.x == 0.0f || entry.x == REFERENCE_WIDTH;
+		const float margin = CROSSING_EDGE_MARGIN * length / (crossesSides ? viewWidth : viewHeight);
+		const float duration = (length + 2.0f * margin + CHASE_DISTANCE_BEHIND_PLAYER) / speed;
+		return {entryPoint - direction * margin, direction, speed, duration};
+	}
+
 	struct LetterMotion
 	{
 		Vector2 position;
@@ -119,6 +184,26 @@ namespace
 			std::atan2(-approach.x, approach.y) + DirectX::XM_PI * turn };
 	}
 
+	std::unique_ptr<CStaticMeshRenderer> loadCarRenderer(const char* path)
+	{
+		CStaticMesh mesh;
+		mesh.Load(path, "assets/model/");
+		auto renderer = std::make_unique<CStaticMeshRenderer>();
+		renderer->Init(mesh);
+		return renderer;
+	}
+
+	void drawCar(CStaticMeshRenderer& mesh, const Vector3& position, float yaw, float scale)
+	{
+		SRT pose;
+		pose.pos = position;
+		pose.scale = Vector3(scale, scale, scale);
+		pose.rot.y = yaw;
+		Matrix4x4 world = pose.GetMatrix();
+		Renderer::SetWorldMatrix(&world);
+		mesh.Draw();
+	}
+
 	void drawFollowers(CStaticMeshRenderer& mesh, CShader& shader, const Layout& layout,
 		float worldPerPixel, const Vector2& approach, const LetterMotion& motion)
 	{
@@ -128,14 +213,9 @@ namespace
 		for (const auto& offset : FOLLOWER_OFFSETS)
 		{
 			const Vector2 point = motion.followerCenter + (approach * offset.x + side * offset.y) * layout.scale;
-			SRT pose;
-			pose.pos = Vector3((point.x - layout.centerX) * worldPerPixel, 0.3f,
+			const Vector3 position((point.x - layout.centerX) * worldPerPixel, 0.3f,
 				(layout.centerY - point.y) * worldPerPixel);
-			pose.scale = Vector3(carScale, carScale, carScale);
-			pose.rot.y = motion.yaw;
-			Matrix4x4 world = pose.GetMatrix();
-			Renderer::SetWorldMatrix(&world);
-			mesh.Draw();
+			drawCar(mesh, position, motion.yaw, carScale);
 		}
 	}
 
@@ -206,12 +286,12 @@ void TitleScene::init()
 	m_floor = std::make_unique<field>(this);
 	m_floor->setsize(FLOOR_SIZE, FLOOR_SIZE);
 	m_floor->init();
-	m_followerShader = std::make_unique<CShader>();
-	m_followerShader->Create("shader/vertexLightingVS.hlsl", "shader/vertexLightingPS.hlsl");
-	CStaticMesh mesh;
-	mesh.Load("assets/model/car001.x", "assets/model/");
-	m_followerRenderer = std::make_unique<CStaticMeshRenderer>();
-	m_followerRenderer->Init(mesh);
+	m_modelShader = std::make_unique<CShader>();
+	m_modelShader->Create("shader/vertexLightingVS.hlsl", "shader/vertexLightingPS.hlsl");
+	m_followerRenderer = loadCarRenderer("assets/model/car001.x");
+	m_chaseRenderer = loadCarRenderer("assets/model/car002.x");
+	m_playerModel = std::make_unique<HumanActor>();
+	m_playerModel->init();
 
 	const Layout layout(static_cast<float>(Application::GetWidth()), static_cast<float>(Application::GetHeight()));
 	m_textScale = layout.scale;
@@ -227,12 +307,20 @@ void TitleScene::onEnter()
 {
 	Renderer::SetClearColor(Color(0.25f, 0.25f, 0.25f, 1.0f));
 	m_introSeconds = 0.0f;
+	m_crossingSeconds = 0.0f;
+	m_crossingIndex = 0;
+	static_assert(CROSSING_ROUTE_COUNT == CROSSING_LINES.size() * 2);
+	std::shuffle(m_crossingOrder.begin(), m_crossingOrder.end(), m_crossingRandom);
+	m_playerModel->reset();
 	m_startState = StartState::Idle;
 }
 
 void TitleScene::update(uint64_t deltatime)
 {
-	m_introSeconds = std::min(INTRO_SECONDS, m_introSeconds + static_cast<float>(deltatime) * 0.000001f);
+	const float seconds = static_cast<float>(deltatime) * 0.000001f;
+	const float crossingSeconds = seconds - (INTRO_SECONDS - m_introSeconds);
+	m_introSeconds = std::min(INTRO_SECONDS, m_introSeconds + seconds);
+	if (crossingSeconds > 0.0f) updateCrossing(crossingSeconds);
 	if (m_startState == StartState::WaitingForDraw) return;
 	if (m_startState == StartState::Loading)
 	{
@@ -263,16 +351,72 @@ void TitleScene::updateMouseMenu()
 	}
 }
 
+void TitleScene::updateCrossing(float seconds)
+{
+	const float width = static_cast<float>(Application::GetWidth());
+	const float height = static_cast<float>(Application::GetHeight());
+	if (width <= 0.0f || height <= 0.0f) return;
+	const float aspect = width / height;
+	const float viewHeight = floorViewHeight(aspect);
+	const auto path = crossingPath(m_crossingOrder[m_crossingIndex], viewHeight * aspect, viewHeight);
+	m_crossingSeconds += seconds;
+	const float cycleEnd = CROSSING_PAUSE_SECONDS + path.duration;
+	if (m_crossingSeconds >= cycleEnd)
+	{
+		m_crossingSeconds = std::min(m_crossingSeconds - cycleEnd, CROSSING_PAUSE_SECONDS);
+		// 8方向を使い切ったら順番を混ぜ直し、前の方向との連続を避ける。
+		if (++m_crossingIndex == m_crossingOrder.size())
+		{
+			const int lastRoute = m_crossingOrder.back();
+			std::shuffle(m_crossingOrder.begin(), m_crossingOrder.end(), m_crossingRandom);
+			if (m_crossingOrder.front() == lastRoute)
+				std::swap(m_crossingOrder.front(), m_crossingOrder.back());
+			m_crossingIndex = 0;
+		}
+		m_playerModel->reset();
+		return;
+	}
+	const float movingSeconds = std::clamp(m_crossingSeconds - CROSSING_PAUSE_SECONDS, 0.0f, seconds);
+	const auto movingMicroseconds = static_cast<uint64_t>(movingSeconds * 1000000.0f + 0.5f);
+	if (movingMicroseconds != 0)
+		m_playerModel->update(movingMicroseconds, path.speed * movingSeconds);
+}
+
+void TitleScene::drawCrossing(float viewWidth, float viewHeight)
+{
+	if (m_crossingSeconds < CROSSING_PAUSE_SECONDS) return;
+	const auto path = crossingPath(m_crossingOrder[m_crossingIndex], viewWidth, viewHeight);
+	const float movingSeconds = m_crossingSeconds - CROSSING_PAUSE_SECONDS;
+	SRT playerPose;
+	playerPose.pos = path.start + path.direction * (path.speed * movingSeconds);
+	playerPose.rot.y = std::atan2(-path.direction.x, -path.direction.z);
+
+	setOverheadLight(0.85f, 0.22f);
+	m_modelShader->SetGPU();
+	m_playerModel->draw(playerPose, HumanActor::DEFAULT_MODEL_SCALE);
+	const Vector3 side(-path.direction.z, 0.0f, path.direction.x);
+	const float followerScale = FollowerCar::getSettings().followerScale;
+	for (const auto& offset : CROSSING_FOLLOWER_OFFSETS)
+	{
+		const Vector3 position = playerPose.pos - path.direction * offset.x + side * offset.y;
+		drawCar(*m_followerRenderer, position, playerPose.rot.y, followerScale);
+	}
+	const float chaseScale = enemy::getSettings().scale * ChaseEnemy::getSizeMultiplier();
+	drawCar(*m_chaseRenderer, playerPose.pos - path.direction * CHASE_DISTANCE_BEHIND_PLAYER,
+		playerPose.rot.y, chaseScale);
+}
+
 void TitleScene::draw(uint64_t deltatime)
 {
 	const float width = static_cast<float>(Application::GetWidth());
 	const float height = static_cast<float>(Application::GetHeight());
 	if (width <= 0.0f || height <= 0.0f) return;
 	const float aspect = width / height;
-	const float floorViewHeight = std::min(360.0f, FLOOR_SIZE * 0.98f / aspect);
+	const float viewHeight = floorViewHeight(aspect);
+	const float viewWidth = viewHeight * aspect;
 	Matrix4x4 view = DirectX::XMMatrixLookAtLH(
 		Vector3(0.0f, 350.0f, 0.0f), Vector3(0.0f, 0.0f, 0.0f), Vector3(0.0f, 0.0f, 1.0f));
-	Matrix4x4 projection = DirectX::XMMatrixOrthographicLH(floorViewHeight * aspect, floorViewHeight, 1.0f, 1000.0f);
+	Matrix4x4 projection = DirectX::XMMatrixOrthographicLH(viewWidth, viewHeight, 1.0f, 1000.0f);
 	Renderer::SetViewMatrix(&view);
 	Renderer::SetProjectionMatrix(&projection);
 	// 背景は暗く保ち、黄色い車は照明を分けて見えやすくする。
@@ -299,9 +443,10 @@ void TitleScene::draw(uint64_t deltatime)
 		approach.Normalize();
 		letters[visibleCount] = moveLetter(layout, letter, approach, elapsed);
 		if (m_titleText)
-			drawFollowers(*m_followerRenderer, *m_followerShader, layout,
-				floorViewHeight / height, approach, letters[visibleCount]);
+			drawFollowers(*m_followerRenderer, *m_modelShader, layout,
+				viewHeight / height, approach, letters[visibleCount]);
 	}
+	if (m_introSeconds >= INTRO_SECONDS) drawCrossing(viewWidth, viewHeight);
 
 	if (m_textScale != layout.scale)
 	{
@@ -348,8 +493,10 @@ void TitleScene::dispose()
 	m_loadingText.reset();
 	m_menuText.reset();
 	m_titleText.reset();
+	m_chaseRenderer.reset();
 	m_followerRenderer.reset();
-	m_followerShader.reset();
+	m_playerModel.reset();
+	m_modelShader.reset();
 	m_floor->dispose();
 	m_floor.reset();
 }

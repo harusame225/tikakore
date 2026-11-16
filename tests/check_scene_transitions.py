@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from player_test_support import player_model_scale_declaration
 
 root = Path(__file__).resolve().parent.parent
 for project in root.glob('*.vcxproj*'):
@@ -30,6 +31,10 @@ struct Vector2 {
 };
 struct Vector3 {
     float x{}, y{}, z{};
+    float Length() const { return std::sqrt(x * x + y * y + z * z); }
+    Vector3 operator+(Vector3 v) const { return {x + v.x, y + v.y, z + v.z}; }
+    Vector3 operator-(Vector3 v) const { return {x - v.x, y - v.y, z - v.z}; }
+    Vector3 operator*(float scale) const { return {x * scale, y * scale, z * scale}; }
 };
 struct Vector4 {
     float x{}, y{}, z{}, w{};
@@ -91,20 +96,55 @@ struct CShader {
     void SetGPU() { bound = true; }
 };
 struct CStaticMesh {
+    enum class Asset { Follower, Chase };
+    Asset asset{};
     void Load(const std::string& filename, const std::string& directory) {
-        assert(filename == "assets/model/car001.x" && directory == "assets/model/");
+        assert(directory == "assets/model/");
+        assert(filename == "assets/model/car001.x" || filename == "assets/model/car002.x");
+        asset = filename == "assets/model/car001.x" ? Asset::Follower : Asset::Chase;
     }
 };
 struct CStaticMeshRenderer {
-    struct DrawnCar { Vector2 position; float yaw; };
+    using Asset = CStaticMesh::Asset;
+    struct DrawnCar { Vector2 position; float yaw, scale; Asset asset; };
     static inline int loads{}, disposals{};
     static inline std::vector<DrawnCar> cars;
-    void Init(CStaticMesh&) { ++loads; }
+    Asset asset{};
+    void Init(CStaticMesh& mesh) { asset = mesh.asset; ++loads; }
     void Draw() {
         assert(CShader::bound && Renderer::brightness > 0.32f && Renderer::world.scale.x > 0.0f);
-        cars.push_back({Renderer::screenPoint(Renderer::world.position), Renderer::world.rotation.y});
+        cars.push_back({Renderer::screenPoint(Renderer::world.position),
+                        Renderer::world.rotation.y, Renderer::world.scale.x, asset});
     }
     ~CStaticMeshRenderer() { ++disposals; }
+};
+struct FollowerCar {
+    struct Settings { float followerScale; };
+    static Settings getSettings() { return {0.4f}; }
+};
+struct enemy {
+    struct Settings { float scale; };
+    static Settings getSettings() { return {2.0f}; }
+};
+struct ChaseEnemy { static float getSizeMultiplier() { return 1.7f; } };
+struct HumanActor {
+    PLAYER_MODEL_SCALE_DECLARATION
+    struct DrawnPlayer { Vector2 position; float yaw, scale; };
+    static inline std::vector<DrawnPlayer> players;
+    static inline int loads{}, disposals{};
+    static inline float walkSpeed{};
+    void init() { ++loads; }
+    void reset() { walkSpeed = 0.0f; }
+    bool update(uint64_t elapsed, float distance, float = 0.0f) {
+        assert(elapsed > 0 && distance > 0.0f);
+        walkSpeed = distance * 1000000.0f / static_cast<float>(elapsed);
+        return false;
+    }
+    void draw(const SRT& pose, float modelScale) {
+        assert(CShader::bound && Renderer::brightness > 0.32f);
+        players.push_back({Renderer::screenPoint(pose.pos), pose.rot.y, modelScale});
+    }
+    ~HumanActor() { ++disposals; }
 };
 class IScene;
 struct field {
@@ -164,7 +204,7 @@ struct DirectWrite {
         if (text == "ロード中…") ++loadingDraws;
     }
 };
-'''
+'''.replace('PLAYER_MODEL_SCALE_DECLARATION', player_model_scale_declaration())
 
 test = r'''
 #include "rendering.h"
@@ -212,6 +252,7 @@ void frame(bool enter, int x = 0, int y = 0, bool click = false, uint64_t elapse
     DirectWrite::lines.clear();
     DirectWrite::hovered.clear();
     CStaticMeshRenderer::cars.clear();
+    HumanActor::players.clear();
     SceneManager::Update(elapsed);
     SceneManager::Draw(elapsed);
     SceneManager::GetCurrentScene()->drawDebugUI();
@@ -283,12 +324,112 @@ void checkIntro(unsigned width, unsigned height) {
         assert(near(stillPlaced.x, placed.x) && near(stillPlaced.y, placed.y));
     }
     frame(false, 0, 0, false, 1000000);
-    assert(CStaticMeshRenderer::cars.empty());
+    assert(CStaticMeshRenderer::cars.empty() && HumanActor::players.empty());
     assert(DirectWrite::lines == std::vector<std::string>({"チ", "カ", "コ", "レ", "はじめる", "おわる"}));
     assert(DirectWrite::draws.front().fontSize > DirectWrite::draws.back().fontSize);
     for (std::size_t i = 1; i < 4; ++i)
         assert(DirectWrite::draws[i - 1].rect.right < DirectWrite::draws[i].rect.left);
     assert(DirectWrite::draws[4].rect.bottom < DirectWrite::draws[5].rect.top);
+}
+
+struct CrossingFrame {
+    HumanActor::DrawnPlayer player;
+    std::vector<CStaticMeshRenderer::DrawnCar> cars;
+};
+
+CrossingFrame sampleCrossing() {
+    assert(HumanActor::players.size() == 1 && CStaticMeshRenderer::cars.size() == 11);
+    return {HumanActor::players.front(), CStaticMeshRenderer::cars};
+}
+
+int crossingRoute(Vector2 position, Vector2 movement) {
+    const Vector2 lines[][2]{
+        {{0, 133}, {1920, 886}}, {{435, 0}, {1520, 1080}},
+        {{1418, 0}, {445, 1080}}, {{1920, 141}, {0, 886}},
+    };
+    const auto atResolution = [](Vector2 point) {
+        return Vector2{point.x * Application::width / 1920.0f, point.y * Application::height / 1080.0f};
+    };
+    for (int route = 0; route < 8; ++route) {
+        const int side = route % 2;
+        const auto entry = atResolution(lines[route / 2][side]);
+        const auto delta = atResolution(lines[route / 2][1 - side]) - entry;
+        // Two tenths of a second advances one tenth of the visible route.
+        if (!near(movement.x * 10.0f, delta.x) || !near(movement.y * 10.0f, delta.y)) continue;
+        const float fraction = (position.x - entry.x) / delta.x;
+        assert(fraction > 0.0f && fraction < 1.0f);
+        assert(near(position.y, entry.y + delta.y * fraction));
+        return route;
+    }
+    assert(false && "The convoy must follow a reference line at a two-second crossing pace");
+    return -1;
+}
+
+void checkCrossings(unsigned width, unsigned height) {
+    Application::width = width;
+    Application::height = height;
+    SceneManager::SetCurrentScene("TitleScene");
+    const auto step = [](uint64_t time = 50000) { frame(false, 0, 0, false, time); };
+    step(0);
+    assert(HumanActor::players.empty());
+    step(5500000);
+    assert(HumanActor::players.empty() && CStaticMeshRenderer::cars.empty());
+    assert(DirectWrite::lines == std::vector<std::string>({"チ", "カ", "コ", "レ", "はじめる", "おわる"}));
+
+    std::array<bool, 8> usedRoutes{};
+    int lastRoute = -1;
+    for (int pass = 0; pass < 9; ++pass) {
+        for (int wait = 0; wait < 20 && HumanActor::players.empty(); ++wait) step();
+        const auto entering = sampleCrossing();
+        assert(outside(entering.player.position));
+        for (const auto& car : entering.cars) assert(outside(car.position));
+
+        step(1250000);
+        const auto first = sampleCrossing();
+        step(200000);
+        const auto second = sampleCrossing();
+        const auto movement = second.player.position - first.player.position;
+        const int route = crossingRoute(first.player.position, movement);
+        assert(route != lastRoute);
+        lastRoute = route;
+        if (pass < 8) {
+            assert(!usedRoutes[route]);
+            usedRoutes[route] = true;
+        }
+        assert(near(first.player.scale, HumanActor::DEFAULT_MODEL_SCALE));
+        const float worldPerPixel = Renderer::projection.height / height;
+        const float pixelsMoved = std::hypot(movement.x, movement.y);
+        assert(near(HumanActor::walkSpeed, pixelsMoved * worldPerPixel / 0.2f));
+        assert(near(-std::sin(first.player.yaw), movement.x / pixelsMoved));
+        assert(near(std::cos(first.player.yaw), movement.y / pixelsMoved));
+        for (std::size_t index = 0; index < second.cars.size(); ++index) {
+            const auto& car = second.cars[index];
+            const auto& prior = first.cars[index];
+            const Vector2 gap = second.player.position - car.position;
+            const float behind = (gap.x * movement.x + gap.y * movement.y) * worldPerPixel / pixelsMoved;
+            const float sideways = (gap.x * movement.y - gap.y * movement.x) * worldPerPixel / pixelsMoved;
+            assert(!outside(car.position));
+            assert(near(car.position.x - prior.position.x, movement.x));
+            assert(near(car.position.y - prior.position.y, movement.y));
+            assert(near(car.yaw, second.player.yaw));
+            if (index < 10) {
+                assert(car.asset == CStaticMesh::Asset::Follower && near(car.scale, 0.4f));
+                assert(behind > 25.0f && behind < 100.0f && std::abs(sideways) < 30.0f);
+            } else {
+                assert(car.asset == CStaticMesh::Asset::Chase && near(car.scale, 3.4f));
+                assert(behind > 100.0f && near(sideways, 0.0f));
+            }
+        }
+
+        auto leaving = second;
+        for (int wait = 0; wait < 50 && !HumanActor::players.empty(); ++wait) {
+            leaving = sampleCrossing();
+            step();
+        }
+        assert(HumanActor::players.empty() && CStaticMeshRenderer::cars.empty());
+        assert(outside(leaving.player.position));
+        for (const auto& car : leaving.cars) assert(outside(car.position));
+    }
 }
 
 void checkLoading() {
@@ -307,8 +448,9 @@ int main() {
     assert(dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene()));
     assert(!SceneManager::GetCurrentScene()->showsDebugInformation());
     assert(field::loads == 1 && field::draws == 1 && WallScene::loads == 0);
-    assert(CShader::loads == 1 && CStaticMeshRenderer::loads == 1);
+    assert(CShader::loads == 1 && CStaticMeshRenderer::loads == 2 && HumanActor::loads == 1);
     checkIntro(1280, 720);
+    checkCrossings(1280, 720);
 
     frame(false, 24, 36, true);
     assert(dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene()) && quitCount == 0);
@@ -365,6 +507,7 @@ int main() {
     assert(DirectWrite::draws.size() == 3);
 
     checkIntro(2560, 1080);
+    checkCrossings(2560, 1080);
 
     Application::width = 1920;
     Application::height = 1080;
@@ -401,8 +544,8 @@ int main() {
     SceneManager::Draw(16667);
     assert(!SceneManager::GetCurrentScene());
     assert(field::disposals == 1 && WallScene::disposals == 1 && DirectWrite::destructions == 4);
-    assert(CStaticMeshRenderer::disposals == 1);
-    std::cout << "Scene transitions passed: follower deliveries and return routes, loading, mouse and keyboard controls, results and replay.\n";
+    assert(CStaticMeshRenderer::disposals == 2 && HumanActor::disposals == 1);
+    std::cout << "Scene transitions passed: title deliveries, eight randomized two-second crossings, loading, controls and replay.\n";
 }
 '''
 
@@ -418,7 +561,8 @@ with tempfile.TemporaryDirectory(prefix='scene-transitions-') as tmp:
     (directory / 'gameobject').mkdir()
     (directory / 'system/imgui').mkdir()
     for name in ('system/renderer.h', 'system/DirectWrite.h', 'system/transform.h',
-                 'system/CShader.h', 'system/CStaticMeshRenderer.h', 'gameobject/field.h'):
+                 'system/CShader.h', 'system/CStaticMeshRenderer.h', 'system/HumanActor.h',
+                 'gameobject/field.h', 'gameobject/FollowerCar.h', 'gameobject/ChaseEnemy.h'):
         (directory / name).write_text('#include "../rendering.h"\n')
     (directory / 'system/imgui/imgui.h').write_text('''#pragma once
 namespace ImGui {

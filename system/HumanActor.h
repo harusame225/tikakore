@@ -8,6 +8,8 @@
 class HumanActor
 {
 public:
+    static constexpr float DEFAULT_MODEL_SCALE = 0.6f;
+
     void init();
     void reset();
     void beginThrow();
