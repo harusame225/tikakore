@@ -38,6 +38,8 @@ jobs:
         run: python3 tests/check_chase_enemy.py
       - name: Gameplay settings and camera
         run: python3 tests/check_gameplay_settings.py
+      - name: Per-object debug overlays
+        run: python3 tests/check_debug_overlays.py
       - name: Attached attack sparks
         run: python3 tests/check_attack_particles.py
       - name: Delivery reward notice

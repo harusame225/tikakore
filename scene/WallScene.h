@@ -69,6 +69,50 @@ public:
 	void DebugFieldUnduration();
 
 private:
+	struct DebugObjectOverlays
+	{
+		bool collision{};
+		bool vision{};
+		bool attack{};
+		bool connection{};
+		bool wallContact{};
+	};
+
+	struct DebugOverlayGroup
+	{
+		DebugObjectOverlays defaults{};
+		std::vector<DebugObjectOverlays> objects;
+		const DebugObjectOverlays& forIndex(size_t index) const
+		{
+			return index < objects.size() ? objects[index] : defaults;
+		}
+	};
+
+	struct DebugOverlaySettings
+	{
+		bool playerCollision{};
+		bool throwRange{};
+		bool recallRange{};
+		bool throwAim{};
+		DebugOverlayGroup followers;
+		DebugOverlayGroup enemies;
+		DebugOverlayGroup chases;
+		DebugOverlayGroup collectibles;
+		DebugOverlayGroup fixedWalls;
+
+		void clearObjectSelections()
+		{
+			followers.objects.clear();
+			enemies.objects.clear();
+			chases.objects.clear();
+			collectibles.objects.clear();
+			fixedWalls.objects.clear();
+		}
+	};
+	DebugOverlaySettings m_debugOverlays;
+
+	void drawDebugOverlays();
+	void drawDebugOverlaySettings();
 	void drawPlayerSettings();
 	GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3& feet, float scale) const;
 	GM31::GE::Collision::BoundingSphere getPlayerFootprint() const;
@@ -188,7 +232,6 @@ private:
 	float m_playerCollisionScale{DEFAULT_PLAYER_MODEL_SCALE}; // 壁判定へ反映済みの合計倍率。
 	float m_requestedPlayerCollisionScale{1.0f};
 	bool m_playerSettingsOpen{};
-	bool m_showPlayerCollision{};
 	Vector3 m_playerRespawnPosition{};
 	std::unique_ptr<field>	m_field;			//	フィールド
 	std::array<std::unique_ptr<wall>, WALLNUM>	m_walls;	//	ｗａｌｌ
@@ -242,10 +285,9 @@ private:
 	std::vector<FollowerCarState> m_followerCarStates;
 	std::vector<int> m_followerAvoidSides;	// フォロワーごとの壁回避方向（-1:右、0:なし、1:左）
 
-	// 赤い近距離サークルは常時表示し、右ボタン中は青い遠距離サークルをマウス位置へ表示する。
+	// フォロワー投擲・遠距離呼び戻しの入力状態。
 	bool m_isAimingThrow{ false };
-	bool m_isThrowRangeVisible{ true };
-	bool m_isRecallRangeVisible{ false };
+	bool m_isRecallAiming{ false };
 	int m_aimedFollowerIndex{ -1 };
 	int m_throwingFollowerIndex{ -1 };
 	Vector3 m_committedThrowAim{};

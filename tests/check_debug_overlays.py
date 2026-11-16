@@ -1,0 +1,305 @@
+"""Exercise the real debug menu and overlay drawing with recording adapters."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+from enemy_test_support import block
+
+root = Path(__file__).resolve().parent.parent
+scene = (root / 'scene/WallScene.cpp').read_text(encoding='utf-8-sig')
+header = (root / 'scene/WallScene.h').read_text(encoding='utf-8-sig')
+draw = block(scene, 'void WallScene::draw(')
+assert 'drawDebugOverlays();' in draw
+assert 'drawDebugOverlaySettings();' in block(scene, 'void WallScene::drawDebugUI(')
+assert 'm_debugOverlays' not in block(scene, 'void WallScene::update(')
+assert 'drawStageExit();' in draw and 'player::getThrowSelectionRadius() * BASE_CIRCLE_RADIUS_MULTIPLIER' in draw
+
+stubs = r'''
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+constexpr float PI = 3.14159265358979323846f;
+struct Vector3 {
+    float x{}, y{}, z{};
+    Vector3 operator+(Vector3 other) const { return {x + other.x, y + other.y, z + other.z}; }
+    Vector3 operator*(float amount) const { return {x * amount, y * amount, z * amount}; }
+};
+struct Color { float r{}, g{}, b{}, a{}; };
+struct Matrix4x4 { static constexpr int Identity = 0; };
+struct SRT { Vector3 pos{}, rot{}; };
+namespace GM31::GE::Collision {
+    struct BoundingSphere { Vector3 center; float radius; };
+    struct BoundingCapsule { Vector3 startpoint, endpoint; float radius; };
+}
+using Sphere = GM31::GE::Collision::BoundingSphere;
+Sphere transformBSphere(Sphere local, SRT pose) { return {local.center + pose.pos, local.radius}; }
+
+struct Segment {
+    struct Draw { Vector3 from, to; Color color; };
+    static inline std::vector<Draw> draws;
+    Vector3 from, to;
+    void SetWidth(float width) { assert(width >= 1.0f); }
+    void Draw(int, const Color& color) { draws.push_back({from, to, color}); }
+};
+std::vector<Sphere> spheres, capsules;
+void SphereDrawerDraw(float radius, const Color&, float x, float y, float z) {
+    spheres.push_back({{x, y, z}, radius});
+}
+void CapsuleDrawerDraw(float radius, float height, const Color&, float x, float y, float z) {
+    assert(height > 0.0f);
+    capsules.push_back({{x, y, z}, radius});
+}
+
+struct field { float GetHeight2(Vector3) { return 0.0f; } };
+struct Object { SRT pose{}; SRT getSRT() const { return pose; } };
+struct player : Object {
+    Vector3 getPos() const { return pose.pos; }
+    static float getThrowSelectionRadius() { return 70.0f; }
+    struct ThrowSettings {
+        float guideHeightOffset{3.0f}, guideMarkerRadius{5.0f};
+        int guideLineWidth{3};
+        Color guideLineColor{1, 0.75f, 0, 0.9f}, guideMarkerColor{1, 0.5f, 0, 0.85f};
+    };
+    static const ThrowSettings& getThrowSettings() { static ThrowSettings settings; return settings; }
+};
+struct CInputManager {
+    enum { MOUSE_RIGHT };
+    static CInputManager GetInstance() { return {}; }
+    uint32_t GetMouseHoldTime(int) const { return 150; }
+};
+struct FollowerCar : Object { bool isWallHit() const { return false; } };
+struct enemy : Object {
+    virtual ~enemy() = default;
+    struct Settings {
+        int visionSegments{16}, visionLineWidth{3};
+        float visionHeightOffset{1.5f};
+        Color visionColor{1, 0.45f, 0, 0.9f};
+    };
+    struct Attack { float range; };
+    Settings settings() const { return {}; }
+    float visionRange() const { return 80.0f; }
+    virtual Attack attackSettings() const { return {40.0f}; }
+};
+struct WanderEnemy : enemy {};
+struct BreathEnemy : enemy { Attack attackSettings() const override { return {120.0f}; } };
+struct ChaseEnemy : enemy {
+    bool onGround{true};
+    bool canTouchFollowers() const { return onGround; }
+    Attack attackSettings() const override { return {60.0f}; }
+};
+struct CollectibleItem : Object {
+    enum class VisualType { Humanoid, DefeatedEnemy };
+    VisualType visualType{};
+    bool locked{}, delivered{}, full{};
+    bool isDelivered() const { return delivered; }
+    bool isTransportLocked() const { return locked; }
+    bool isAcceptingFollowers() const { return !locked && !delivered && !full; }
+    VisualType getVisualType() const { return visualType; }
+    struct Settings { float connectionRadiusMultiplier{1.0f}; };
+    static Settings getSettings() { return {}; }
+};
+struct wall : Object {
+    float getwidth() const { return 100.0f; }
+    float getheight() const { return 100.0f; }
+};
+struct WallData { Vector3 pos, rot; float width, height, depth; };
+std::vector<Color> wallsDrawn;
+void drawSolidWall(const WallData&, const Color& color) { wallsDrawn.push_back(color); }
+float getWallDepth(int, int) { return 2.0f; }
+
+namespace ImGui {
+    std::string click;
+    std::vector<std::string> scopes, objectLabels;
+    bool Begin(const char* name) { assert(std::string_view(name) == "Debug Information"); return true; }
+    void End() { assert(scopes.empty()); }
+    bool CollapsingHeader(const char* label) { return std::string_view(label) == "当たり判定・範囲表示"; }
+    bool TreeNode(const char* label) { scopes.emplace_back(label); return true; }
+    bool TreeNode(const char* id, const char*, const char* name, size_t index) {
+        objectLabels.push_back(std::string(name) + " #" + std::to_string(index));
+        return TreeNode(id);
+    }
+    void TreePop() { scopes.pop_back(); }
+    void PushID(int index) { scopes.push_back(std::to_string(index)); }
+    void PopID() { scopes.pop_back(); }
+    void SameLine() {}
+    bool SmallButton(const char* label) {
+        std::string path;
+        for (const auto& scope : scopes) path += scope + '/';
+        if (path + label != click) return false;
+        click.clear();
+        return true;
+    }
+    bool Checkbox(const char* label, bool* value) {
+        if (!SmallButton(label)) return false;
+        *value = !*value;
+        return true;
+    }
+}
+
+struct WallScene {
+    static constexpr int WALLNUM = 3, BREAKABLE_WALL_FIRST_INDEX = 2, BREAKABLE_WALL_COUNT = 1;
+    OVERLAY_SETTINGS
+    DebugOverlaySettings m_debugOverlays;
+    std::unique_ptr<player> m_player = std::make_unique<player>();
+    std::unique_ptr<field> m_field = std::make_unique<field>();
+    std::vector<std::unique_ptr<FollowerCar>> m_followerCars;
+    struct FollowerState { bool launching{}; bool isLaunchingReward() const { return launching; } };
+    std::vector<FollowerState> m_followerCarStates;
+    std::vector<std::unique_ptr<enemy>> m_enemies;
+    std::vector<float> m_bossEnemyHealth;
+    std::vector<std::unique_ptr<ChaseEnemy>> m_chaseEnemies;
+    std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
+    std::array<std::unique_ptr<wall>, WALLNUM> m_walls;
+    std::array<uint8_t, WALLNUM> m_playerWallCollisionStates{};
+    std::array<float, BREAKABLE_WALL_COUNT> m_breakableWallHealth{15.0f};
+    int m_stageSettings{};
+    Sphere m_carLocalSphere{{}, 10.0f}, m_localbscollectible{{}, 5.0f};
+    float m_playerCollisionScale{0.6f};
+    bool m_isRecallAiming{true};
+    int m_throwingFollowerIndex{-1};
+    Vector3 m_recallAimPosition{30, 0, 0}, m_throwAimPosition{40, 0, 0}, m_committedThrowAim{50, 0, 0};
+    SRT getFollowerContactSRT(size_t i) const { return m_followerCars[i]->getSRT(); }
+    GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(Vector3 pos, float scale) const {
+        return {pos, pos + Vector3(0, 20.0f * scale, 0), 5.0f * scale};
+    }
+    void drawDebugOverlays();
+    void drawDebugOverlaySettings();
+    void drawWallModels();
+};
+
+OVERLAY_METHODS
+
+void click(WallScene& scene, const char* path) {
+    ImGui::click = path;
+    ImGui::objectLabels.clear();
+    scene.drawDebugOverlaySettings();
+    assert(ImGui::click.empty());
+}
+void drawOverlays(WallScene& scene) {
+    Segment::draws.clear();
+    spheres.clear();
+    capsules.clear();
+    scene.drawDebugOverlays();
+}
+bool near(float a, float b) { return std::abs(a - b) < 0.01f; }
+template<class T>
+std::unique_ptr<T> at(float x) {
+    auto value = std::make_unique<T>();
+    value->pose.pos = {x, 0, 0};
+    return value;
+}
+int main() {
+    WallScene scene;
+    scene.m_followerCars.push_back(at<FollowerCar>(10));
+    scene.m_followerCars.emplace_back(); // A removed follower leaves its slot vacant.
+    scene.m_followerCars.push_back(at<FollowerCar>(20));
+    scene.m_followerCarStates.resize(3);
+    scene.m_enemies.push_back(at<enemy>(100));
+    scene.m_enemies.push_back(at<BreathEnemy>(300));
+    scene.m_enemies.push_back(at<WanderEnemy>(350));
+    scene.m_bossEnemyHealth = {10, 10, 10};
+    scene.m_chaseEnemies.push_back(at<ChaseEnemy>(450));
+    scene.m_collectibleItems.push_back(at<CollectibleItem>(550));
+    for (auto& entry : scene.m_walls) entry = std::make_unique<wall>();
+    scene.m_playerWallCollisionStates.fill(1);
+
+    drawOverlays(scene);
+    assert(spheres.empty() && capsules.empty() && Segment::draws.empty());
+    scene.drawWallModels();
+    assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.23f));
+
+    click(scene, "フォロワー/2/object/当たり判定");
+    assert(std::find(ImGui::objectLabels.begin(), ImGui::objectLabels.end(), "フォロワー #1") == ImGui::objectLabels.end());
+    drawOverlays(scene);
+    assert(spheres.size() == 1 && spheres[0].center.x == 20 && Segment::draws.empty());
+    click(scene, "フォロワー/すべて表示");
+    scene.m_followerCars.push_back(at<FollowerCar>(30));
+    scene.m_followerCarStates.emplace_back();
+    scene.m_followerCarStates[2].launching = true;
+    drawOverlays(scene);
+    assert(spheres.size() == 2 && spheres[0].center.x == 10 && spheres[1].center.x == 30);
+    click(scene, "フォロワー/0/object/当たり判定");
+    drawOverlays(scene);
+    assert(spheres.size() == 1 && spheres[0].center.x == 30);
+    click(scene, "フォロワー/すべて非表示");
+
+    click(scene, "敵/1/object/攻撃範囲");
+    drawOverlays(scene);
+    assert(spheres.empty() && Segment::draws.size() == 16 && near(Segment::draws[0].from.x, 420.0f));
+    click(scene, "敵/0/object/視野");
+    click(scene, "敵/2/object/当たり判定");
+    click(scene, "チェイスエネミー/0/object/攻撃範囲");
+    click(scene, "チェイスエネミー/0/object/当たり判定");
+    drawOverlays(scene);
+    assert(Segment::draws.size() == 48 && near(Segment::draws[0].from.x, 180.0f));
+    assert(spheres.size() == 2 && spheres[0].center.x == 350 && spheres[1].center.x == 450);
+    scene.m_bossEnemyHealth[1] = 0;
+    scene.m_chaseEnemies[0]->onGround = false;
+    drawOverlays(scene);
+    assert(Segment::draws.size() == 16 && spheres.size() == 1);
+    click(scene, "敵/すべて非表示");
+
+    click(scene, "収集アイテム/0/object/接続範囲");
+    click(scene, "収集アイテム/0/object/当たり判定");
+    drawOverlays(scene);
+    assert(Segment::draws.size() == 30 && spheres.size() == 1 && spheres[0].radius == 5);
+    scene.m_collectibleItems[0]->full = true;
+    drawOverlays(scene);
+    assert(Segment::draws.empty() && spheres.size() == 1);
+    scene.m_collectibleItems[0]->delivered = true;
+
+    click(scene, "プレイヤー/当たり判定");
+    click(scene, "プレイヤー/右クリックの呼び戻し範囲");
+    drawOverlays(scene);
+    assert(capsules.size() == 1 && capsules[0].radius == 3 && spheres.empty());
+    assert(Segment::draws.size() == 30 && Segment::draws[0].color.b == 1.0f);
+    scene.m_isRecallAiming = false;
+    drawOverlays(scene);
+    assert(Segment::draws.empty());
+    click(scene, "プレイヤー/投擲・自動呼び戻し範囲");
+    drawOverlays(scene);
+    assert(Segment::draws.size() == 30 && near(Segment::draws[0].from.x, 70.0f));
+    click(scene, "プレイヤー/投擲の照準ガイド");
+    scene.m_throwingFollowerIndex = 0;
+    drawOverlays(scene);
+    assert(Segment::draws.size() == 31 && spheres.size() == 1 && spheres[0].center.x == 50);
+
+    click(scene, "固定壁/1/object/接触時の色");
+    wallsDrawn.clear();
+    scene.drawWallModels();
+    assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.75f));
+    assert(near(wallsDrawn[2].r, 0.55f));
+    std::cout << "Debug overlays passed: hidden by default, per-object and group controls, active ranges and wall coloring.\n";
+}
+'''
+
+settings = '\n'.join(block(header, 'struct ' + name) + ';' for name in
+                     ('DebugObjectOverlays', 'DebugOverlayGroup', 'DebugOverlaySettings'))
+methods = '\n'.join(block(scene, signature) for signature in (
+    'int getBreakableWallSlot(', 'float calculateExpandingRecallRadius(',
+    'const GM31::GE::Collision::BoundingSphere& getCollectibleLocalSphere(',
+    'void drawGroundCircle(', 'void drawCollisionSphere(',
+    'void WallScene::drawDebugOverlays(', 'void WallScene::drawDebugOverlaySettings('))
+params = []
+for name in ('LONG_RECALL_EXPAND_TIME_MS', 'LONG_RECALL_MIN_RADIUS_MULTIPLIER', 'LONG_RECALL_RADIUS_MULTIPLIER',
+             'MAP_FIXED_WALL_COLOR', 'MAP_BREAKABLE_WALL_COLOR', 'MAP_WALL_CONTACT_COLOR'):
+    params.append(next(line.strip().split(';')[0] + ';' for line in scene.splitlines()
+                       if name in line and line.strip().startswith(('constexpr ', 'const Color '))))
+methods = '\n'.join(params) + '\n' + methods
+methods += '\nvoid WallScene::drawWallModels() {\n' + block(draw, 'for (int wallIndex = 0; wallIndex < WALLNUM;') + '\n}\n'
+
+with tempfile.TemporaryDirectory(prefix='debug-overlays-') as temp:
+    source = Path(temp) / 'check.cpp'
+    source.write_text(stubs.replace('OVERLAY_SETTINGS', settings).replace('OVERLAY_METHODS', methods))
+    exe = source.with_suffix('')
+    subprocess.run(['g++', '-std=c++20', '-Wall', '-Wextra', '-Werror', str(source), '-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)

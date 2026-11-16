@@ -725,14 +725,20 @@ int main() {
     checkWaterEscapeLifecycle();
     // Empty test floor also clears objects left by a populated floor.
     for (int previous=1;previous<=WallScene::FINAL_STAGE_NUMBER;++previous) {
-        WallScene test;test.startStage(previous);assert(test.startStage(0));
+        WallScene test;test.startStage(previous);
+        auto& overlays = test.m_debugOverlays;
+        overlays.followers.objects.resize(1);
+        overlays.followers.objects[0].collision = true;
+        overlays.enemies.defaults.attack = true;
+        assert(test.startStage(0));
         assert(dynamic_cast<Stage0*>(test.m_stage.get()));
         assert(test.m_stageNumber==0);
         assert(test.m_enemies.size()==1 && test.m_chaseEnemies.empty());
         assert(dynamic_cast<BreathEnemy*>(test.m_enemies[0].get()));
         assert(test.m_collectibleItems.empty() && test.m_totalCollectibleItemCount==1);
         assert(test.getLivingFollowerCount()==20 && test.m_followerCarStates.size()==20);
-        assert(!test.m_floorIntro.isActive() && test.m_isThrowRangeVisible);
+        assert(!test.m_floorIntro.isActive() && !test.m_isRecallAiming);
+        assert(!overlays.followers.forIndex(0).collision && overlays.enemies.forIndex(0).attack);
         sameXZ(test.m_playerRespawnPosition,{0,0,0});
         test.m_followerCars[0].reset();assert(test.startStage(0,true));
         assert(test.getLivingFollowerCount()==20);
@@ -992,11 +998,13 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
          "m_bossEnemyDamageBarDelay", "m_bossEnemyTargetIndices", "m_collectibleItems",
          "m_collectibleTransportRoutes", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
          "m_playerWallCollisionStates", "m_isAimingThrow",
-         "m_isThrowRangeVisible", "m_isRecallRangeVisible", "m_aimedFollowerIndex",
+         "m_isRecallAiming", "m_aimedFollowerIndex", "m_debugOverlays",
          "DEFAULT_PLAYER_MODEL_SCALE", "m_playerModelScale", "m_playerCollisionScale",
          "m_throwAimPosition", "m_recallAimPosition", "m_throwingFollowerIndex", "m_hasQueuedThrow",
          "m_heldFollowerPosition", "m_committedThrowAim")
 declarations = block(header, "struct FollowerCarState") + ";\n"
+declarations += "\n".join(block(header, f"struct {name}") + ";" for name in
+    ("DebugObjectOverlays", "DebugOverlayGroup", "DebugOverlaySettings")) + "\n"
 # FollowerCarState needs the wall capacity constant first.
 declarations = declaration("BREAKABLE_WALL_COUNT") + "\n" + declarations
 declarations += "\n".join(declaration(n) for n in names if n != "BREAKABLE_WALL_COUNT")

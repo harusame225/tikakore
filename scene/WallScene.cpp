@@ -3,6 +3,7 @@
 #include	<array>
 #include	<cstdint>
 #include	<filesystem>
+#include	<initializer_list>
 #include	<string_view>
 #include	<utility>
 #include	<vector>
@@ -1801,11 +1802,10 @@ void WallScene::update(uint64_t deltatime)
 		currentPlayerPosition +
 		playerBackDirection * followerSettings.followDistance;
 
-	// 赤い投擲・自動呼び戻し範囲は常時表示する。
+	// 右ボタン中は遠距離呼び戻しの照準を更新する。
 	auto& gameplayInput = CInputManager::GetInstance();
 	const bool isGameplayMouseInput = !ImGui::GetIO().WantCaptureMouse;
-	m_isThrowRangeVisible = true;
-	m_isRecallRangeVisible =
+	m_isRecallAiming =
 		isGameplayMouseInput &&
 		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_RIGHT) ||
 			gameplayInput.IsMousePressed(CInputManager::MOUSE_RIGHT));
@@ -1817,7 +1817,7 @@ void WallScene::update(uint64_t deltatime)
 	// 青い遠距離呼び戻しサークルの中心をマウス位置へ合わせる。
 	// プレイヤーから中心までの距離は、投擲ガイドと同じ最大距離に制限する。
 	m_recallAimPosition = currentPlayerPosition;
-	if (m_isRecallRangeVisible)
+	if (m_isRecallAiming)
 	{
 		Vector3 mouseGroundPosition;
 		if (calculateMouseGroundPosition(
@@ -2059,8 +2059,7 @@ void WallScene::update(uint64_t deltatime)
 		currentPlayerPosition,
 		throwSelectionRadius);
 
-	// 右クリック中は、黄色サークルと同じ半径から最大半径まで青サークルを広げる。
-	// 呼び戻し判定にも、現在描画されている青サークルと同じ半径を使う。
+	// 右クリック中は、接続判定と同じ初期半径から呼び戻し範囲を広げる。
 	const uint32_t longRecallHoldTimeMs =
 		gameplayInput.GetMouseHoldTime(CInputManager::MOUSE_RIGHT);
 	const float minimumLongRecallRadius =
@@ -2073,7 +2072,7 @@ void WallScene::update(uint64_t deltatime)
 			minimumLongRecallRadius,
 			maximumLongRecallRadius);
 	const bool isLongRecallActive =
-		m_isRecallRangeVisible &&
+		m_isRecallAiming &&
 		longRecallHoldTimeMs >= FOLLOWER_RECALL_HOLD_TIME_MS;
 	if (isLongRecallActive)
 	{
@@ -3082,6 +3081,37 @@ void WallScene::drawPauseMenu()
 	}
 }
 
+namespace
+{
+	void drawGroundCircle(field& ground, const Vector3& center, float radius, const Color& color,
+		int segments = 30, float lineWidth = 4.0f, float heightOffset = 1.5f)
+	{
+		if (radius <= 0.0f) return;
+		const int count = std::max(segments, 3);
+		const auto pointAt = [&](int segment)
+		{
+			const float angle = PI * 2.0f * segment / count;
+			Vector3 point = center + Vector3(std::cos(angle), 0.0f, std::sin(angle)) * radius;
+			point.y = ground.GetHeight2(point) + heightOffset;
+			return point;
+		};
+		Vector3 from = pointAt(0);
+		for (int segment = 1; segment <= count; ++segment)
+		{
+			const Vector3 to = pointAt(segment);
+			Segment line(from, to);
+			line.SetWidth(std::max(lineWidth, 1.0f));
+			line.Draw(Matrix4x4::Identity, color);
+			from = to;
+		}
+	}
+
+	void drawCollisionSphere(const GM31::GE::Collision::BoundingSphere& sphere, const Color& color)
+	{
+		SphereDrawerDraw(sphere.radius, color, sphere.center.x, sphere.center.y, sphere.center.z);
+	}
+}
+
 void WallScene::draw(uint64_t deltatime)
 {
     // 開始演出や階層移動の確認では通常光に戻す。
@@ -3092,12 +3122,6 @@ void WallScene::draw(uint64_t deltatime)
                 return chaseEnemy->isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US);
             });
     applySceneLighting(dim);
-	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
-	const float throwSelectionRadius =
-		player::getThrowSelectionRadius();
-	const float collectibleConnectionRadius =
-		m_carLocalSphere.radius *
-		CollectibleItem::getSettings().connectionRadiusMultiplier;
 
 	m_camera.Draw();
 
@@ -3133,41 +3157,6 @@ void WallScene::draw(uint64_t deltatime)
 	m_playerModel.draw(m_player->getSRT(), m_playerModelScale);
 
 
-	// 判定と同じ中心・半径で、地面に沿う視野・攻撃範囲を表示する。
-	auto drawEnemyRangeCircle =
-		[&](const SRT& enemySrt, float range, const Color& edgeColor, const EnemySettings& enemySettings)
-	{
-		const float circleRange = std::max(range, 0.0f);
-		if (circleRange <= 0.0f) return;
-		const Vector3 circleCenter =
-			transformBSphere(m_carLocalSphere, enemySrt).center;
-		const Matrix4x4 identityMtx = Matrix4x4::Identity;
-		const int visionSegments = std::max(enemySettings.visionSegments, 3);
-
-		auto makeCirclePoint = [&](float angle)
-		{
-			Vector3 point = circleCenter +
-				Vector3(std::cos(angle), 0.0f, std::sin(angle)) * circleRange;
-			point.y = m_field->GetHeight2(point) + enemySettings.visionHeightOffset;
-			return point;
-		};
-
-		Vector3 previousPoint = makeCirclePoint(0.0f);
-		for (int segmentIndex = 1;
-			segmentIndex <= visionSegments;
-			++segmentIndex)
-		{
-			const float angle = PI * 2.0f *
-				static_cast<float>(segmentIndex) /
-				static_cast<float>(visionSegments);
-			const Vector3 currentPoint = makeCirclePoint(angle);
-			Segment circleSegment(previousPoint, currentPoint);
-			circleSegment.SetWidth(std::max(enemySettings.visionLineWidth, 1));
-			circleSegment.Draw(identityMtx, edgeColor);
-			previousPoint = currentPoint;
-		}
-	};
-
 	// 生存中の大型敵だけを描画する。体力0の敵は同じ見た目の収集アイテムへ切り替わる。
 	const size_t bossCount = m_enemies.size();
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
@@ -3179,10 +3168,6 @@ void WallScene::draw(uint64_t deltatime)
 
 		const auto& enemySettings = m_enemies[bossIndex]->settings();
 		const SRT bossSrt = m_enemies[bossIndex]->getSRT();
-		drawEnemyRangeCircle(bossSrt, m_enemies[bossIndex]->visionRange(), enemySettings.visionColor, enemySettings);
-		// 敵クラスごとの視野・攻撃設定をそのまま表示する。
-		drawEnemyRangeCircle(bossSrt, m_enemies[bossIndex]->attackSettings().range,
-			Color(1.0f, 0.1f, 0.1f, 0.9f), enemySettings);
         // 回転はモデルだけへ加え、経路探索・当たり判定・接続車の位置に影響させない。
         SRT attackSrt = bossSrt;
         attackSrt.rot.y += m_enemies[bossIndex]->attackSpinAngle();
@@ -3269,13 +3254,10 @@ void WallScene::draw(uint64_t deltatime)
 		}
 	}
 
-	// ChaseEnemyは青い車と、地上で有効な青い攻撃範囲を描く。
+	// ChaseEnemyの車体を描く。
 	for (const auto& chaseEnemy : m_chaseEnemies)
 	{
         if (!chaseEnemy->isVisible()) continue;
-        if (chaseEnemy->canTouchFollowers())
-            drawEnemyRangeCircle(chaseEnemy->getSRT(), chaseEnemy->attackSettings().range,
-                Color(0.1f, 0.4f, 1.0f, 0.9f), chaseEnemy->settings());
 		Matrix4x4 world = chaseEnemy->getSRT().GetMatrix();
 		Renderer::SetWorldMatrix(&world);
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
@@ -3331,183 +3313,36 @@ void WallScene::draw(uint64_t deltatime)
 		MeshManager::getRenderer<CStaticMeshRenderer>("car001.x")->Draw();
 	}
 
-	Vector3 playerpos = m_player->getPos();
-
-	// 赤はプレイヤー中心、青は右クリック中のマウス位置、黄色は各アイテムを中心に描画する。
-	constexpr int FOLLOWER_RANGE_CIRCLE_SEGMENTS = 30;
-	auto drawFollowerRangeCircle =
-		[&](const Vector3& circleCenter, float radius, const Color& circleColor)
-	{
-		Matrix4x4 identityMtx = Matrix4x4::Identity;
-
-		for (int segmentIndex = 0;
-			segmentIndex < FOLLOWER_RANGE_CIRCLE_SEGMENTS;
-			++segmentIndex)
-		{
-			const float startAngle =
-				PI * 2.0f * static_cast<float>(segmentIndex) /
-				static_cast<float>(FOLLOWER_RANGE_CIRCLE_SEGMENTS);
-			const float endAngle =
-				PI * 2.0f * static_cast<float>(segmentIndex + 1) /
-				static_cast<float>(FOLLOWER_RANGE_CIRCLE_SEGMENTS);
-
-			Vector3 circleStart(
-				circleCenter.x + std::cos(startAngle) * radius,
-				0.0f,
-				circleCenter.z + std::sin(startAngle) * radius);
-			Vector3 circleEnd(
-				circleCenter.x + std::cos(endAngle) * radius,
-				0.0f,
-				circleCenter.z + std::sin(endAngle) * radius);
-			circleStart.y = m_field->GetHeight2(circleStart) + 1.5f;
-			circleEnd.y = m_field->GetHeight2(circleEnd) + 1.5f;
-
-			Segment rangeSegment(circleStart, circleEnd);
-			rangeSegment.SetWidth(4);
-			rangeSegment.Draw(identityMtx, circleColor);
-		}
-	};
-
-	// リスポーン地点を現在の自陣として、赤サークルの半分の白い円で常時表示する。
-	drawFollowerRangeCircle(
-		m_playerRespawnPosition,
-		throwSelectionRadius * BASE_CIRCLE_RADIUS_MULTIPLIER,
+	// 自陣の目印。
+	drawGroundCircle(*m_field, m_playerRespawnPosition,
+		player::getThrowSelectionRadius() * BASE_CIRCLE_RADIUS_MULTIPLIER,
 		Color(1.0f, 1.0f, 1.0f, 0.95f));
 
-	// 接続を受け付けている各アイテムの自動接続範囲を黄色で常時表示する。
-	for (const auto& collectible : m_collectibleItems)
-	{
-		if (!collectible || !collectible->isAcceptingFollowers())
-		{
-			continue;
-		}
-
-		drawFollowerRangeCircle(
-			collectible->getSRT().pos,
-			collectibleConnectionRadius,
-			Color(1.0f, 0.9f, 0.0f, 0.95f));
-	}
-
-	if (m_isThrowRangeVisible)
-	{
-		drawFollowerRangeCircle(
-			playerpos,
-			throwSelectionRadius,
-			Color(1.0f, 0.0f, 0.0f, 0.9f));
-	}
-	if (m_isRecallRangeVisible)
-	{
-		const uint32_t longRecallHoldTimeMs =
-			CInputManager::GetInstance().GetMouseHoldTime(
-				CInputManager::MOUSE_RIGHT);
-		const float minimumLongRecallRadius =
-			m_carLocalSphere.radius * LONG_RECALL_MIN_RADIUS_MULTIPLIER;
-		const float maximumLongRecallRadius =
-			throwSelectionRadius * LONG_RECALL_RADIUS_MULTIPLIER;
-		const float longRecallRadius =
-			calculateExpandingRecallRadius(
-				longRecallHoldTimeMs,
-				minimumLongRecallRadius,
-				maximumLongRecallRadius);
-		drawFollowerRangeCircle(
-			m_recallAimPosition,
-			longRecallRadius,
-			Color(0.0f, 0.65f, 1.0f, 0.9f));
-	}
-
-	// 振りかぶり中は、左クリックを離した時点の照準を表示する。
-	if (m_isThrowRangeVisible)
-	{
-		Vector3 aimStart = playerpos;
-		aimStart.y += throwSettings.guideHeightOffset;
-		Vector3 aimMarker = m_throwingFollowerIndex >= 0 ? m_committedThrowAim : m_throwAimPosition;
-		aimMarker.y = m_field->GetHeight2(aimMarker) + throwSettings.guideHeightOffset;
-
-		Matrix4x4 identityMtx = Matrix4x4::Identity;
-		Segment aimLine(aimStart, aimMarker);
-		aimLine.SetWidth(std::max(throwSettings.guideLineWidth, 1));
-		aimLine.Draw(identityMtx, throwSettings.guideLineColor);
-
-		SphereDrawerDraw(
-			std::max(throwSettings.guideMarkerRadius, 0.0f),
-			throwSettings.guideMarkerColor,
-			aimMarker.x,
-			aimMarker.y,
-			aimMarker.z);
-	}
-
-	// 壁データ
-	std::vector<WallData> walldatas{};
-	walldatas.reserve(WALLNUM);
-	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
-	{
-		const int breakableWallSlot = getBreakableWallSlot(wcnt);
-		if (breakableWallSlot >= 0 &&
-			m_breakableWallHealth[breakableWallSlot] <= 0)
-		{
-			continue;
-		}
-
-		if (m_walls[wcnt]->getwidth() <= 0.0f ||
-			m_walls[wcnt]->getheight() <= 0.0f) continue;
-
-		WallData wd;
-		wd.depth = getWallDepth(wcnt, m_stageSettings);
-		wd.height = m_walls[wcnt]->getheight();
-		wd.width = m_walls[wcnt]->getwidth();
-		wd.plane = m_walls[wcnt]->getEquation();
-		wd.pos = m_walls[wcnt]->getSRT().pos;
-		wd.rot = m_walls[wcnt]->getSRT().rot;
-		wd.pwallobj = m_walls[wcnt].get();
-		wd.hitflag = m_playerWallCollisionStates[wcnt] != 0;
-		walldatas.push_back(wd);
-	}
-
-	if (m_showPlayerCollision)
-	{
-		const auto capsule = getPlayerCollisionCapsule(m_player->getSRT().pos, m_playerCollisionScale);
-		const Vector3 center = (capsule.startpoint + capsule.endpoint) * 0.5f;
-		const bool touchingWall = std::any_of(walldatas.begin(), walldatas.end(),
-			[](const WallData& data) { return data.hitflag; });
-		const Color color = touchingWall ? Color(1.0f, 0.25f, 0.25f, 0.5f)
-			: Color(0.25f, 0.9f, 1.0f, 0.5f);
-		CapsuleDrawerDraw(capsule.radius, capsule.endpoint.y - capsule.startpoint.y, color,
-			center.x, center.y, center.z);
-	}
-
-	// 追従車のBS
-	for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
-	{
-		const auto& follower = m_followerCars[followerIndex];
-		if (!follower) continue;
-		GM31::GE::Collision::BoundingSphere worldbsfollower =
-			transformBSphere(m_carLocalSphere, getFollowerContactSRT(followerIndex));
-
-		Color followerSphereColor = follower->isWallHit()
-			? Color(1, 0, 0, 0.5f)
-			: Color(1, 1, 1, 0.5f);
-
-		SphereDrawerDraw(
-			worldbsfollower.radius,
-			followerSphereColor,
-			worldbsfollower.center.x,
-			worldbsfollower.center.y,
-			worldbsfollower.center.z);
-	}
-
-	// 固定壁と破壊壁は全ステージで同じ色を使い、固定壁の接触表示も維持する。
 	Renderer::DisableCulling(false);
-	for (const auto& wallData : walldatas)
+	for (int wallIndex = 0; wallIndex < WALLNUM; ++wallIndex)
 	{
-		const bool breakable = std::any_of(
-			m_walls.begin() + BREAKABLE_WALL_FIRST_INDEX, m_walls.end(),
-			[&](const auto& candidate) { return candidate.get() == wallData.pwallobj; });
+		const auto& wall = m_walls[wallIndex];
+		if (!wall || wall->getwidth() <= 0.0f || wall->getheight() <= 0.0f) continue;
+		const int breakableWallSlot = getBreakableWallSlot(wallIndex);
+		const bool breakable = breakableWallSlot >= 0;
+		if (breakable && m_breakableWallHealth[breakableWallSlot] <= 0) continue;
+
+		const auto pose = wall->getSRT();
+		WallData wallData;
+		wallData.pos = pose.pos;
+		wallData.rot = pose.rot;
+		wallData.width = wall->getwidth();
+		wallData.height = wall->getheight();
+		wallData.depth = getWallDepth(wallIndex, m_stageSettings);
+		const bool highlight = m_playerWallCollisionStates[wallIndex] &&
+			m_debugOverlays.fixedWalls.forIndex(wallIndex).wallContact;
 		const Color& color = breakable ? MAP_BREAKABLE_WALL_COLOR
-			: (wallData.hitflag ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
+			: (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
 		drawSolidWall(wallData, color);
 	}
 	Renderer::DisableCulling(true);
 
+	drawDebugOverlays();
 	// 半透明の当たり判定表示や壁より後に描き、火花を見えやすくする。
 	m_collisionParticles.Draw();
 
@@ -3595,6 +3430,94 @@ void WallScene::draw(uint64_t deltatime)
 	if (m_isPaused) drawPauseMenu();
 	else if (m_exitConfirmationOpen) drawStageExitConfirmation();
 	else drawFloorIntro();
+}
+
+void WallScene::drawDebugOverlays()
+{
+	const Vector3 playerPosition = m_player->getPos();
+	const float throwRadius = player::getThrowSelectionRadius();
+	if (m_debugOverlays.playerCollision)
+	{
+		const auto capsule = getPlayerCollisionCapsule(playerPosition, m_playerCollisionScale);
+		const Vector3 center = (capsule.startpoint + capsule.endpoint) * 0.5f;
+		const bool touchingWall = std::any_of(m_playerWallCollisionStates.begin(), m_playerWallCollisionStates.end(),
+			[](uint8_t state) { return state != 0; });
+		const Color color = touchingWall ? Color(1.0f, 0.25f, 0.25f, 0.5f)
+			: Color(0.25f, 0.9f, 1.0f, 0.5f);
+		CapsuleDrawerDraw(capsule.radius, capsule.endpoint.y - capsule.startpoint.y, color,
+			center.x, center.y, center.z);
+	}
+	if (m_debugOverlays.throwRange)
+		drawGroundCircle(*m_field, playerPosition, throwRadius, Color(1.0f, 0.0f, 0.0f, 0.9f));
+	if (m_debugOverlays.recallRange && m_isRecallAiming)
+	{
+		const uint32_t holdTime = CInputManager::GetInstance().GetMouseHoldTime(CInputManager::MOUSE_RIGHT);
+		const float radius = calculateExpandingRecallRadius(holdTime,
+			m_carLocalSphere.radius * LONG_RECALL_MIN_RADIUS_MULTIPLIER, throwRadius * LONG_RECALL_RADIUS_MULTIPLIER);
+		drawGroundCircle(*m_field, m_recallAimPosition, radius, Color(0.0f, 0.65f, 1.0f, 0.9f));
+	}
+	if (m_debugOverlays.throwAim)
+	{
+		const auto& throwSettings = player::getThrowSettings();
+		Vector3 aimStart = playerPosition;
+		aimStart.y += throwSettings.guideHeightOffset;
+		// 振りかぶり中は、左クリックを離した時点の照準を表示する。
+		Vector3 aimMarker = m_throwingFollowerIndex >= 0 ? m_committedThrowAim : m_throwAimPosition;
+		aimMarker.y = m_field->GetHeight2(aimMarker) + throwSettings.guideHeightOffset;
+		Segment aimLine(aimStart, aimMarker);
+		aimLine.SetWidth(std::max(throwSettings.guideLineWidth, 1));
+		aimLine.Draw(Matrix4x4::Identity, throwSettings.guideLineColor);
+		SphereDrawerDraw(std::max(throwSettings.guideMarkerRadius, 0.0f), throwSettings.guideMarkerColor,
+			aimMarker.x, aimMarker.y, aimMarker.z);
+	}
+
+	for (size_t i = 0; i < m_followerCars.size(); ++i)
+	{
+		if (!m_debugOverlays.followers.forIndex(i).collision || !m_followerCars[i] ||
+			m_followerCarStates[i].isLaunchingReward()) continue;
+		const Color color = m_followerCars[i]->isWallHit() ? Color(1, 0, 0, 0.5f) : Color(1, 1, 1, 0.5f);
+		drawCollisionSphere(transformBSphere(m_carLocalSphere, getFollowerContactSRT(i)), color);
+	}
+
+	const auto drawEnemyOverlays = [&](const enemy& target, const DebugObjectOverlays& overlays, const Color& attackColor)
+	{
+		if (!overlays.collision && !overlays.vision && !overlays.attack) return;
+		const auto sphere = transformBSphere(m_carLocalSphere, target.getSRT());
+		if (overlays.collision) drawCollisionSphere(sphere, Color(0.25f, 0.9f, 1.0f, 0.5f));
+		const auto& settings = target.settings();
+		if (overlays.vision)
+			drawGroundCircle(*m_field, sphere.center, target.visionRange(), settings.visionColor,
+				settings.visionSegments, settings.visionLineWidth, settings.visionHeightOffset);
+		if (overlays.attack)
+			drawGroundCircle(*m_field, sphere.center, target.attackSettings().range, attackColor,
+				settings.visionSegments, settings.visionLineWidth, settings.visionHeightOffset);
+	};
+	for (size_t i = 0; i < m_enemies.size(); ++i)
+	{
+		if (!m_enemies[i] || m_bossEnemyHealth[i] <= 0.0f) continue;
+		drawEnemyOverlays(*m_enemies[i], m_debugOverlays.enemies.forIndex(i), Color(1.0f, 0.1f, 0.1f, 0.9f));
+	}
+	for (size_t i = 0; i < m_chaseEnemies.size(); ++i)
+	{
+		if (!m_chaseEnemies[i] || !m_chaseEnemies[i]->canTouchFollowers()) continue;
+		drawEnemyOverlays(*m_chaseEnemies[i], m_debugOverlays.chases.forIndex(i), Color(0.1f, 0.4f, 1.0f, 0.9f));
+	}
+
+	for (size_t i = 0; i < m_collectibleItems.size(); ++i)
+	{
+		const auto& overlays = m_debugOverlays.collectibles.forIndex(i);
+		if (!overlays.collision && !overlays.connection) continue;
+		const auto& item = m_collectibleItems[i];
+		if (!item || item->isDelivered() || item->isTransportLocked()) continue;
+		const auto pose = item->getSRT();
+		if (overlays.collision)
+			drawCollisionSphere(transformBSphere(getCollectibleLocalSphere(*item, m_localbscollectible, m_carLocalSphere),
+				pose), Color(1.0f, 0.9f, 0.0f, 0.5f));
+		if (overlays.connection && item->isAcceptingFollowers())
+			drawGroundCircle(*m_field, pose.pos,
+				m_carLocalSphere.radius * CollectibleItem::getSettings().connectionRadiusMultiplier,
+				Color(1.0f, 0.9f, 0.0f, 0.95f));
+	}
 }
 
 void WallScene::drawStageExitConfirmation()
@@ -4347,6 +4270,7 @@ void WallScene::onEnter()
 
 void WallScene::drawDebugUI()
 {
+	drawDebugOverlaySettings();
 	DebugWalls();
 	DebugFreeCamera();
 	DebugFieldUnduration();
@@ -4673,6 +4597,8 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	// 倒した後に運べる敵も最初から総数へ含め、敵を倒しても分母を増やさない。
 	m_totalCollectibleItemCount = m_collectibleItems.size() + m_enemies.size();
 
+	// 作り直したオブジェクトには同じ番号でも個別設定を引き継がない。
+	m_debugOverlays.clearObjectSelections();
 	// 現在使用する追従車を、プレイヤー後方へ集団で配置する。
 	m_followerCars.clear();
 	m_followerCarStates.clear();
@@ -4680,8 +4606,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	m_playerWallCollisionStates.fill(0);
 	m_collisionParticles.Clear();
 	m_isAimingThrow = false;
-	m_isThrowRangeVisible = true;
-	m_isRecallRangeVisible = false;
+	m_isRecallAiming = false;
 	m_aimedFollowerIndex = -1;
 	m_throwingFollowerIndex = -1;
 	m_hasQueuedThrow = false;
@@ -4817,6 +4742,95 @@ void WallScene::dispose()
 	}
 }
 
+void WallScene::drawDebugOverlaySettings()
+{
+	const auto utf8 = [](const char8_t* label) { return reinterpret_cast<const char*>(label); };
+	if (!ImGui::Begin("Debug Information") || !ImGui::CollapsingHeader(utf8(u8"当たり判定・範囲表示")))
+	{
+		ImGui::End();
+		return;
+	}
+
+	if (ImGui::TreeNode(utf8(u8"プレイヤー")))
+	{
+		ImGui::Checkbox(utf8(u8"当たり判定"), &m_debugOverlays.playerCollision);
+		ImGui::Checkbox(utf8(u8"投擲・自動呼び戻し範囲"), &m_debugOverlays.throwRange);
+		ImGui::Checkbox(utf8(u8"右クリックの呼び戻し範囲"), &m_debugOverlays.recallRange);
+		ImGui::Checkbox(utf8(u8"投擲の照準ガイド"), &m_debugOverlays.throwAim);
+		ImGui::TreePop();
+	}
+
+	struct Checkbox
+	{
+		const char8_t* label;
+		bool DebugObjectOverlays::*value;
+	};
+	const Checkbox collision{u8"当たり判定", &DebugObjectOverlays::collision};
+	const Checkbox vision{u8"視野", &DebugObjectOverlays::vision};
+	const Checkbox attack{u8"攻撃範囲", &DebugObjectOverlays::attack};
+	const Checkbox connection{u8"接続範囲", &DebugObjectOverlays::connection};
+	const Checkbox wallContact{u8"接触時の色", &DebugObjectOverlays::wallContact};
+	const auto drawGroup = [&](const char8_t* name, DebugOverlayGroup& group, size_t count,
+		std::initializer_list<Checkbox> checkboxes, const auto& objectName)
+	{
+		if (!ImGui::TreeNode(utf8(name))) return;
+		if (ImGui::SmallButton(utf8(u8"すべて表示")))
+		{
+			for (const auto& box : checkboxes) group.defaults.*box.value = true;
+			group.objects.clear();
+		}
+		ImGui::SameLine();
+		if (ImGui::SmallButton(utf8(u8"すべて非表示")))
+		{
+			group.defaults = {};
+			group.objects.clear();
+		}
+		group.objects.resize(count, group.defaults);
+		for (size_t i = 0; i < count; ++i)
+		{
+			const char* label = objectName(i);
+			if (!label) continue;
+			ImGui::PushID(static_cast<int>(i));
+			if (ImGui::TreeNode("object", "%s #%zu", label, i))
+			{
+				for (const auto& box : checkboxes)
+					ImGui::Checkbox(utf8(box.label), &(group.objects[i].*box.value));
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		ImGui::TreePop();
+	};
+
+	drawGroup(u8"フォロワー", m_debugOverlays.followers, m_followerCars.size(), {collision}, [&](size_t i)
+	{
+		return m_followerCars[i] ? utf8(u8"フォロワー") : nullptr;
+	});
+	drawGroup(u8"敵", m_debugOverlays.enemies, m_enemies.size(), {collision, vision, attack}, [&](size_t i) -> const char*
+	{
+		const auto* target = m_enemies[i].get();
+		if (!target || m_bossEnemyHealth[i] <= 0.0f) return nullptr;
+		if (dynamic_cast<const BreathEnemy*>(target)) return utf8(u8"ブレスエネミー");
+		if (dynamic_cast<const WanderEnemy*>(target)) return utf8(u8"ワンダーエネミー");
+		return utf8(u8"通常敵");
+	});
+	drawGroup(u8"チェイスエネミー", m_debugOverlays.chases, m_chaseEnemies.size(), {collision, attack}, [&](size_t i)
+	{
+		return m_chaseEnemies[i] ? utf8(u8"チェイスエネミー") : nullptr;
+	});
+	drawGroup(u8"収集アイテム", m_debugOverlays.collectibles, m_collectibleItems.size(), {collision, connection}, [&](size_t i)
+	{
+		const auto& item = m_collectibleItems[i];
+		return item && !item->isDelivered() ? utf8(u8"収集アイテム") : nullptr;
+	});
+	drawGroup(u8"固定壁", m_debugOverlays.fixedWalls, BREAKABLE_WALL_FIRST_INDEX, {wallContact}, [&](size_t i)
+	{
+		const auto& wall = m_walls[i];
+		return wall && wall->getwidth() > 0.0f && wall->getheight() > 0.0f ? "Wall" : nullptr;
+	});
+	ImGui::End();
+}
+
 void WallScene::drawPlayerSettings()
 {
 	if (!m_playerSettingsOpen || m_floorIntro.isActive() || m_exitConfirmationOpen)
@@ -4835,7 +4849,7 @@ void WallScene::drawPlayerSettings()
 		ImGui::PopItemWidth();
 		if (m_playerModelScale * m_requestedPlayerCollisionScale != m_playerCollisionScale)
 			ImGui::TextUnformatted(utf8(u8"反映待ち。ポーズ解除後、壁との間に空きができると反映されます"));
-		ImGui::Checkbox(utf8(u8"当たり判定を表示"), &m_showPlayerCollision);
+		ImGui::Checkbox(utf8(u8"当たり判定を表示"), &m_debugOverlays.playerCollision);
 		if (ImGui::Button(utf8(u8"初期値に戻す")))
 		{
 			m_playerModelScale = DEFAULT_PLAYER_MODEL_SCALE;
