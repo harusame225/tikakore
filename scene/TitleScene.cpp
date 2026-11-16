@@ -2,13 +2,13 @@
 #include "../system/DirectWrite.h"
 #include "../Application.h"
 #include "../gameobject/field.h"
-#include "../system/C3DShape.h"
 #include "../system/CShader.h"
 #include "../system/CStaticMeshRenderer.h"
 #include "../system/Inputmanager.h"
 #include "../system/renderer.h"
 #include "../system/SceneClassFactory.h"
 #include "../system/scenemanager.h"
+#include "../system/transform.h"
 #include "../system/imgui/imgui.h"
 #include <algorithm>
 #include <array>
@@ -120,31 +120,21 @@ namespace
 	}
 
 	void drawFollowers(CStaticMeshRenderer& mesh, CShader& shader, const Layout& layout,
-		float worldPerPixel, const Vector2& approach, const LetterMotion& motion, bool carrying)
+		float worldPerPixel, const Vector2& approach, const LetterMotion& motion)
 	{
 		const Vector2 side(-approach.y, approach.x);
-		const auto toFloor = [&](Vector2 point)
-		{
-			return Vector3((point.x - layout.centerX) * worldPerPixel, 0.3f,
-				(layout.centerY - point.y) * worldPerPixel);
-		};
 		const float carScale = 4.2f * layout.scale * worldPerPixel;
+		shader.SetGPU();
 		for (const auto& offset : FOLLOWER_OFFSETS)
 		{
 			const Vector2 point = motion.followerCenter + (approach * offset.x + side * offset.y) * layout.scale;
 			SRT pose;
-			pose.pos = toFloor(point);
+			pose.pos = Vector3((point.x - layout.centerX) * worldPerPixel, 0.3f,
+				(layout.centerY - point.y) * worldPerPixel);
 			pose.scale = Vector3(carScale, carScale, carScale);
 			pose.rot.y = motion.yaw;
-			if (carrying)
-			{
-				Segment tether(pose.pos, toFloor(motion.position));
-				tether.SetWidth(2.0f * layout.scale / layout.centerY);
-				tether.Draw(Matrix4x4::Identity, Color(0.86f, 0.65f, 0.23f, 0.85f));
-			}
 			Matrix4x4 world = pose.GetMatrix();
 			Renderer::SetWorldMatrix(&world);
-			shader.SetGPU();
 			mesh.Draw();
 		}
 	}
@@ -310,7 +300,7 @@ void TitleScene::draw(uint64_t deltatime)
 		letters[visibleCount] = moveLetter(layout, letter, approach, elapsed);
 		if (m_titleText)
 			drawFollowers(*m_followerRenderer, *m_followerShader, layout,
-				floorViewHeight / height, approach, letters[visibleCount], elapsed < CARRY_SECONDS);
+				floorViewHeight / height, approach, letters[visibleCount]);
 	}
 
 	if (m_textScale != layout.scale)
