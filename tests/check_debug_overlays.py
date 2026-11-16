@@ -164,7 +164,7 @@ struct WallScene {
     int m_stageSettings{};
     Sphere m_carLocalSphere{{}, 10.0f}, m_localbscollectible{{}, 5.0f};
     float m_playerCollisionScale{0.6f};
-    bool m_isRecallAiming{true};
+    bool m_isRecallAiming{};
     int m_throwingFollowerIndex{-1};
     Vector3 m_recallAimPosition{30, 0, 0}, m_throwAimPosition{40, 0, 0}, m_committedThrowAim{50, 0, 0};
     SRT getFollowerContactSRT(size_t i) const { return m_followerCars[i]->getSRT(); }
@@ -212,6 +212,15 @@ int main() {
     for (auto& entry : scene.m_walls) entry = std::make_unique<wall>();
     scene.m_playerWallCollisionStates.fill(1);
 
+    drawOverlays(scene);
+    assert(capsules.empty() && spheres.size() == 1 && spheres[0].center.x == 40);
+    assert(Segment::draws.size() == 1 && Segment::draws[0].to.x == 40);
+    scene.m_isRecallAiming = true;
+    drawOverlays(scene);
+    assert(Segment::draws.size() == 31 && Segment::draws[0].color.b == 1.0f);
+    assert(Segment::draws.back().to.x == 40 && spheres.size() == 1 && capsules.empty());
+    click(scene, "プレイヤー/右クリックの呼び戻し範囲");
+    click(scene, "プレイヤー/投擲の照準ガイド");
     drawOverlays(scene);
     assert(spheres.empty() && capsules.empty() && Segment::draws.empty());
     scene.drawWallModels();
@@ -278,7 +287,7 @@ int main() {
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.75f));
     assert(near(wallsDrawn[2].r, 0.55f));
-    std::cout << "Debug overlays passed: hidden by default, per-object and group controls, active ranges and wall coloring.\n";
+    std::cout << "Debug overlays passed: default aiming guides, per-object and group controls, active ranges and wall coloring.\n";
 }
 '''
 
