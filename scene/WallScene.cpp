@@ -1569,6 +1569,7 @@ void WallScene::update(uint64_t deltatime)
 			const auto& state = m_followerCarStates[followerIndex];
 			if (state.isThrown || state.isLaunchingReward()) continue;
 			const bool attached = state.attachedCollectibleIndex >= 0 ||
+                state.carryingBoardPuzzleIndex >= 0 ||
 				state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0;
 			if (!attached && !state.isWaitingForRecall) continue;
 			chaseFollowers.push_back({ followerIndex,
@@ -4135,6 +4136,14 @@ void WallScene::startFollowerEscape(size_t followerIndex)
     if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
     auto& state = m_followerCarStates[followerIndex];
     if (state.isFleeing) return; // 再被水で消滅を延期しない。
+    if (state.carryingBoardPuzzleIndex >= 0)
+    {
+        const size_t puzzle = static_cast<size_t>(state.carryingBoardPuzzleIndex);
+        if (puzzle < m_bridgeReservedBoards.size() && m_bridgeReservedBoards[puzzle] > 0)
+            --m_bridgeReservedBoards[puzzle];
+        state.carryingBoardPuzzleIndex = -1;
+        if (followerIndex < m_boardRoutes.size()) m_boardRoutes[followerIndex].reset();
+    }
     if (static_cast<int>(followerIndex) == m_throwingFollowerIndex)
         m_followerCars[followerIndex]->setSRT(getFollowerContactSRT(followerIndex));
     if (state.attachedCollectibleIndex >= 0 &&
@@ -4361,6 +4370,10 @@ void WallScene::updateAttachedFollowerAttacks(uint64_t deltaMicroseconds)
 void WallScene::removeFollower(size_t followerIndex)
 {
 	if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
+    const int cargoPuzzle = m_followerCarStates[followerIndex].carryingBoardPuzzleIndex;
+    if (cargoPuzzle >= 0 && static_cast<size_t>(cargoPuzzle) < m_bridgeReservedBoards.size() &&
+        m_bridgeReservedBoards[cargoPuzzle] > 0) --m_bridgeReservedBoards[cargoPuzzle];
+    if (followerIndex < m_boardRoutes.size()) m_boardRoutes[followerIndex].reset();
 
 	// 接続中ならその1台だけ外す。残りが必要台数未満ならアイテム側で停止する。
 	for (size_t itemIndex = 0; itemIndex < m_collectibleItems.size(); ++itemIndex)
