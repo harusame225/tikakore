@@ -1109,7 +1109,7 @@ int main() {
         scene.m_isTopDownCamera=true;scene.updateGameplayCamera(16667);
         assert(camera.walls.empty());
         assert(scene.startStage(0));scene.m_isTopDownCamera=false;scene.updateGameplayCamera(16667);
-        assert(camera.walls.empty());
+        assert(camera.walls.size()==1); // Stage 0's closed pressure gate.
     }
 
     // Retry the real initializer on every floor and reflection, retaining the floor-entry checkpoint.
