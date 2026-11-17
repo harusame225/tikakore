@@ -1,10 +1,23 @@
 #include "common.hlsl"
 
 Texture2D g_Texture : register(t0);
+Texture2D<float> g_SealedFloor : register(t1);
 SamplerState g_SamplerState : register(s0);
+
+cbuffer FloorMaskBuffer : register(b7)
+{
+    float2 floorMaskScale;
+    uint2 floorMaskSize;
+};
 
 float4 main(in PS_IN input) : SV_Target
 {
+    if (floorMaskSize.x > 1 && floorMaskSize.y > 1)
+    {
+        const int2 cell = clamp(int2(input.TexCoord * floorMaskScale), int2(0, 0), int2(floorMaskSize) - 1);
+        if (g_SealedFloor.Load(int3(cell, 0)) > 0.5) return float4(0.0, 0.0, 0.0, 1.0);
+    }
+
     // Mirror every four field cells so adjacent repetitions have matching edges.
     const float2 mirrored = 1.0 - abs(2.0 * frac(input.TexCoord / 8.0) - 1.0);
     // Sample the top-left 128px square of the original 512px atlas, inset from its edges.

@@ -267,6 +267,9 @@
     <ClInclude Include="scene\Stage.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
+    <ClInclude Include="scene\StageFloorMask.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
     <ClInclude Include="scene\Stage0.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>

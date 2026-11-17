@@ -33,6 +33,10 @@ assert update.index("if (m_floorIntro.isActive())") < timer_update
 assert update.index("if (m_exitConfirmationOpen)") < timer_update
 assert timer_update < update.index("updateAttachedFollowerAttacks(deltatime);")
 assert timer_update < update.index("damageEnemy(bossIndex,")
+assert update.index("removeFollowersOnBlackFloor();") < update.index("updateAttachedFollowerAttacks(deltatime);")
+assert update.rindex("removeFollowersOnBlackFloor();") < update.rindex("tryFinishGame();")
+throw_step = block(update, "if (followerState.isThrown)")
+assert throw_step.index("removeFollowerOnBlackFloor(followerIndex, followerSrt.pos)") < throw_step.index("tryAttachFollower(followerIndex)")
 enemy_source, enemy_header = read("gameobject/enemy.cpp"), read("gameobject/enemy.h")
 chase_source = read("gameobject/ChaseEnemy.cpp")
 def declaration(name):
@@ -109,6 +113,7 @@ void applySceneLighting(bool) {}
 #include "scene/Stage3.h"
 #include "scene/Stage4.h"
 #include "scene/Stage5.h"
+#include "scene/StageFloorMask.h"
 float lengthXZ(Vector3 v) { return std::hypot(v.x, v.z); }
 Sphere transformBSphere(const Sphere& local,const SRT& srt) {
     return {srt.pos+local.center*srt.scale.x,local.radius*srt.scale.x};
@@ -128,8 +133,14 @@ COLLISION_GEOMETRY
 class field : public gameobject {
 public:
     using gameobject::gameobject;
+    std::vector<uint8_t> sealedFloor;
     void setsize(float, float) {}
     float GetHeight2(Vector3) const { return 0; }
+    bool setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, uint32_t height) {
+        assert(texels.empty() || texels.size() == static_cast<size_t>(width) * height);
+        sealedFloor.assign(texels.begin(), texels.end());
+        return true;
+    }
 };
 CAMERA_WALL
 struct GameplayCameraSettings { bool startTopDown{true}; float topDownInitialAngleDegrees{70}; };
@@ -196,6 +207,8 @@ COLLECTIBLE_TIMER_UPDATE
     }
     void damageBreakableWall(size_t,float);
     void removeFollower(size_t);
+    bool removeFollowerOnBlackFloor(size_t, const Vector3&);
+    void removeFollowersOnBlackFloor();
     void recall(const Vector3&,float,bool);
     void updatePlayerContactDamage(const GM31::GE::Collision::BoundingCapsule&,
         const std::vector<TransportNavigation::Wall>&);
@@ -208,6 +221,7 @@ COLLECTIBLE_TIMER_UPDATE
     void initializeStage4();
     void initializeStage5();
     void initializeStage(std::unique_ptr<Stage>, bool chooseReflection=true);
+    void rebuildStageFloor();
     void restartCurrentStage();
     void updateGameplayCamera(uint64_t, bool snap=false);
     bool startStage(int, bool carryFollowers = false);
@@ -328,7 +342,72 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
     assert(scene.m_followerCars.size()==reference.m_followerCars.size());
     for(size_t i=0;i<scene.m_followerCars.size();++i)
         checkPosition(scene,scene.m_followerCars[i]->getSRT().pos,reference.m_followerCars[i]->getSRT().pos);
+
+    const auto blackFloor = [&](Vector3 point) { return scene.m_stageFloor.isRestricted({point.x, point.z}); };
+    assert(scene.m_field->sealedFloor == scene.m_stageFloor.texels());
+    assert(!blackFloor(config.playerStartPosition) && !blackFloor(config.exitPosition));
+    for (const auto& item : scene.m_collectibleItems) assert(!blackFloor(item->getSRT().pos));
+    for (const auto& enemy : scene.m_enemies) assert(!blackFloor(enemy->getSRT().pos));
+    for (const auto& follower : scene.m_followerCars) assert(!blackFloor(follower->getSRT().pos));
+    assert(blackFloor({500.1f, 0.0f, 0.0f}) && blackFloor({0.0f, 0.0f, -500.1f}));
+    if (config.number == 1) assert(blackFloor(expectedPosition(scene, {-450, 0, -450})));
+    if (config.number == 2) {
+        for (Vector3 cell : {Vector3(-275, 0, -250), Vector3(275, 0, -250),
+                Vector3(-250, 0, 300), Vector3(250, 0, 300)})
+            assert(blackFloor(expectedPosition(scene, cell)));
+    }
 }
+
+void checkSealedFloorAndCasualties() {
+    using TransportNavigation::Wall;
+    StageFloorMask mask;
+    const Wall rotation{{}, PI * 0.25f};
+    // A rotated room with overlapping corners must stay sealed. Removing one side opens it.
+    std::vector<Wall> ring{
+        {TransportNavigation::toWorld({0, 15}, rotation), rotation.rotationY, 34, 2},
+        {TransportNavigation::toWorld({0, -15}, rotation), rotation.rotationY, 34, 2},
+        {TransportNavigation::toWorld({15, 0}, rotation), rotation.rotationY + PI * 0.5f, 34, 2},
+        {TransportNavigation::toWorld({-15, 0}, rotation), rotation.rotationY + PI * 0.5f, 34, 2},
+    };
+    mask.rebuild(100, 100, {-40, -40}, ring);
+    assert(mask.isRestricted({0, 0}) && !mask.isRestricted({-40, -40}));
+    assert(!mask.isRestricted(ring[0].center)); // Touching the wall is handled by wall collision.
+    ring.pop_back();
+    mask.rebuild(100, 100, {-40, -40}, ring);
+    assert(!mask.isRestricted({0, 0}) && mask.texels().empty());
+    assert(!mask.isRestricted({50, 0}) && mask.isRestricted({50.001f, 0}));
+
+    WallScene scene;
+    chooseNextReflection(scene, 0);
+    assert(scene.startStage(2));
+    const auto placeFollower = [&](size_t index, Vector3 position) {
+        auto pose = scene.m_followerCars[index]->getSRT();
+        pose.pos = position;
+        scene.m_followerCars[index]->setSRT(pose);
+    };
+    placeFollower(0, {-275, 0, -250}); // Sealed room.
+    placeFollower(1, {510, 60, 0}); // Airborne outside the perimeter.
+    placeFollower(2, {-375, 0, -225}); // Wall footprint, handled by the existing collision system.
+    assert(scene.m_collectibleItems[0]->tryAttachFollower(0));
+    scene.m_followerCarStates[0].attachedCollectibleIndex = 0;
+    scene.m_followerCarStates[1].isThrown = true;
+    scene.m_aimedFollowerIndex = 0;
+    scene.m_isAimingThrow = true;
+
+    scene.removeFollowersOnBlackFloor();
+    assert(scene.getLivingFollowerCount() == 18 && !scene.m_followerCars[0] && !scene.m_followerCars[1]);
+    assert(scene.m_followerCars[2] && scene.m_collectibleItems[0]->getAttachedFollowerCount() == 0);
+    assert(scene.m_aimedFollowerIndex == -1 && !scene.m_isAimingThrow);
+    assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers() == 2);
+    scene.removeFollowersOnBlackFloor();
+    assert(scene.m_deliveryRewardNotice.followers() == 2);
+
+    assert(scene.startStage(0));
+    assert(scene.m_stageFloor.texels().empty() && scene.m_field->sealedFloor.empty());
+    assert(!scene.m_stageFloor.isRestricted({-275, -250}) && scene.m_stageFloor.isRestricted({510, 0}));
+    std::cout << "Black floor passed: sealed rooms, rotated walls, perimeter, rebuilds and normal follower loss.\n";
+}
+
 void checkStage5Map() {
     const Stage5 stage;
     const auto& config=stage.getSettings();
@@ -678,6 +757,7 @@ void checkWaterEscapeLifecycle() {
 }
 
 int main() {
+    checkSealedFloorAndCasualties();
     checkPlayerCapsule();
     // The live wall adapter uses actual heights, excludes destroyed walls and starts after initialization.
     {
@@ -998,7 +1078,7 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
          "m_bossEnemyDamageBarDelay", "m_bossEnemyTargetIndices", "m_collectibleItems",
          "m_collectibleTransportRoutes", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
          "m_playerWallCollisionStates", "m_isAimingThrow",
-         "m_isRecallAiming", "m_aimedFollowerIndex", "m_debugOverlays",
+         "m_isRecallAiming", "m_aimedFollowerIndex", "m_debugOverlays", "m_stageFloor",
          "DEFAULT_PLAYER_MODEL_SCALE", "m_playerModelScale", "m_playerCollisionScale",
          "m_throwAimPosition", "m_recallAimPosition", "m_throwingFollowerIndex", "m_hasQueuedThrow",
          "m_heldFollowerPosition", "m_committedThrowAim")
@@ -1056,7 +1136,8 @@ methods = "\n".join(block(scene, marker) for marker in
     ("void WallScene::updatePlayerContactDamage", "void WallScene::onEnter()", "void WallScene::startFloorIntroAndTimer()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
      "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "SRT WallScene::getFollowerContactSRT(", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
-     "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower"))
+     "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower(",
+     "void WallScene::rebuildStageFloor(", "bool WallScene::removeFollowerOnBlackFloor(", "void WallScene::removeFollowersOnBlackFloor("))
 methods += "\n" + player_capsule_logic()
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
 for marker, code in {
@@ -1081,7 +1162,7 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
     for name in ("DeliveryRewardNotice.h","Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FollowerEscape.h","FloorIntro.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())
-    for name in ("Stage.h","Stage0.h","Stage1.h","Stage2.h","Stage3.h","Stage4.h","Stage5.h"):
+    for name in ("Stage.h","Stage0.h","Stage1.h","Stage2.h","Stage3.h","Stage4.h","Stage5.h","StageFloorMask.h"):
         (directory/"scene"/name).write_bytes((root/"scene"/name).read_bytes())
     (directory/"check.cpp").write_text(stubs)
     executable=directory/"check"

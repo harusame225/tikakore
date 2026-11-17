@@ -164,6 +164,7 @@
     <ClInclude Include="scene\WallScene.h" />
     <ClInclude Include="scene\ResultScene.h" />
     <ClInclude Include="scene\Stage.h" />
+    <ClInclude Include="scene\StageFloorMask.h" />
     <ClInclude Include="scene\Stage0.h" />
     <ClInclude Include="scene\Stage1.h" />
     <ClInclude Include="scene\Stage2.h" />
