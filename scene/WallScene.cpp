@@ -4755,7 +4755,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	// ポーズからのやり直しは、直前と同じマップの向きで再開する。
 	if (chooseReflection)
 	{
-		m_stageReflection = stage->getSettings().number == 0
+		m_stageReflection = m_stage->getSettings().number == 0
             ? StageReflection::Original
             : static_cast<StageReflection>(
                 std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
