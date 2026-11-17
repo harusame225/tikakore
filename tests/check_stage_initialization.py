@@ -921,6 +921,60 @@ void checkPlayerCapsule() {
     std::cout << "Player capsule: body dimensions, head contact, swept movement, wall slide, clearance and resizing passed.\n";
 }
 
+void checkStage0Puzzles() {
+    WallScene scene;
+    assert(scene.startStage(0));
+    assert(scene.m_stageReflection==StageReflection::Original);
+    assert(scene.m_stageSettings.bridgePuzzles.size()==1 &&
+        scene.m_stageSettings.bridgePuzzles[0].id==1);
+    assert(scene.m_stageSettings.bridgePuzzles[0].bridgeTiles.size()==4);
+    assert(scene.m_stageSettings.pressureGates.size()==1 &&
+        scene.m_stageSettings.pressureGates[0].id==1);
+    assert(scene.m_stageSettings.pressureGates[0].requiredFollowers==5);
+    auto inAbyss=[&](float x,float z) {
+        return scene.m_stageFloor.isRestricted({x,z});
+    };
+    // Before construction both halves of every bridge tile are an abyss.
+    assert(inAbyss(-337.5f,287.5f) && inAbyss(-312.5f,287.5f));
+    assert(!inAbyss(-375.0f,475.0f) && !inAbyss(-325.0f,320.0f));
+    scene.m_bridgeDeliveredBoards[0]=1;
+    scene.rebuildStageFloor();
+    assert(!inAbyss(-337.5f,287.5f) && inAbyss(-312.5f,287.5f));
+    scene.m_bridgeDeliveredBoards[0]=4;
+    scene.rebuildStageFloor();
+    assert(!inAbyss(-312.5f,262.5f) && inAbyss(-275.0f,275.0f));
+    scene.m_bridgeDeliveredBoards[0]=16;
+    scene.rebuildStageFloor();
+    for(float z:{225.0f,275.0f}) for(float x:{-325.0f,-275.0f})
+        assert(!inAbyss(x,z));
+    assert(scene.m_field->sealedFloor==scene.m_stageFloor.texels());
+
+    // A destroyed carrier releases a reserved board back to its own pile.
+    scene.m_bridgeReservedBoards[0]=1;
+    scene.m_followerCarStates[0].carryingBoardPuzzleIndex=0;
+    scene.removeFollower(0);
+    assert(scene.m_bridgeReservedBoards[0]==0 &&
+        scene.m_bridgeDeliveredBoards[0]==16);
+
+    const auto& plate=scene.m_stageSettings.pressureGates[0];
+    auto& gate=*scene.m_walls[WallScene::BOUNDARY_WALL_COUNT];
+    assert(gate.getwidth()==100 && gate.getheight()==80);
+    for(int i=1;i<=5;++i) {
+        auto pose=scene.m_followerCars[i]->getSRT();
+        pose.pos=plate.switchPosition+Vector3((i-3)*5.0f,0,0);
+        scene.m_followerCars[i]->setSRT(pose);
+    }
+    scene.updatePressureGates();
+    assert(scene.m_pressureGateCounts[0]==5);
+    assert(gate.getwidth()==0 && gate.getheight()==0);
+    auto pose=scene.m_followerCars[1]->getSRT();
+    pose.pos={250,0,400};scene.m_followerCars[1]->setSRT(pose);
+    scene.updatePressureGates();
+    assert(scene.m_pressureGateCounts[0]==4);
+    assert(gate.getwidth()==100 && gate.getheight()==80);
+    std::cout<<"Stage 0 puzzle passed: board quarters, abyss, cargo returns and 5-car gate.\\n";
+}
+
 // The enemy lifecycle test uses its own empty Stage 0 sandbox.
 void startBreathTestStage(WallScene& scene) {
     struct BreathTestStage : Stage {
@@ -1027,6 +1081,7 @@ void checkWaterEscapeLifecycle() {
 
 int main() {
     checkSealedFloorAndCasualties();
+    checkStage0Puzzles();
     checkFollowerDisband();
     checkDisbandRecallRange();
     checkBreakableWallConnections();
