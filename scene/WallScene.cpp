@@ -3533,11 +3533,21 @@ void WallScene::draw(uint64_t deltatime)
                     return wallIndex == BOUNDARY_WALL_COUNT + gate.fixedWallSlot;
                 });
         const Color gateColor(0.47f, 0.26f, 0.14f, 1.0f);
-        const Color stage0BlackWallColor(0.06f, 0.06f, 0.06f, 1.0f);
+        const Color raisedLandColor(0.19f, 0.40f, 0.16f, 1.0f);
+        const bool raised = m_stageNumber == 0 &&
+            std::any_of(m_stageSettings.raisedFloorAreas.begin(),
+                m_stageSettings.raisedFloorAreas.end(),
+                [&wallData](const RaisedFloorArea& area)
+                {
+                    return std::abs(wallData.pos.x - area.center.x) < 0.01f &&
+                           std::abs(wallData.pos.z - area.center.z) < 0.01f &&
+                           std::abs(wallData.width - area.width) < 0.01f &&
+                           std::abs(wallData.depth - area.depth) < 0.01f;
+                });
 		const Color& color = breakable ? MAP_BREAKABLE_WALL_COLOR
             : isPressureGate ? gateColor
-            : (m_stageNumber == 0 ? stage0BlackWallColor
-               : (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR));
+            : raised ? raisedLandColor
+            : (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
 		drawSolidWall(wallData, color);
 	}
 	Renderer::DisableCulling(true);
@@ -4468,6 +4478,9 @@ void WallScene::removeFollower(size_t followerIndex)
 bool WallScene::removeFollowerOnBlackFloor(size_t followerIndex, const Vector3& position)
 {
 	if (!m_stageFloor.isRestricted({ position.x, position.z })) return false;
+    // Crossing the void in midair must not kill a thrown car. It disappears
+    // only when its body reaches the missing floor's height.
+    if (position.y > m_field->GetHeight2(position) + 0.05f) return false;
 	removeFollower(followerIndex);
 	return true;
 }
@@ -4820,6 +4833,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
                 std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
 	}
 	m_stageSettings = reflectStageSettings(m_stage->getSettings(), m_stageReflection);
+    m_abyssTransportWalls.clear();
     m_bridgeDeliveredBoards.assign(m_stageSettings.bridgePuzzles.size(), 0);
     m_bridgeReservedBoards.assign(m_stageSettings.bridgePuzzles.size(), 0);
     m_pressureGateCounts.assign(m_stageSettings.pressureGates.size(), 0);
@@ -5090,7 +5104,8 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		++collectibleIndex)
 	{
 		Vector3 spawnPosition = stageSettings.collectibles[collectibleIndex];
-		spawnPosition.y = m_field->GetHeight2(spawnPosition);
+        // Stage 0 uses a meaningful authored Y for elevated collectibles.
+        spawnPosition.y = std::max(spawnPosition.y, m_field->GetHeight2(spawnPosition));
 		auto collectible =
 			std::make_unique<CollectibleItem>(this);
 		collectible->init();
@@ -5176,11 +5191,13 @@ void WallScene::rebuildStageFloor()
             }
         }
         m_stageFloor.rebuildFromAreas(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z, safeAreas);
+        m_abyssTransportWalls = m_stageFloor.restrictedNavigationWalls(25.0f);
     }
     else
     {
         m_stageFloor.rebuild(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z,
             { m_playerRespawnPosition.x, m_playerRespawnPosition.z }, fixedWalls);
+        m_abyssTransportWalls.clear();
     }
 	if (!m_field->setSealedFloorMask(m_stageFloor.texels(), StageFloorMask::RESOLUTION, StageFloorMask::RESOLUTION))
 		m_stageFloor.clearInteriorMask();
