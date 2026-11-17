@@ -5052,8 +5052,12 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		// Stage 0 keeps only explicitly configured gate walls.
         if (m_stageNumber == 0 &&
             (wcnt < BOUNDARY_WALL_COUNT ||
-             wcnt >= BOUNDARY_WALL_COUNT + static_cast<int>(stageSettings.fixedWalls.size())))
+             (wcnt >= BOUNDARY_WALL_COUNT + static_cast<int>(stageSettings.fixedWalls.size()) &&
+              wcnt < BREAKABLE_WALL_FIRST_INDEX) ||
+             wcnt >= BREAKABLE_WALL_FIRST_INDEX +
+                static_cast<int>(stageSettings.breakableWalls.size())))
         {
+            // Keep both actual grey destructible walls active on Stage 0.
             wallHeight = 0.0f;
             m_walls[wcnt]->setwidth(0.0f);
         }
