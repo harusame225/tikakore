@@ -3379,11 +3379,20 @@ void WallScene::draw(uint64_t deltatime)
 		wallData.depth = getWallDepth(wallIndex, m_stageSettings);
 		const bool highlight = m_playerWallCollisionStates[wallIndex] &&
 			m_debugOverlays.fixedWalls.forIndex(wallIndex).wallContact;
+        const bool isPressureGate = m_stageNumber == 0 &&
+            std::any_of(m_stageSettings.pressureGates.begin(), m_stageSettings.pressureGates.end(),
+                [wallIndex](const PressureGateSettings& gate)
+                {
+                    return wallIndex == BOUNDARY_WALL_COUNT + gate.fixedWallSlot;
+                });
+        const Color gateColor(0.47f, 0.26f, 0.14f, 1.0f);
 		const Color& color = breakable ? MAP_BREAKABLE_WALL_COLOR
+            : isPressureGate ? gateColor
 			: (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
 		drawSolidWall(wallData, color);
 	}
 	Renderer::DisableCulling(true);
+    drawStagePuzzles();
 
 	drawDebugOverlays();
 	// 半透明の当たり判定表示や壁より後に描き、火花を見えやすくする。
@@ -3463,6 +3472,45 @@ void WallScene::draw(uint64_t deltatime)
 				D2D1_DRAW_TEXT_OPTIONS_NONE,
 				true);
 		}
+
+        // Share the collectible count font/projection with the board pile
+        // and the pressure switch. Both show achieved / required.
+        const auto drawPuzzleLabel = [&](Vector3 world, const std::string& value)
+        {
+            const DirectX::XMVECTOR projected = DirectX::XMVector3Project(
+                DirectX::XMLoadFloat3(&world), 0.0f, 0.0f,
+                screenWidth, screenHeight, 0.0f, 1.0f,
+                projectionMatrix, viewMatrix, worldMatrix);
+            Vector3 screen;
+            DirectX::XMStoreFloat3(&screen, projected);
+            if (screen.z < 0.0f || screen.z > 1.0f ||
+                screen.x < -100.0f || screen.x > screenWidth + 100.0f ||
+                screen.y < -50.0f || screen.y > screenHeight + 50.0f) return;
+            m_collectibleTextRenderer->DrawString(value,
+                D2D1::RectF(screen.x - 70.0f, screen.y - 18.0f,
+                    screen.x + 70.0f, screen.y + 30.0f),
+                D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+        };
+        for (size_t i = 0; i < m_stageSettings.bridgePuzzles.size(); ++i)
+        {
+            const auto& bridge = m_stageSettings.bridgePuzzles[i];
+            const int total = static_cast<int>(bridge.bridgeTiles.size()) * 4;
+            if (m_bridgeDeliveredBoards[i] >= total) continue;
+            Vector3 position = bridge.boardPilePosition;
+            position.y += std::max(3.0f,
+                (total - m_bridgeDeliveredBoards[i]) * 1.5f) + 14.0f;
+            drawPuzzleLabel(position, std::to_string(m_bridgeDeliveredBoards[i]) +
+                "/" + std::to_string(total));
+        }
+        for (size_t i = 0; i < m_stageSettings.pressureGates.size(); ++i)
+        {
+            const auto& plate = m_stageSettings.pressureGates[i];
+            Vector3 position = plate.switchPosition;
+            position.y += 35.0f;
+            drawPuzzleLabel(position,
+                std::to_string(std::min(m_pressureGateCounts[i], plate.requiredFollowers)) +
+                "/" + std::to_string(plate.requiredFollowers));
+        }
 	}
 	// ワールドとアイテムの文字より後に、タイマー・運搬進捗・フォロワー総数を描く。
 	drawTimer();
@@ -5049,6 +5097,19 @@ void WallScene::drawStagePuzzles()
             plank.height = 1.6f;
             drawSolidWall(plank, boardColor);
         }
+    }
+    for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+    {
+        if (!m_followerCars[followerIndex] ||
+            m_followerCarStates[followerIndex].carryingBoardPuzzleIndex < 0) continue;
+        const auto pose = m_followerCars[followerIndex]->getSRT();
+        WallData carried{};
+        carried.pos = pose.pos + Vector3(0.0f, 13.0f, 0.0f);
+        carried.rot.y = pose.rot.y;
+        carried.width = 13.0f;
+        carried.depth = 21.0f;
+        carried.height = 1.5f;
+        drawSolidWall(carried, boardColor);
     }
     for (size_t i = 0; i < m_stageSettings.pressureGates.size(); ++i)
     {
