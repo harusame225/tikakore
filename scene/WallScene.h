@@ -294,6 +294,8 @@ private:
         uint64_t fleeRemainingMicroseconds{};
 		int attachedCollectibleIndex{ -1 };
         int carryingBoardPuzzleIndex{ -1 };
+        int returningBoardPuzzleIndex{ -1 }; // Returns to the same numbered pile.
+        int attachedPressureGateIndex{ -1 };  // Locked to a switch until recalled.
 		int attachedEnemyIndex{ -1 };
 		int attachedBreakableWallSlot{ -1 };
 		bool attachedOnWallTop{};
