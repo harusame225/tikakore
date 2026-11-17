@@ -1528,6 +1528,12 @@ void WallScene::update(uint64_t deltatime)
 	SRT resolvedPlayerSrt = afterPlayerSrt;
 	resolvedPlayerSrt.pos.x = beforePlayerSrt.pos.x + playerSlidingMove.x;
 	resolvedPlayerSrt.pos.z = beforePlayerSrt.pos.z + playerSlidingMove.z;
+    // A bridge gap is a real abyss: the player cannot cross unbuilt floor.
+    if (m_stageNumber == 0 && m_stageFloor.isRestricted(
+        { resolvedPlayerSrt.pos.x, resolvedPlayerSrt.pos.z }))
+    {
+        resolvedPlayerSrt.pos = beforePlayerSrt.pos;
+    }
 	resolvedPlayerSrt.pos.y = m_field->GetHeight2(resolvedPlayerSrt.pos);
 	m_player->setSRT(resolvedPlayerSrt);
 
@@ -2051,6 +2057,37 @@ void WallScene::update(uint64_t deltatime)
 			m_followerCars[followerIndex]->setWallHit(false);
 		}
 	}
+    // A waiting car next to a numbered board pile picks up one board.
+    // Reserved cargo cannot be duplicated by multiple followers.
+    const float boardPickupRadius = collectibleConnectionRadius;
+    for (size_t puzzleIndex = 0; puzzleIndex < m_stageSettings.bridgePuzzles.size(); ++puzzleIndex)
+    {
+        const auto& puzzle = m_stageSettings.bridgePuzzles[puzzleIndex];
+        const int capacity = static_cast<int>(puzzle.bridgeTiles.size()) * 4;
+        for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+        {
+            if (m_bridgeDeliveredBoards[puzzleIndex] +
+                m_bridgeReservedBoards[puzzleIndex] >= capacity) break;
+            if (!m_followerCars[followerIndex]) continue;
+            auto& state = m_followerCarStates[followerIndex];
+            if (!state.isWaitingForRecall || state.isThrown || state.isFleeing ||
+                state.isLaunchingReward() || state.attachedCollectibleIndex >= 0 ||
+                state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0 ||
+                state.carryingBoardPuzzleIndex >= 0) continue;
+            const auto position = m_followerCars[followerIndex]->getSRT().pos;
+            if (lengthXZ(position - puzzle.boardPilePosition) > boardPickupRadius) continue;
+            if (!TransportNavigation::isClear(
+                { position.x, position.z },
+                { puzzle.boardPilePosition.x, puzzle.boardPilePosition.z },
+                0.0f, enemyNavigationWalls)) continue;
+            state.isWaitingForRecall = false;
+            state.disbandRecall = FollowerCarState::DisbandRecall::None;
+            state.carryingBoardPuzzleIndex = static_cast<int>(puzzleIndex);
+            ++m_bridgeReservedBoards[puzzleIndex];
+            if (followerIndex < m_boardRoutes.size()) m_boardRoutes[followerIndex].reset();
+            m_followerCars[followerIndex]->stopMove();
+        }
+    }
 	attachWaitingFollowersToCombatTargets(walldatas, enemyNavigationWalls);
 
 	// 指定した中心と範囲内で待機している車をまとめて追従状態へ戻す。
@@ -2333,7 +2370,7 @@ void WallScene::update(uint64_t deltatime)
 			(m_gameTimer.getRemainingMilliseconds() - timerBeforeReward) / 1000);
 	}
 
-	// 投擲中・待機中・収集アイテムへ接続中の車を隊列から除外する。
+	// 投擲中・待機中・収集アイテムへ接続中・板運搬中の車を隊列から除外する。
 	// 待機車は自動または遠距離呼び戻し後、次のフレームから隊列へ加わる。
 	size_t nextFollowerFormationIndex = 0;
 	for (size_t followerIndex = 0;
@@ -2458,6 +2495,60 @@ void WallScene::update(uint64_t deltatime)
 				transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls);
 			continue;
 		}
+
+        // Carry one plank to the bridge construction bank (never to the base).
+        if (followerState.carryingBoardPuzzleIndex >= 0)
+        {
+            const size_t puzzleIndex =
+                static_cast<size_t>(followerState.carryingBoardPuzzleIndex);
+            if (puzzleIndex >= m_stageSettings.bridgePuzzles.size())
+            {
+                followerState.carryingBoardPuzzleIndex = -1;
+                followerState.isWaitingForRecall = true;
+                continue;
+            }
+            const auto& bridge = m_stageSettings.bridgePuzzles[puzzleIndex];
+            const Vector3 destination = bridge.deliveryPosition;
+            const float radius = (m_carLocalSphere.radius +
+                lengthXZ(m_carLocalSphere.center)) * followerSettings.followerScale;
+            const float speed = followerSettings.followMaxSpeed * 0.65f * frameScale;
+            m_boardRoutes.resize(m_followerCars.size());
+            const auto step = m_boardRoutes[followerIndex].nextMove(
+                { followerSrt.pos.x, followerSrt.pos.z },
+                { destination.x, destination.z }, radius, speed, transportWalls);
+            const Vector3 plannedMove(step.x, 0.0f, step.z);
+            const Vector3 resolvedMove = calculateWallSlidingMove(
+                walldatas, followerSphere.radius, followerSphere.center, plannedMove);
+            if (lengthXZ(resolvedMove) > 0.001f)
+            {
+                const float angle = std::atan2(-resolvedMove.x, -resolvedMove.z);
+                followerSrt.rot.y = angle;
+                followerSrt.pos.x += resolvedMove.x;
+                followerSrt.pos.z += resolvedMove.z;
+            }
+            followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+            follower->setSRT(followerSrt);
+            follower->setMove(resolvedMove);
+            follower->setWallHit(false);
+            if (removeFollowerOnBlackFloor(followerIndex, followerSrt.pos)) continue;
+            if (removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+                transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls)) continue;
+            if (lengthXZ(followerSrt.pos - destination) <=
+                std::max(10.0f, speed + 1.0f))
+            {
+                // Complete exactly one quarter; this board is consumed here.
+                ++m_bridgeDeliveredBoards[puzzleIndex];
+                --m_bridgeReservedBoards[puzzleIndex];
+                followerState.carryingBoardPuzzleIndex = -1;
+                followerState.isWaitingForRecall = true;
+                followerState.throwVelocity = Vector3(0, 0, 0);
+                followerState.throwTime = 0.0f;
+                m_boardRoutes[followerIndex].reset();
+                follower->stopMove();
+                rebuildStageFloor();
+            }
+            continue;
+        }
 
 		if (followerState.isThrown)
 		{
@@ -2858,6 +2949,8 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	removeFollowersOnBlackFloor();
+
+    updatePressureGates();
 
 	// 被弾直後は敵ごとに減少分を赤く保ち、少し待ってから現在体力まで縮める。
 	const float bossDeltaSeconds =
@@ -3838,6 +3931,7 @@ bool WallScene::canThrowFollower(int followerIndex) const
 		!m_followerCars[followerIndex]) return false;
 	const auto& state = m_followerCarStates[followerIndex];
 	return !state.isFleeing && !state.isThrown && !state.isWaitingForRecall && !state.isLaunchingReward() &&
+        state.carryingBoardPuzzleIndex < 0 &&
 		state.attachedCollectibleIndex < 0 && state.attachedEnemyIndex < 0 && state.attachedBreakableWallSlot < 0;
 }
 
