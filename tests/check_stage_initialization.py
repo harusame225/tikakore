@@ -34,6 +34,10 @@ assert update.index("if (m_exitConfirmationOpen)") < timer_update
 assert timer_update < update.index("updateAttachedFollowerAttacks(deltatime);")
 assert timer_update < update.index("damageEnemy(bossIndex,")
 assert update.index("removeFollowersOnBlackFloor();") < update.index("updateAttachedFollowerAttacks(deltatime);")
+assert "followerState.returningBoardPuzzleIndex = puzzleNumber;" in update
+assert "bridge.boardPilePosition" in update
+assert "const bool returningHere =" in update
+assert "followerState.attachedPressureGateIndex >= 0" in update
 assert update.rindex("removeFollowersOnBlackFloor();") < update.rindex("tryFinishGame();")
 disband_input = "if (!ImGui::GetIO().WantCaptureKeyboard && CInputManager::GetInstance().IsKeyTriggered(DIK_Q))"
 assert timer_update < update.index(disband_input) < update.index("updateFollowerThrow(deltatime,")
@@ -931,6 +935,34 @@ void checkStage0Puzzles() {
     assert(scene.m_stageSettings.pressureGates.size()==1 &&
         scene.m_stageSettings.pressureGates[0].id==1);
     assert(scene.m_stageSettings.pressureGates[0].requiredFollowers==5);
+    assert(scene.m_stageSettings.fixedWalls.size()==16);
+
+    // Exact 50x50 image mapping. The two brown tiles are a movable gate,
+    // and only '#' tiles must be solid fixed black walls.
+    const std::array<const char*,20> mapRows = {
+        "....................", "....................",
+        "....................", "....................",
+        "....................", "....................",
+        "....................", "....................",
+        "....................", ".######.............",
+        ".#GGGG#######.......", ".#GGGG##GGGG#.......",
+        ".#GGGG##GGGG#.......", ".#GGGG##GGGG#.......",
+        ".##BB###GGGG#.......", ".##BB####TT#######..",
+        ".#GGGG##GGGG#GGGG#..", ".#GGGGGGGGGGGGGGG#..",
+        ".#GGGGGGGGGGGGGGG#..", ".#BGGG##GGGT#GGGG#.."
+    };
+    for(int r=0;r<20;++r) for(int c=0;c<20;++c) {
+        const float x=-475.0f+c*50.0f;
+        const float z=-475.0f+r*50.0f;
+        int covering=0;
+        for(size_t w=1;w<scene.m_stageSettings.fixedWalls.size();++w) {
+            const auto& wall=scene.m_stageSettings.fixedWalls[w];
+            if(std::abs(x-wall.position.x)<wall.width*0.5f &&
+               std::abs(z-wall.position.z)<wall.depth*0.5f) ++covering;
+        }
+        assert(covering==(mapRows[r][c]=='#'?1:0));
+    }
+
     auto inAbyss=[&](float x,float z) {
         return scene.m_stageFloor.isRestricted({x,z});
     };
@@ -963,16 +995,22 @@ void checkStage0Puzzles() {
         auto pose=scene.m_followerCars[i]->getSRT();
         pose.pos=plate.switchPosition+Vector3((i-3)*5.0f,0,0);
         scene.m_followerCars[i]->setSRT(pose);
+        scene.m_followerCarStates[i].isWaitingForRecall=true;
     }
     scene.updatePressureGates();
     assert(scene.m_pressureGateCounts[0]==5);
+    for(int i=1;i<=5;++i)
+        assert(scene.m_followerCarStates[i].attachedPressureGateIndex==0 &&
+            !scene.m_followerCarStates[i].isWaitingForRecall);
+    assert(!scene.canThrowFollower(1)); // Attached, not part of formation.
     assert(gate.getwidth()==0 && gate.getheight()==0);
-    auto pose=scene.m_followerCars[1]->getSRT();
-    pose.pos={250,0,400};scene.m_followerCars[1]->setSRT(pose);
+    scene.updatePressureGates();
+    assert(scene.m_pressureGateCounts[0]==5); // Still attached, no recall.
+    scene.releaseCombatFollower(1,false);
     scene.updatePressureGates();
     assert(scene.m_pressureGateCounts[0]==4);
     assert(gate.getwidth()==100 && gate.getheight()==80);
-    std::cout<<"Stage 0 puzzle passed: board quarters, abyss, cargo returns and 5-car gate.\\n";
+    std::cout<<"Stage 0 puzzle passed: exact black wall tiles, bridge quarters, cargo and switch attachments.\\n";
 }
 
 // The enemy lifecycle test uses its own empty Stage 0 sandbox.
@@ -1109,7 +1147,7 @@ int main() {
         scene.m_isTopDownCamera=true;scene.updateGameplayCamera(16667);
         assert(camera.walls.empty());
         assert(scene.startStage(0));scene.m_isTopDownCamera=false;scene.updateGameplayCamera(16667);
-        assert(camera.walls.size()==1); // Stage 0's closed pressure gate.
+        assert(camera.walls.size()==scene.m_stageSettings.fixedWalls.size()); // Pressure gate and black walls.
     }
 
     // Retry the real initializer on every floor and reflection, retaining the floor-entry checkpoint.
@@ -1152,8 +1190,11 @@ int main() {
         test.m_followerCars[0].reset();assert(test.startStage(0,true));
         assert(test.getLivingFollowerCount()==20);
         sameXZ(test.m_player->getSRT().pos,{250,0,400});
+        assert(test.m_stageSettings.fixedWalls.size()==16); // Gate + 15 black-wall rectangles.
         for(size_t i=0;i<test.m_walls.size();++i) {
-            if(i==WallScene::BOUNDARY_WALL_COUNT) assert(test.m_walls[i]->getwidth()==100);
+            const bool active = i>=WallScene::BOUNDARY_WALL_COUNT &&
+                i<WallScene::BOUNDARY_WALL_COUNT+test.m_stageSettings.fixedWalls.size();
+            if(active) assert(test.m_walls[i]->getwidth()>0 && test.m_walls[i]->getheight()>0);
             else assert(test.m_walls[i]->getwidth()==0 && test.m_walls[i]->getheight()==0);
         }
         assert(test.startStage(previous));
