@@ -965,6 +965,21 @@ void checkStage0Puzzles() {
         assert(covering==(mapRows[r][c]=='#'?1:0));
     }
 
+    // Board couriers must be able to reach the bridge bank and return to
+    // their own pile without crossing any of the newly added black walls.
+    std::vector<TransportNavigation::Wall> puzzleWalls;
+    for(const auto& fixed:scene.m_stageSettings.fixedWalls)
+        puzzleWalls.push_back({{fixed.position.x,fixed.position.z},
+            fixed.rotationY,fixed.width,fixed.depth});
+    const auto& blue=scene.m_stageSettings.bridgePuzzles[0];
+    for(auto [from,to]:std::array<std::pair<Vector3,Vector3>,2>{
+        std::pair{blue.boardPilePosition,blue.deliveryPosition},
+        std::pair{blue.deliveryPosition,blue.boardPilePosition}}) {
+        const auto route=TransportNavigation::Route::plan(
+            {from.x,from.z},{to.x,to.z},10.0f,puzzleWalls);
+        assert(!route.empty());
+    }
+
     auto inAbyss=[&](float x,float z) {
         return scene.m_stageFloor.isRestricted({x,z});
     };
