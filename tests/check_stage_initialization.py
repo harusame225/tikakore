@@ -955,7 +955,7 @@ void checkStage0Puzzles() {
         "..#BB#HH############", "..#GGGGGGGGGGGGGGGGG",
         "..#GGGGGGGGGGGGGGGGG", ".##SS####GG#######GG",
         ".#GGGG###SS##....#GG", ".#GGGG##GGGG#....#GG",
-        ".#GGGG##GGGG######GG", ".#GGGG##GG#G##HH##GG",
+        ".#GGGG##GGGG######GG", ".#GGGG##GGGG##HH##GG",
         ".##BB###GGGG##HH##GG", ".##BB####TT###GG##GG",
         ".#GGGG##GGGG#GGGG#GG", ".#GGGGGGGGGGGGGGGGGG",
         ".#GGGGGGGGGGGGGGGGGG", ".#PGGG##GGGT#GGGG###"
