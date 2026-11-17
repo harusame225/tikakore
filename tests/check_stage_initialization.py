@@ -1221,7 +1221,7 @@ int main() {
         test.m_followerCars[0].reset();assert(test.startStage(0,true));
         assert(test.getLivingFollowerCount()==20);
         sameXZ(test.m_player->getSRT().pos,{250,0,400});
-        assert(test.m_stageSettings.fixedWalls.size()==16); // Gate + 15 black-wall rectangles.
+        assert(test.m_stageSettings.fixedWalls.size()==27); // Gate + 23 fixed black rectangles + 3 platforms.
         for(size_t i=0;i<test.m_walls.size();++i) {
             const bool active = i>=WallScene::BOUNDARY_WALL_COUNT &&
                 i<WallScene::BOUNDARY_WALL_COUNT+test.m_stageSettings.fixedWalls.size();
