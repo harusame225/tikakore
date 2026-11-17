@@ -35,6 +35,9 @@ assert timer_update < update.index("updateAttachedFollowerAttacks(deltatime);")
 assert timer_update < update.index("damageEnemy(bossIndex,")
 assert update.index("removeFollowersOnBlackFloor();") < update.index("updateAttachedFollowerAttacks(deltatime);")
 assert update.rindex("removeFollowersOnBlackFloor();") < update.rindex("tryFinishGame();")
+disband_input = "if (!ImGui::GetIO().WantCaptureKeyboard && CInputManager::GetInstance().IsKeyTriggered(DIK_Q))"
+assert timer_update < update.index(disband_input) < update.index("updateFollowerThrow(deltatime,")
+assert "disbandFollowers();" in block(update, disband_input)
 throw_step = block(update, "if (followerState.isThrown)")
 assert throw_step.index("removeFollowerOnBlackFloor(followerIndex, followerSrt.pos)") < throw_step.index("tryAttachFollower(followerIndex)")
 enemy_source, enemy_header = read("gameobject/enemy.cpp"), read("gameobject/enemy.h")
@@ -206,6 +209,11 @@ JUMP_RELEASE
 COLLECTIBLE_TIMER_UPDATE
     }
     void damageBreakableWall(size_t,float);
+    bool canThrowFollower(int) const;
+    void disbandFollowers();
+    void attachWaitingFollowersToCombatTargets(std::vector<WallData>&,
+        const std::vector<TransportNavigation::Wall>&);
+    void connectWaitingFollowers(std::vector<WallData>&, const std::vector<TransportNavigation::Wall>&);
     void removeFollower(size_t);
     bool removeFollowerOnBlackFloor(size_t, const Vector3&);
     void removeFollowersOnBlackFloor();
@@ -418,6 +426,89 @@ void checkSealedFloorAndCasualties() {
     assert(scene.m_stageFloor.texels().empty() && scene.m_field->sealedFloor.empty());
     assert(!scene.m_stageFloor.isRestricted({-275, -250}) && scene.m_stageFloor.isRestricted({510, 0}));
     std::cout << "Black floor passed: sealed rooms, rotated walls, perimeter, rebuilds and normal follower loss.\n";
+}
+
+void checkFollowerDisband() {
+    WallScene scene;
+    chooseNextReflection(scene, 0);
+    assert(scene.startStage(1));
+    const auto place = [&](size_t index, Vector3 position) {
+        auto pose = scene.m_followerCars[index]->getSRT();
+        pose.pos = position;
+        scene.m_followerCars[index]->setSRT(pose);
+    };
+    auto& states = scene.m_followerCarStates;
+    auto& item = *scene.m_collectibleItems[0];
+    auto& gate = *scene.m_walls[WallScene::BREAKABLE_WALL_FIRST_INDEX];
+    const auto gatePose = gate.getSRT();
+    const float gateDepth = scene.m_stageSettings.breakableWalls.front().depth;
+    const auto enemySphere = transformBSphere(scene.m_carLocalSphere, scene.m_enemies.front()->getSRT());
+    const float followerRadius = transformBSphere(scene.m_carLocalSphere, scene.m_followerCars[0]->getSRT()).radius;
+    const float enemyDistance = enemySphere.radius + followerRadius + 5.0f;
+    const auto home = scene.m_playerRespawnPosition;
+    place(0, home);
+    place(1, {gatePose.pos.x + 35, 0, gatePose.pos.z + gateDepth * 0.5f + followerRadius + 5});
+    place(2, {enemySphere.center.x + enemyDistance, 0, enemySphere.center.z});
+    place(3, item.getSRT().pos + Vector3(20, 0, 0));
+    place(11, home);
+    place(13, {enemySphere.center.x - enemyDistance, 0, enemySphere.center.z});
+    place(14, item.getSRT().pos - Vector3(0, 0, 20));
+    scene.m_followerCars[0]->setMove({2, 0, 0});
+    scene.m_throwingFollowerIndex = 4;
+    scene.m_aimedFollowerIndex = 0;
+    scene.m_isAimingThrow = scene.m_hasQueuedThrow = true;
+    states[5].isThrown = true;
+    states[6].rewardLaunchRemainingMicroseconds = 1;
+    assert(item.tryAttachFollower(7));
+    states[7].attachedCollectibleIndex = 0;
+    states[8].attachedEnemyIndex = 0;
+    states[9].attachedBreakableWallSlot = 0;
+    states[10].isFleeing = true;
+    states[11].isWaitingForRecall = true;
+    scene.m_followerCars[12].reset();
+
+    scene.disbandFollowers();
+    assert(scene.m_throwingFollowerIndex == 4 && scene.m_aimedFollowerIndex == -1);
+    assert(!scene.m_isAimingThrow && !scene.m_hasQueuedThrow);
+    for (size_t i = 0; i < states.size(); ++i)
+        assert(states[i].requiresManualRecall == (i < 4 || i >= 13));
+    assert(states[5].isThrown && states[6].isLaunchingReward() && states[10].isFleeing);
+    assert(states[7].attachedCollectibleIndex == 0 && states[8].attachedEnemyIndex == 0 &&
+        states[9].attachedBreakableWallSlot == 0);
+    assert(scene.m_followerCars[0]->getVel().Length() == 0);
+    sameXZ(scene.m_followerCars[0]->getSRT().pos, home);
+
+    const auto itemPosition = item.getSRT().pos;
+    std::vector<WallData> walls{{gatePose.pos, gatePose.rot, gate.getheight(), gate.getwidth(), gateDepth}};
+    walls.front().pwallobj = &gate;
+    std::vector<TransportNavigation::Wall> navigationWalls{
+        {{gatePose.pos.x, gatePose.pos.z}, gatePose.rot.y, gate.getwidth(), gateDepth},
+        {{enemySphere.center.x - enemyDistance * 0.5f, enemySphere.center.z}, PI * 0.5f, 20, 2},
+        {{itemPosition.x, itemPosition.z - 10}, 0, 20, 2}};
+    scene.connectWaitingFollowers(walls, navigationWalls);
+    assert(states[1].attachedBreakableWallSlot == 0 && !states[1].isWaitingForRecall);
+    assert(states[2].attachedEnemyIndex == 0 && !states[2].isWaitingForRecall);
+    assert(states[3].attachedCollectibleIndex == 0 && item.getAttachmentSlot(3) >= 0);
+    assert(states[13].isWaitingForRecall && states[14].isWaitingForRecall);
+
+    scene.recall(home, 10, false);
+    assert(states[0].isWaitingForRecall && !states[11].isWaitingForRecall);
+    scene.recall(home, 10, true);
+    assert(!states[0].isWaitingForRecall && !states[0].requiresManualRecall);
+
+    const auto gateHealth = scene.m_breakableWallHealth[0];
+    const auto enemyHealth = scene.m_bossEnemyHealth[0];
+    scene.updateAttachedFollowerAttacks(700000);
+    assert(scene.m_breakableWallHealth[0] < gateHealth && scene.m_bossEnemyHealth[0] < enemyHealth);
+    scene.damageBreakableWall(0, gateHealth);
+    assert(states[1].isWaitingForRecall && states[1].requiresManualRecall && states[1].attachedBreakableWallSlot < 0);
+
+    navigationWalls.erase(navigationWalls.begin() + 1, navigationWalls.end());
+    scene.connectWaitingFollowers(walls, navigationWalls);
+    assert(states[13].attachedEnemyIndex == 0 && states[14].attachedCollectibleIndex == 0);
+    scene.recall(scene.m_followerCars[2]->getSRT().pos, 1, true);
+    assert(states[2].attachedEnemyIndex < 0 && !states[2].requiresManualRecall);
+    std::cout << "Q disband passed: formation, manual recall, waiting, nearby attachments and wall occlusion.\n";
 }
 
 void checkStage5Map() {
@@ -770,6 +861,7 @@ void checkWaterEscapeLifecycle() {
 
 int main() {
     checkSealedFloorAndCasualties();
+    checkFollowerDisband();
     checkPlayerCapsule();
     // The live wall adapter uses actual heights, excludes destroyed walls and starts after initialization.
     {
@@ -1144,13 +1236,25 @@ configuration += "\n".join(block(scene, marker) for marker in (
     "Vector3 wallCollisionAxisPoint(", "std::vector<WallCollision> checkWallCollision(",
     "bool hasWallCollision(", "bool hasWallCollisionExact(", "float resolvePlayerCollisionScale(",
     "Vector3 normalizeXZ(", "Vector3 calculateWallDepenetrationMove(", "Vector3 calculateWallSlidingMove(",
-    "Vector3 calculatePlayerWallMove(", "bool touchesPlayerCapsule("))
+    "Vector3 calculatePlayerWallMove(", "bool touchesPlayerCapsule(", "bool calculateSweptWallMove("))
 methods = "\n".join(block(scene, marker) for marker in
     ("void WallScene::updatePlayerContactDamage", "void WallScene::onEnter()", "void WallScene::startFloorIntroAndTimer()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
      "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "SRT WallScene::getFollowerContactSRT(", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower(",
-     "void WallScene::rebuildStageFloor(", "bool WallScene::removeFollowerOnBlackFloor(", "void WallScene::removeFollowersOnBlackFloor("))
+     "void WallScene::rebuildStageFloor(", "bool WallScene::removeFollowerOnBlackFloor(", "void WallScene::removeFollowersOnBlackFloor(",
+     "bool WallScene::canThrowFollower(", "void WallScene::disbandFollowers(", "void WallScene::attachWaitingFollowersToCombatTargets("))
+methods += r'''
+void WallScene::connectWaitingFollowers(std::vector<WallData>& walldatas,
+    const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
+    const auto& followerSettings = FollowerCar::getSettings();
+    const auto& collectibleSettings = CollectibleItem::getSettings();
+    const float collectibleAttachmentRadius = m_carLocalSphere.radius * collectibleSettings.attachmentRadiusMultiplier;
+    const float collectibleConnectionRadius = m_carLocalSphere.radius * collectibleSettings.connectionRadiusMultiplier;
+''' + block(update, "auto getCollectibleAttachmentRadius =") + ";\n" + update[
+    update.index("\tconst float collectibleConnectionRadiusSquared"):
+    update.index("\n\t// 指定した中心と範囲内で待機している車をまとめて追従状態へ戻す。")
+] + "\n}\n"
 methods += "\n" + player_capsule_logic()
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
 for marker, code in {
