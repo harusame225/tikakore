@@ -2111,7 +2111,8 @@ void WallScene::update(uint64_t deltatime)
 				!recallCombat && followerState.disbandRecall == DisbandRecall::BlockedUntilOutside;
 			if (!watchRangeExit && !followerState.isWaitingForRecall &&
 				!(recallCombat && (followerState.isFleeing || followerState.attachedEnemyIndex >= 0 ||
-					followerState.attachedBreakableWallSlot >= 0)))
+					followerState.attachedBreakableWallSlot >= 0 ||
+                    followerState.attachedPressureGateIndex >= 0)))
 			{
 				continue;
 			}
@@ -3481,9 +3482,11 @@ void WallScene::draw(uint64_t deltatime)
                     return wallIndex == BOUNDARY_WALL_COUNT + gate.fixedWallSlot;
                 });
         const Color gateColor(0.47f, 0.26f, 0.14f, 1.0f);
+        const Color stage0BlackWallColor(0.06f, 0.06f, 0.06f, 1.0f);
 		const Color& color = breakable ? MAP_BREAKABLE_WALL_COLOR
             : isPressureGate ? gateColor
-			: (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
+            : (m_stageNumber == 0 ? stage0BlackWallColor
+               : (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR));
 		drawSolidWall(wallData, color);
 	}
 	Renderer::DisableCulling(true);
@@ -3933,7 +3936,8 @@ bool WallScene::canThrowFollower(int followerIndex) const
 		!m_followerCars[followerIndex]) return false;
 	const auto& state = m_followerCarStates[followerIndex];
 	return !state.isFleeing && !state.isThrown && !state.isWaitingForRecall && !state.isLaunchingReward() &&
-        state.carryingBoardPuzzleIndex < 0 &&
+        state.carryingBoardPuzzleIndex < 0 && state.returningBoardPuzzleIndex < 0 &&
+        state.attachedPressureGateIndex < 0 &&
 		state.attachedCollectibleIndex < 0 && state.attachedEnemyIndex < 0 && state.attachedBreakableWallSlot < 0;
 }
 
@@ -4145,6 +4149,8 @@ void WallScene::startFollowerEscape(size_t followerIndex)
         state.carryingBoardPuzzleIndex = -1;
         if (followerIndex < m_boardRoutes.size()) m_boardRoutes[followerIndex].reset();
     }
+    state.returningBoardPuzzleIndex = -1;
+    if (followerIndex < m_boardRoutes.size()) m_boardRoutes[followerIndex].reset();
     if (static_cast<int>(followerIndex) == m_throwingFollowerIndex)
         m_followerCars[followerIndex]->setSRT(getFollowerContactSRT(followerIndex));
     if (state.attachedCollectibleIndex >= 0 &&
@@ -4218,6 +4224,7 @@ void WallScene::releaseCombatFollower(size_t followerIndex, bool waitingForRecal
 	}
 	state.attachedEnemyIndex = -1;
 	state.attachedBreakableWallSlot = -1;
+    state.attachedPressureGateIndex = -1;
 	state.attachedOnWallTop = false;
 	state.attackElapsedMicroseconds = 0;
 	state.combatAttachmentOffset = Vector3(0, 0, 0);
@@ -5134,28 +5141,43 @@ void WallScene::updatePressureGates()
     for (size_t gateIndex = 0; gateIndex < m_stageSettings.pressureGates.size(); ++gateIndex)
     {
         const auto& settings = m_stageSettings.pressureGates[gateIndex];
-        int standing = 0;
+        int attached = 0;
+        // Only cars placed onto this pad connect; formation cars crossing it do not.
         const float half = settings.switchSize * 0.5f;
         for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
         {
             if (!m_followerCars[followerIndex]) continue;
-            const auto& state = m_followerCarStates[followerIndex];
-            if (state.isThrown || state.isFleeing || state.isLaunchingReward() ||
-                state.carryingBoardPuzzleIndex >= 0 || state.attachedCollectibleIndex >= 0 ||
-                state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0) continue;
-            const auto position = m_followerCars[followerIndex]->getSRT().pos;
+            auto& state = m_followerCarStates[followerIndex];
+            if (state.attachedPressureGateIndex == static_cast<int>(gateIndex))
+            {
+                ++attached;
+                continue;
+            }
+            if (state.attachedPressureGateIndex >= 0 || !state.isWaitingForRecall ||
+                state.isThrown || state.isFleeing || state.isLaunchingReward() ||
+                state.carryingBoardPuzzleIndex >= 0 || state.returningBoardPuzzleIndex >= 0 ||
+                state.attachedCollectibleIndex >= 0 || state.attachedEnemyIndex >= 0 ||
+                state.attachedBreakableWallSlot >= 0) continue;
+            const Vector3 position = m_followerCars[followerIndex]->getSRT().pos;
             if (std::abs(position.x - settings.switchPosition.x) > half ||
                 std::abs(position.z - settings.switchPosition.z) > half) continue;
-            ++standing;
+            state.attachedPressureGateIndex = static_cast<int>(gateIndex);
+            state.isWaitingForRecall = false;
+            state.disbandRecall = FollowerCarState::DisbandRecall::None;
+            state.throwVelocity = Vector3(0.0f, 0.0f, 0.0f);
+            state.throwTime = 0.0f;
+            m_followerCars[followerIndex]->stopMove();
+            m_followerCars[followerIndex]->setWallHit(false);
+            ++attached;
         }
-        m_pressureGateCounts[gateIndex] = standing;
+        m_pressureGateCounts[gateIndex] = attached;
         const int wallIndex = BOUNDARY_WALL_COUNT + settings.fixedWallSlot;
         if (settings.fixedWallSlot < 0 ||
             static_cast<size_t>(settings.fixedWallSlot) >= m_stageSettings.fixedWalls.size() ||
             wallIndex >= WALLNUM || !m_walls[wallIndex]) continue;
         auto& target = *m_walls[wallIndex];
         const auto& definition = m_stageSettings.fixedWalls[settings.fixedWallSlot];
-        const bool open = standing >= settings.requiredFollowers;
+        const bool open = attached >= settings.requiredFollowers;
         const float width = open ? 0.0f : definition.width;
         const float height = open ? 0.0f : definition.height;
         if (target.getwidth() == width && target.getheight() == height) continue;
