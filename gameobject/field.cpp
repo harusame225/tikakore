@@ -3,12 +3,47 @@
 #include	<cassert>
 #include	<cmath>
 #include	"field.h"	
+#include	"../scene/Stage.h"
 #include	"../system/commontypes.h"
 #include	"../system/renderer.h"
 #include	"../system/stb_perlin.h"
 #include	"../system/RandomEngine.h"
 #include <algorithm>
 #include <utility>
+
+namespace
+{
+    constexpr float FLOOR_DRAW_OFFSET = 0.2f;
+
+    class RaisedFloorMesh : public CMesh
+    {
+    public:
+        RaisedFloorMesh(Vector2 halfFieldSize, Vector2 cellsPerUnit)
+            : m_halfFieldSize(halfFieldSize), m_cellsPerUnit(cellsPerUnit) {}
+
+        void addFace(const std::array<Vector3, 4>& corners, float brightness, Vector2 uvInset = {})
+        {
+            const auto start = static_cast<uint32_t>(m_vertices.size());
+            for (const auto& corner : corners)
+            {
+                VERTEX_3D vertex{};
+                vertex.Position = corner;
+                vertex.Normal = Vector3(0.0f, 1.0f, 0.0f);
+                vertex.Diffuse = Color(brightness, brightness, brightness, 1.0f);
+                vertex.TexCoord = Vector2(
+                    (corner.x + m_halfFieldSize.x + uvInset.x) * m_cellsPerUnit.x,
+                    (corner.z + m_halfFieldSize.y + uvInset.y) * m_cellsPerUnit.y);
+                m_vertices.push_back(vertex);
+            }
+            m_indices.insert(m_indices.end(),
+                { start, start + 2, start + 1, start, start + 3, start + 2 });
+        }
+
+    private:
+        Vector2 m_halfFieldSize;
+        Vector2 m_cellsPerUnit;
+    };
+}
 
 void field::init() {
 
@@ -44,6 +79,44 @@ void field::init() {
 
 	m_planerenderer.Init(m_planemesh);
 	setSealedFloorMask({}, 1, 1);
+}
+
+void field::setRaisedFloorAreas(std::span<const RaisedFloorArea> areas)
+{
+    m_raisedFloorRenderer.reset();
+    if (areas.empty()) return;
+
+    RaisedFloorMesh mesh({ m_sizex * 0.5f, m_sizez * 0.5f },
+        { m_divx / m_sizex, m_divz / m_sizez });
+    for (const auto& area : areas)
+    {
+        const float left = area.center.x - area.width * 0.5f;
+        const float right = area.center.x + area.width * 0.5f;
+        const float nearZ = area.center.z - area.depth * 0.5f;
+        const float farZ = area.center.z + area.depth * 0.5f;
+        const float topY = area.height + FLOOR_DRAW_OFFSET;
+        const std::array<Vector3, 4> top{ {
+            { left, topY, nearZ }, { right, topY, nearZ },
+            { right, topY, farZ }, { left, topY, farZ }
+        } };
+        mesh.addFace(top, 1.0f);
+
+        // Sample just inside the raised tile so the adjacent abyss never masks a riser.
+        constexpr float inset = 0.01f;
+        const std::array<Vector2, 4> insetBySide{ {
+            { 0.0f, inset }, { -inset, 0.0f }, { 0.0f, -inset }, { inset, 0.0f }
+        } };
+        for (size_t i = 0; i < top.size(); ++i)
+        {
+            const auto& a = top[i];
+            const auto& b = top[(i + 1) % top.size()];
+            // Keep the floor material and darken the vertical faces to show the step.
+            mesh.addFace({ Vector3(a.x, 0.0f, a.z), Vector3(b.x, 0.0f, b.z), b, a },
+                0.8f, insetBySide[i]);
+        }
+    }
+    m_raisedFloorRenderer = std::make_unique<CMeshRenderer>();
+    m_raisedFloorRenderer->Init(mesh);
 }
 
 bool field::setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, uint32_t height)
@@ -160,7 +233,7 @@ void field::update(uint64_t dt) {
 void field::draw(uint64_t dt) {
 
 	Matrix4x4 mtx = m_srt.GetMatrix();
-	mtx._42 -= 0.2f;
+	mtx._42 -= FLOOR_DRAW_OFFSET;
 	Renderer::SetWorldMatrix(&mtx);
 
 	m_Shader.SetGPU();
@@ -171,6 +244,7 @@ void field::draw(uint64_t dt) {
 	context->PSSetShaderResources(1, 1, m_sealedFloorMask.GetAddressOf());
 	context->PSSetConstantBuffers(7, 1, m_sealedFloorMaskConstants.GetAddressOf());
 	m_planerenderer.Draw();
+	if (m_raisedFloorRenderer) m_raisedFloorRenderer->Draw();
 	ID3D11ShaderResourceView* noMask = nullptr;
 	ID3D11Buffer* noConstants = nullptr;
 	context->PSSetShaderResources(1, 1, &noMask);

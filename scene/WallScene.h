@@ -284,7 +284,6 @@ private:
 	struct FollowerCarState
 	{
 		bool isThrown{ false };
-        bool onRaisedFloor{ false };
 		bool isWaitingForRecall{ false };
 		// Qで解散した車は、自動呼び戻し範囲の外に出てから再合流できる。
 		enum class DisbandRecall { None, BlockedUntilOutside, Ready };
