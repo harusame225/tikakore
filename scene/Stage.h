@@ -23,6 +23,32 @@ struct BreakableWallSettings
     int hitsPerHeightStage{};
 };
 
+// Stage 0 layout primitives. A board fills one quarter of a 50x50 bridge tile.
+struct PlayableFloorArea
+{
+    Vector3 center{};
+    float width{};
+    float depth{};
+};
+
+struct BridgePuzzleSettings
+{
+    int id{};                         // Same ID ties a board pile to its bridge.
+    Vector3 boardPilePosition{};
+    Vector3 deliveryPosition{};       // Safe bank, not the player's base.
+    std::vector<Vector3> bridgeTiles{}; // In the order boards are laid.
+    int boardsPerTile{ 4 };
+};
+
+struct PressureGateSettings
+{
+    int id{};
+    Vector3 switchPosition{};
+    float switchSize{ 50.0f };
+    int requiredFollowers{ 5 };
+    int fixedWallSlot{};              // Gate is a normal fixed wall while closed.
+};
+
 // 各ステージの配置。ゲーム進行・運搬・戦闘の状態はWallSceneが管理する。
 struct StageSettings
 {
@@ -40,6 +66,9 @@ struct StageSettings
     // 青い六角形。敵の数とは別に、再出現先の候補を指定する。
     std::vector<Vector3> chaseRespawnPositions{};
     std::vector<Vector3> breathEnemies{};
+    std::vector<PlayableFloorArea> playableFloorAreas{};
+    std::vector<BridgePuzzleSettings> bridgePuzzles{};
+    std::vector<PressureGateSettings> pressureGates{};
 };
 
 class Stage
@@ -92,5 +121,15 @@ inline StageSettings reflectStageSettings(StageSettings settings, StageReflectio
     reflectPositions(settings.chaseRespawnPositions);
     reflectPositions(settings.breathEnemies);
     for (auto& route : settings.wanderRoutes) reflectPositions(route);
+    for (auto& area : settings.playableFloorAreas)
+        area.center = reflectStagePosition(area.center, reflection);
+    for (auto& bridge : settings.bridgePuzzles)
+    {
+        bridge.boardPilePosition = reflectStagePosition(bridge.boardPilePosition, reflection);
+        bridge.deliveryPosition = reflectStagePosition(bridge.deliveryPosition, reflection);
+        reflectPositions(bridge.bridgeTiles);
+    }
+    for (auto& gate : settings.pressureGates)
+        gate.switchPosition = reflectStagePosition(gate.switchPosition, reflection);
     return settings;
 }
