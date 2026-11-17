@@ -7,6 +7,7 @@ Stage0::Stage0()
 {
     m_settings.number = 0;
     m_settings.playerStartPosition = Vector3(250.0f, 0.0f, 400.0f);
+    m_settings.exitPosition = m_settings.playerStartPosition;
     m_settings.exitRadius = 0.0f;
     m_settings.collectibles = {
         Vector3(-300.0f, 0.0f, 100.0f),
