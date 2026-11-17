@@ -100,6 +100,7 @@ private:
 		DebugOverlayGroup chases;
 		DebugOverlayGroup collectibles;
 		DebugOverlayGroup fixedWalls;
+		DebugOverlayGroup breakableWalls;
 
 		void clearObjectSelections()
 		{
@@ -108,6 +109,7 @@ private:
 			chases.objects.clear();
 			collectibles.objects.clear();
 			fixedWalls.objects.clear();
+			breakableWalls.objects.clear();
 		}
 	};
 	DebugOverlaySettings m_debugOverlays;
@@ -131,8 +133,10 @@ private:
 		bool isGameplayMouseInput, bool leftPressed, bool leftReleased);
 	bool canThrowFollower(int followerIndex) const;
 	void disbandFollowers();
+	std::vector<WallData> getActiveWalls() const;
 	void attachWaitingFollowersToCombatTargets(std::vector<WallData>& walls,
 		const std::vector<TransportNavigation::Wall>& navigationWalls);
+	void attachFollowerToBreakableWall(size_t followerIndex, int wallSlot, SRT pose, bool onTop);
 	Vector3 getHeldFollowerPosition() const;
 	SRT getFollowerContactSRT(size_t followerIndex) const;
 	bool getFollowerDrawSRT(size_t followerIndex, SRT& pose) const;
@@ -280,6 +284,7 @@ private:
 		int attachedCollectibleIndex{ -1 };
 		int attachedEnemyIndex{ -1 };
 		int attachedBreakableWallSlot{ -1 };
+		bool attachedOnWallTop{};
 		Vector3 combatAttachmentOffset{};
 		uint64_t attackElapsedMicroseconds{};
 		// 1回の投擲で、各大型敵へ重複ダメージを与えないための記録。

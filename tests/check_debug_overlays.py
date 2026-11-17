@@ -26,6 +26,7 @@ stubs = r'''
 #include <string>
 #include <string_view>
 #include <vector>
+#include "system/TransportNavigation.h"
 
 constexpr float PI = 3.14159265358979323846f;
 struct Vector3 {
@@ -110,11 +111,23 @@ struct CollectibleItem : Object {
 struct wall : Object {
     float getwidth() const { return 100.0f; }
     float getheight() const { return 100.0f; }
+    int getEquation() const { return 0; }
 };
-struct WallData { Vector3 pos, rot; float width, height, depth; };
+using StageSettings = int;
+struct WallData {
+    Vector3 pos, rot;
+    float width, height, depth;
+    int plane;
+    wall* pwallobj;
+    int breakableSlot{-1};
+};
 std::vector<Color> wallsDrawn;
-void drawSolidWall(const WallData&, const Color& color) { wallsDrawn.push_back(color); }
-float getWallDepth(int, int) { return 2.0f; }
+std::vector<WallData> wallShapes;
+void drawSolidWall(const WallData& data, const Color& color) {
+    wallsDrawn.push_back(color);
+    if (color.a < 1.0f) wallShapes.push_back(data);
+}
+float getWallDepth(int index, int) { return index == 2 ? 25.0f : 2.0f; }
 
 namespace ImGui {
     std::string click;
@@ -223,6 +236,7 @@ int main() {
     click(scene, "プレイヤー/投擲の照準ガイド");
     drawOverlays(scene);
     assert(spheres.empty() && capsules.empty() && Segment::draws.empty());
+    assert(wallShapes.empty());
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.23f));
 
@@ -287,6 +301,17 @@ int main() {
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.75f));
     assert(near(wallsDrawn[2].r, 0.55f));
+    scene.m_walls[2]->pose.pos.y = 50.0f;
+    scene.m_walls[2]->pose.rot.y = PI * 0.5f;
+    click(scene, "壊せる壁/0/object/接続範囲");
+    drawOverlays(scene);
+    assert(wallShapes.size() == 3 && near(wallShapes[0].depth, 12.5f) && near(wallShapes[1].depth, 12.5f));
+    assert(near(wallShapes[0].pos.x, -18.75f) && near(wallShapes[1].pos.x, 18.75f));
+    assert(near(wallShapes[2].height, 2.0f) && near(wallShapes[2].pos.y, 101.0f));
+    scene.m_breakableWallHealth[0] = 0.0f;
+    wallShapes.clear();
+    drawOverlays(scene);
+    assert(wallShapes.empty());
     std::cout << "Debug overlays passed: default aiming guides, per-object and group controls, active ranges and wall coloring.\n";
 }
 '''
@@ -294,12 +319,13 @@ int main() {
 settings = '\n'.join(block(header, 'struct ' + name) + ';' for name in
                      ('DebugObjectOverlays', 'DebugOverlayGroup', 'DebugOverlaySettings'))
 methods = '\n'.join(block(scene, signature) for signature in (
-    'int getBreakableWallSlot(', 'float calculateExpandingRecallRadius(',
+    'int getBreakableWallSlot(', 'bool isActiveWall(', 'WallData makeWallData(', 'float wallTopY(',
+    'TransportNavigation::Wall wallFootprint(', 'float calculateExpandingRecallRadius(',
     'const GM31::GE::Collision::BoundingSphere& getCollectibleLocalSphere(',
     'void drawGroundCircle(', 'void drawCollisionSphere(',
     'void WallScene::drawDebugOverlays(', 'void WallScene::drawDebugOverlaySettings('))
 params = []
-for name in ('LONG_RECALL_EXPAND_TIME_MS', 'LONG_RECALL_MIN_RADIUS_MULTIPLIER', 'LONG_RECALL_RADIUS_MULTIPLIER',
+for name in ('LONG_RECALL_EXPAND_TIME_MS', 'LONG_RECALL_MIN_RADIUS_MULTIPLIER', 'LONG_RECALL_RADIUS_MULTIPLIER', 'WALL_TOP_CONNECTION_HEIGHT',
              'MAP_FIXED_WALL_COLOR', 'MAP_BREAKABLE_WALL_COLOR', 'MAP_WALL_CONTACT_COLOR'):
     params.append(next(line.strip().split(';')[0] + ';' for line in scene.splitlines()
                        if name in line and line.strip().startswith(('constexpr ', 'const Color '))))
@@ -310,5 +336,5 @@ with tempfile.TemporaryDirectory(prefix='debug-overlays-') as temp:
     source = Path(temp) / 'check.cpp'
     source.write_text(stubs.replace('OVERLAY_SETTINGS', settings).replace('OVERLAY_METHODS', methods))
     exe = source.with_suffix('')
-    subprocess.run(['g++', '-std=c++20', '-Wall', '-Wextra', '-Werror', str(source), '-o', str(exe)], check=True)
+    subprocess.run(['g++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-I', str(root), str(source), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)

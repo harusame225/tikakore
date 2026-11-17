@@ -40,6 +40,8 @@ assert timer_update < update.index(disband_input) < update.index("updateFollower
 assert "disbandFollowers();" in block(update, disband_input)
 throw_step = block(update, "if (followerState.isThrown)")
 assert throw_step.index("removeFollowerOnBlackFloor(followerIndex, followerSrt.pos)") < throw_step.index("tryAttachFollower(followerIndex)")
+assert throw_step.index("findWallTopLanding(") < throw_step.index("const float groundHeight")
+throw_wall_step = throw_step[throw_step.index("{") + 1:throw_step.index("\n\t\t\tif (hitWall)")]
 enemy_source, enemy_header = read("gameobject/enemy.cpp"), read("gameobject/enemy.h")
 chase_source = read("gameobject/ChaseEnemy.cpp")
 def declaration(name):
@@ -122,6 +124,7 @@ Sphere transformBSphere(const Sphere& local,const SRT& srt) {
     return {srt.pos+local.center*srt.scale.x,local.radius*srt.scale.x};
 }
 #include "gameobject/player.h"
+struct TestWallPlane;
 class wall : public gameobject {
     float width{1}, height{1};
 public:
@@ -130,6 +133,7 @@ public:
     void setheight(float v) { height=v; }
     float getwidth() const { return width; }
     float getheight() const { return height; }
+    TestWallPlane getEquation() const;
     void calcEqation() { assert(width > 0 && height > 0); }
 };
 COLLISION_GEOMETRY
@@ -164,6 +168,7 @@ struct Particles {
     Vector3 lastDefeat;
     void Clear() { hits=0;defeatBursts=0; }
     void EmitEnemyDefeat(const Vector3& p) { ++defeatBursts;lastDefeat=p; }
+    void Emit(const Vector3&, const Vector3&) {}
     void EmitAttachedAttack(const Vector3& p,const Vector3& direction,uint64_t count) {
         assert(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z));
         assert(std::isfinite(direction.x) && std::isfinite(direction.z));
@@ -211,12 +216,18 @@ COLLECTIBLE_TIMER_UPDATE
     void damageBreakableWall(size_t,float);
     bool canThrowFollower(int) const;
     void disbandFollowers();
+    std::vector<WallData> getActiveWalls() const;
     void attachWaitingFollowersToCombatTargets(std::vector<WallData>&,
         const std::vector<TransportNavigation::Wall>&);
+    void attachFollowerToBreakableWall(size_t, int, SRT, bool);
     void connectWaitingFollowers(std::vector<WallData>&, const std::vector<TransportNavigation::Wall>&);
+    void stepThrownWallContact(size_t followerIndex, const Vector3& move, std::vector<WallData>& walldatas,
+        const std::vector<TransportNavigation::Wall>& enemyNavigationWalls);
     void removeFollower(size_t);
     bool removeFollowerOnBlackFloor(size_t, const Vector3&);
     void removeFollowersOnBlackFloor();
+    bool removeFollowerTouchingChaseEnemy(size_t, const Sphere&, const Sphere&,
+        const std::vector<TransportNavigation::Wall>&);
     void recall(const Vector3&,float,bool);
     void updatePlayerContactDamage(const GM31::GE::Collision::BoundingCapsule&,
         const std::vector<TransportNavigation::Wall>&);
@@ -481,6 +492,7 @@ void checkFollowerDisband() {
     const auto itemPosition = item.getSRT().pos;
     std::vector<WallData> walls{{gatePose.pos, gatePose.rot, gate.getheight(), gate.getwidth(), gateDepth}};
     walls.front().pwallobj = &gate;
+    walls.front().breakableSlot = 0;
     std::vector<TransportNavigation::Wall> navigationWalls{
         {{gatePose.pos.x, gatePose.pos.z}, gatePose.rot.y, gate.getwidth(), gateDepth},
         {{enemySphere.center.x - enemyDistance * 0.5f, enemySphere.center.z}, PI * 0.5f, 20, 2},
@@ -509,6 +521,91 @@ void checkFollowerDisband() {
     scene.recall(scene.m_followerCars[2]->getSRT().pos, 1, true);
     assert(states[2].attachedEnemyIndex < 0 && !states[2].requiresManualRecall);
     std::cout << "Q disband passed: formation, manual recall, waiting, nearby attachments and wall occlusion.\n";
+}
+
+void checkBreakableWallConnections() {
+    WallScene scene;
+    chooseNextReflection(scene, 0);
+    assert(scene.startStage(1));
+    const int index = WallScene::BREAKABLE_WALL_FIRST_INDEX;
+    auto& gate = *scene.m_walls[index];
+    SRT pose = gate.getSRT();
+    pose.pos.x = 150.0f;
+    pose.pos.z = 25.0f;
+    pose.rot.y = 0.55f;
+    gate.setSRT(pose);
+    gate.calcEqation();
+    const auto geometry = makeWallData(gate, index, scene.m_stageSettings);
+    const auto footprint = wallFootprint(geometry);
+    const float depth = geometry.depth;
+    const float top = wallTopY(pose.pos.y, geometry.height);
+    const auto world = [&](float x, float y, float z) {
+        const auto point = TransportNavigation::toWorld({x, z}, footprint);
+        return Vector3(point.x, y, point.z);
+    };
+    const auto place = [&](size_t i, Vector3 position, bool waiting) {
+        auto car = scene.m_followerCars[i]->getSRT();
+        car.pos = position;
+        scene.m_followerCars[i]->setSRT(car);
+        scene.m_followerCarStates[i].isWaitingForRecall = waiting;
+        scene.m_followerCarStates[i].isThrown = !waiting;
+    };
+    auto walls = scene.getActiveWalls();
+    std::vector<TransportNavigation::Wall> navigationWalls;
+    for (const auto& data : walls) navigationWalls.push_back(wallFootprint(data));
+
+    // Rotated wall. Each side extends by half the depth beyond its face.
+    place(0, world(10, 0, depth - 0.1f), true);
+    place(1, world(-10, 0, -depth + 0.1f), true);
+    place(2, world(0, 0, depth + 0.1f), true);
+    place(3, world(geometry.width * 0.5f + 0.1f, 0, depth * 0.75f), true);
+    place(4, world(0, top + 1, 0), true);
+    place(5, world(0, top + WALL_TOP_CONNECTION_HEIGHT + 0.1f, 0), true);
+    scene.connectWaitingFollowers(walls, navigationWalls);
+    auto& states = scene.m_followerCarStates;
+    assert(states[0].attachedBreakableWallSlot == 0 && !states[0].attachedOnWallTop);
+    assert(states[1].attachedBreakableWallSlot == 0 && !states[1].attachedOnWallTop);
+    assert(states[2].isWaitingForRecall && states[3].isWaitingForRecall && states[5].isWaitingForRecall);
+    assert(states[4].attachedOnWallTop && scene.m_followerCars[4]->getSRT().pos.y == top);
+    scene.recall(scene.m_followerCars[4]->getSRT().pos, 1, true);
+    const auto recalled = scene.m_followerCars[4]->getSRT();
+    const auto recalledSphere = transformBSphere(scene.m_carLocalSphere, recalled);
+    assert(!states[4].attachedOnWallTop && !states[4].isWaitingForRecall && recalled.pos.y == 0);
+    assert(!hasWallCollisionExact(walls, recalledSphere.radius, recalledSphere.center));
+
+    // The frame ends outside both the thin top slab and the wall footprint.
+    // Use the car's position at the downward crossing of the real top.
+    const auto from = world(0, top + 10, depth);
+    const auto to = world(0, top - 10, -depth);
+    place(6, from, false);
+    scene.stepThrownWallContact(6, to - from, walls, navigationWalls);
+    assert(states[6].attachedBreakableWallSlot == 0 && states[6].attachedOnWallTop && !states[6].isThrown);
+    assert(scene.m_breakableWallHealth[0] == 29.0f);
+    const auto landed = scene.m_followerCars[6]->getSRT().pos;
+    sameXZ(landed, world(0, top, 0));
+    assert(landed.y == top);
+
+    place(7, world(0, top + 3, depth), false);
+    scene.stepThrownWallContact(7, world(0, top + 1, 0) - scene.m_followerCars[7]->getSRT().pos,
+        walls, navigationWalls);
+    assert(states[7].isThrown && states[7].attachedBreakableWallSlot < 0);
+    assert(scene.m_breakableWallHealth[0] == 29.0f);
+    assert(findWallTopLanding(walls, to, from - to).slot < 0);
+
+    place(8, world(0, 8, depth + 15), false);
+    scene.stepThrownWallContact(8, world(0, 7, 0) - scene.m_followerCars[8]->getSRT().pos,
+        walls, navigationWalls);
+    assert(states[8].attachedBreakableWallSlot == 0 && !states[8].attachedOnWallTop);
+    assert(scene.m_breakableWallHealth[0] == 28.0f);
+
+    scene.damageBreakableWall(0, 10);
+    const float lowerTop = wallTopY(gate.getSRT().pos.y, gate.getheight());
+    assert(lowerTop < top && scene.m_followerCars[6]->getSRT().pos.y == lowerTop);
+    scene.damageBreakableWall(0, 30);
+    assert(states[6].isWaitingForRecall && !states[6].attachedOnWallTop && states[6].attachedBreakableWallSlot < 0);
+    assert(scene.m_followerCars[6]->getSRT().pos.y == 0);
+    assert(findWallTopLanding(scene.getActiveWalls(), from, to - from).slot < 0);
+    std::cout << "Wall connections passed: rotated front/back range, swept top landing, recall, shrink and destruction.\n";
 }
 
 void checkStage5Map() {
@@ -862,6 +959,7 @@ void checkWaterEscapeLifecycle() {
 int main() {
     checkSealedFloorAndCasualties();
     checkFollowerDisband();
+    checkBreakableWallConnections();
     checkPlayerCapsule();
     // The live wall adapter uses actual heights, excludes destroyed walls and starts after initialization.
     {
@@ -1217,7 +1315,13 @@ struct WallData {
         -std::sin(rot.y)*pos.x - std::cos(rot.y)*pos.z}};
     wall* pwallobj{};
     bool hitflag{};
+    int breakableSlot{-1};
 };
+TestWallPlane wall::getEquation() const {
+    const auto pose = getSRT();
+    const float s = std::sin(pose.rot.y), c = std::cos(pose.rot.y);
+    return {{s, 0.0f, c, -s * pose.pos.x - c * pose.pos.z}};
+}
 namespace GM31::GE::Collision {
 struct BoundingBoxOBB {
     Vector3 worldcenter, axisX, axisY, axisZ;
@@ -1243,7 +1347,9 @@ methods = "\n".join(block(scene, marker) for marker in
      "void WallScene::startFollowerEscape", "SRT WallScene::getFollowerContactSRT(", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower(",
      "void WallScene::rebuildStageFloor(", "bool WallScene::removeFollowerOnBlackFloor(", "void WallScene::removeFollowersOnBlackFloor(",
-     "bool WallScene::canThrowFollower(", "void WallScene::disbandFollowers(", "void WallScene::attachWaitingFollowersToCombatTargets("))
+     "bool WallScene::canThrowFollower(", "void WallScene::disbandFollowers(", "std::vector<WallData> WallScene::getActiveWalls(",
+     "void WallScene::attachWaitingFollowersToCombatTargets(", "void WallScene::attachFollowerToBreakableWall(",
+     "bool WallScene::removeFollowerTouchingChaseEnemy("))
 methods += r'''
 void WallScene::connectWaitingFollowers(std::vector<WallData>& walldatas,
     const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
@@ -1255,6 +1361,17 @@ void WallScene::connectWaitingFollowers(std::vector<WallData>& walldatas,
     update.index("\tconst float collectibleConnectionRadiusSquared"):
     update.index("\n\t// 指定した中心と範囲内で待機している車をまとめて追従状態へ戻す。")
 ] + "\n}\n"
+methods += r'''
+void WallScene::stepThrownWallContact(size_t followerIndex, const Vector3& move, std::vector<WallData>& walldatas,
+    const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
+    auto& follower = m_followerCars[followerIndex];
+    auto& followerState = m_followerCarStates[followerIndex];
+    followerState.throwVelocity = move;
+    const float frameScale = 1.0f;
+    auto followerSrt = follower->getSRT();
+    const auto followerSphere = transformBSphere(m_carLocalSphere, followerSrt);
+    for (int frame = 0; frame < 1; ++frame) {
+''' + throw_wall_step + "\n    }\n}\n"
 methods += "\n" + player_capsule_logic()
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
 for marker, code in {
