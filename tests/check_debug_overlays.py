@@ -113,7 +113,8 @@ struct wall : Object {
     float getheight() const { return 100.0f; }
     int getEquation() const { return 0; }
 };
-using StageSettings = int;
+struct PressureGateSettings { int fixedWallSlot{}; };
+struct StageSettings { std::vector<PressureGateSettings> pressureGates; };
 struct WallData {
     Vector3 pos, rot;
     float width, height, depth;
@@ -127,7 +128,7 @@ void drawSolidWall(const WallData& data, const Color& color) {
     wallsDrawn.push_back(color);
     if (color.a < 1.0f) wallShapes.push_back(data);
 }
-float getWallDepth(int index, int) { return index == 2 ? 25.0f : 2.0f; }
+float getWallDepth(int index, const StageSettings&) { return index == 2 ? 25.0f : 2.0f; }
 
 namespace ImGui {
     std::string click;
@@ -159,7 +160,7 @@ namespace ImGui {
 }
 
 struct WallScene {
-    static constexpr int WALLNUM = 3, BREAKABLE_WALL_FIRST_INDEX = 2, BREAKABLE_WALL_COUNT = 1;
+    static constexpr int WALLNUM = 3, BOUNDARY_WALL_COUNT = 0, BREAKABLE_WALL_FIRST_INDEX = 2, BREAKABLE_WALL_COUNT = 1;
     OVERLAY_SETTINGS
     DebugOverlaySettings m_debugOverlays;
     std::unique_ptr<player> m_player = std::make_unique<player>();
@@ -174,7 +175,8 @@ struct WallScene {
     std::array<std::unique_ptr<wall>, WALLNUM> m_walls;
     std::array<uint8_t, WALLNUM> m_playerWallCollisionStates{};
     std::array<float, BREAKABLE_WALL_COUNT> m_breakableWallHealth{15.0f};
-    int m_stageSettings{};
+    int m_stageNumber{1};
+    StageSettings m_stageSettings{};
     Sphere m_carLocalSphere{{}, 10.0f}, m_localbscollectible{{}, 5.0f};
     float m_playerCollisionScale{0.6f};
     bool m_isRecallAiming{};

@@ -553,7 +553,7 @@ int main() {
 '''
 
 state_names = ("m_deliveryRewardNotice", "m_stageReflection", "m_stageStartingFollowerCount", "m_enemies", "m_chaseEnemies", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
-               "m_collectibleItems", "m_collectibleTransportRoutes", "m_enemyChaseRoutes",
+               "m_collectibleItems", "m_collectibleTransportRoutes", "m_bridgeReservedBoards", "m_boardRoutes", "m_enemyChaseRoutes",
                "m_bossEnemyTargetIndices", "m_aimedFollowerIndex", "m_isAimingThrow",
                "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim",
                "DEFAULT_PLAYER_MODEL_SCALE", "m_playerCollisionScale")
