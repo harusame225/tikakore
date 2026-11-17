@@ -1223,8 +1223,10 @@ int main() {
         sameXZ(test.m_player->getSRT().pos,{250,0,400});
         assert(test.m_stageSettings.fixedWalls.size()==27); // Gate + 23 fixed black rectangles + 3 platforms.
         for(size_t i=0;i<test.m_walls.size();++i) {
-            const bool active = i>=WallScene::BOUNDARY_WALL_COUNT &&
-                i<WallScene::BOUNDARY_WALL_COUNT+test.m_stageSettings.fixedWalls.size();
+            const bool active = (i>=WallScene::BOUNDARY_WALL_COUNT &&
+                i<WallScene::BOUNDARY_WALL_COUNT+test.m_stageSettings.fixedWalls.size()) ||
+                (i>=WallScene::BREAKABLE_WALL_FIRST_INDEX &&
+                 i<WallScene::BREAKABLE_WALL_FIRST_INDEX+test.m_stageSettings.breakableWalls.size());
             if(active) assert(test.m_walls[i]->getwidth()>0 && test.m_walls[i]->getheight()>0);
             else assert(test.m_walls[i]->getwidth()==0 && test.m_walls[i]->getheight()==0);
         }
