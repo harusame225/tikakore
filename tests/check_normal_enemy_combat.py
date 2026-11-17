@@ -35,6 +35,7 @@ from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
 names = ('m_deliveryRewardNotice', 'm_enemies', 'm_bossEnemyHealth', 'm_followerCars', 'm_followerCarStates',
          'm_followerAvoidSides', 'm_collectibleItems', 'm_collectibleTransportRoutes',
+         'm_bridgeReservedBoards', 'm_boardRoutes',
          'm_enemyChaseRoutes', 'm_bossEnemyTargetIndices', 'm_aimedFollowerIndex', 'm_isAimingThrow',
          'DEFAULT_PLAYER_MODEL_SCALE', 'm_playerCollisionScale',
          'm_throwingFollowerIndex', 'm_heldFollowerPosition', 'm_committedThrowAim')
