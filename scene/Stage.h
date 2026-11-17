@@ -1,5 +1,7 @@
 ﻿#pragma once
 #include <vector>
+#include <algorithm>
+#include <cmath>
 #include "../system/FloorIntro.h"
 #include "../system/commontypes.h"
 
@@ -81,6 +83,20 @@ struct StageSettings
     std::vector<BridgePuzzleSettings> bridgePuzzles{};
     std::vector<PressureGateSettings> pressureGates{};
 };
+
+// Preserve elevation only while an object is actually on a raised top.
+// The flat field still supplies the ordinary ground height.
+inline float raisedStageSurfaceHeight(const StageSettings& settings,
+    const Vector3& position, float fieldHeight)
+{
+    if (settings.number == 0)
+        for (const auto& area : settings.raisedFloorAreas)
+            if (position.y >= area.height - 1.0f &&
+                std::abs(position.x - area.center.x) < area.width * 0.5f &&
+                std::abs(position.z - area.center.z) < area.depth * 0.5f)
+                return std::max(fieldHeight, area.height);
+    return fieldHeight;
+}
 
 class Stage
 {
