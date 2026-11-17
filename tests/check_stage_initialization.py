@@ -241,6 +241,7 @@ COLLECTIBLE_TIMER_UPDATE
     void initializeStage5();
     void initializeStage(std::unique_ptr<Stage>, bool chooseReflection=true);
     void rebuildStageFloor();
+    void updatePressureGates();
     void restartCurrentStage();
     void updateGameplayCamera(uint64_t, bool snap=false);
     bool startStage(int, bool carryFollowers = false);
@@ -434,8 +435,10 @@ void checkSealedFloorAndCasualties() {
     assert(scene.m_deliveryRewardNotice.followers() == 2);
 
     assert(scene.startStage(0));
-    assert(scene.m_stageFloor.texels().empty() && scene.m_field->sealedFloor.empty());
-    assert(!scene.m_stageFloor.isRestricted({-275, -250}) && scene.m_stageFloor.isRestricted({510, 0}));
+    assert(!scene.m_stageFloor.texels().empty() && scene.m_field->sealedFloor==scene.m_stageFloor.texels());
+    assert(!scene.m_stageFloor.isRestricted({-300, 400}) &&
+           scene.m_stageFloor.isRestricted({-325, 250}) &&
+           scene.m_stageFloor.isRestricted({510, 0}));
     std::cout << "Black floor passed: sealed rooms, rotated walls, perimeter, rebuilds and normal follower loss.\n";
 }
 
@@ -918,9 +921,24 @@ void checkPlayerCapsule() {
     std::cout << "Player capsule: body dimensions, head contact, swept movement, wall slide, clearance and resizing passed.\n";
 }
 
+// The enemy lifecycle test uses its own empty Stage 0 sandbox.
+void startBreathTestStage(WallScene& scene) {
+    struct BreathTestStage : Stage {
+        StageSettings settings{};
+        BreathTestStage() {
+            settings.number=0;
+            settings.playerStartPosition={0,0,0};
+            settings.exitPosition={0,0,0};
+            settings.breathEnemies={{120,0,0}};
+        }
+        const StageSettings& getSettings() const override {return settings;}
+    };
+    scene.initializeStage(std::make_unique<BreathTestStage>());
+}
+
 void checkWaterEscapeLifecycle() {
     assert(player::getFollowerEscapeSpeedMultiplier()==1.5f);
-    WallScene scene;scene.startStage(0);
+    WallScene scene;startBreathTestStage(scene);
     assert(scene.getLivingFollowerCount()==20);
     assert(scene.m_enemies[0]->settings().maxHealth==enemy::getSettings().maxHealth);
     assert(scene.m_enemies[0]->settings().scale==enemy::getSettings().scale);
@@ -963,7 +981,7 @@ void checkWaterEscapeLifecycle() {
     scene.advanceFollowerEscapeTimers(firstStep);assert(scene.getLivingFollowerCount()==15);
 
     // Blue recall rescues at the edge of the car, even just before expiration.
-    WallScene rescued;rescued.startStage(0);rescued.startFollowerEscape(0);
+    WallScene rescued;startBreathTestStage(rescued);rescued.startFollowerEscape(0);
     rescued.advanceFollowerEscapeTimers(deathDelay-1);
     rescued.m_carLocalSphere.center={2,0,-3}; // Model origin is not necessarily the car center.
     const auto car = transformBSphere(rescued.m_carLocalSphere,rescued.m_followerCars[0]->getSRT());
@@ -987,7 +1005,7 @@ void checkWaterEscapeLifecycle() {
     assert(rescued.m_followerCarStates[0].fleeRemainingMicroseconds==deathDelay);
     rescued.advanceFollowerEscapeTimers(deathDelay-1);assert(rescued.m_followerCars[0]);
     rescued.advanceFollowerEscapeTimers(1);assert(!rescued.m_followerCars[0]);
-    scene.startStage(0);assert(scene.getLivingFollowerCount()==20);
+    startBreathTestStage(scene);assert(scene.getLivingFollowerCount()==20);
     for(const auto& state:scene.m_followerCarStates) assert(!state.isFleeing && state.fleeRemainingMicroseconds==0);
     // Water striking the held car releases it from the hand's position.
     scene.m_throwingFollowerIndex = 0;
@@ -998,7 +1016,7 @@ void checkWaterEscapeLifecycle() {
     sameXZ(dropped, scene.m_heldFollowerPosition);
     assert(dropped.y == scene.m_field->GetHeight2(dropped));
     scene.m_hasQueuedThrow = true;
-    scene.startStage(0);
+    startBreathTestStage(scene);
     assert(scene.m_throwingFollowerIndex == -1 && !scene.m_hasQueuedThrow);
     scene.damageEnemy(0,1000);
     assert(scene.m_collectibleItems.back()->getRequiredFollowerCount()==7);
@@ -1049,16 +1067,16 @@ int main() {
         const auto random=retry.m_stageRandom;
         retry.restartCurrentStage();
         assert(retry.m_stageNumber==floor && !retry.m_isPaused);
-        assert(retry.m_stageReflection==static_cast<StageReflection>(pattern) && retry.m_stageRandom==random);
+        assert(retry.m_stageReflection==static_cast<StageReflection>(floor==0?0:pattern) && retry.m_stageRandom==random);
         sameXZ(position,retry.m_playerRespawnPosition);
         assert(retry.getLivingFollowerCount()==(floor==0?20:31));
         assert(retry.m_totalFollowersAdded==11);
         assert(retry.m_floorIntro.isActive()==(floor!=0));
-        checkMirroredInitialization(retry,pattern);
+        checkMirroredInitialization(retry,floor==0?0:pattern);
     }
 
     checkWaterEscapeLifecycle();
-    // Empty test floor also clears objects left by a populated floor.
+    // Stage 0 puzzle layout resets all objects from a populated floor.
     for (int previous=1;previous<=WallScene::FINAL_STAGE_NUMBER;++previous) {
         WallScene test;test.startStage(previous);
         auto& overlays = test.m_debugOverlays;
@@ -1068,17 +1086,21 @@ int main() {
         assert(test.startStage(0));
         assert(dynamic_cast<Stage0*>(test.m_stage.get()));
         assert(test.m_stageNumber==0);
-        assert(test.m_enemies.size()==1 && test.m_chaseEnemies.empty());
-        assert(dynamic_cast<BreathEnemy*>(test.m_enemies[0].get()));
-        assert(test.m_collectibleItems.empty() && test.m_totalCollectibleItemCount==1);
+        assert(test.m_enemies.empty() && test.m_chaseEnemies.empty());
+        assert(test.m_collectibleItems.size()==2 && test.m_totalCollectibleItemCount==2);
+        assert(test.m_stageSettings.bridgePuzzles.size()==1 &&
+               test.m_stageSettings.pressureGates.size()==1);
         assert(test.getLivingFollowerCount()==20 && test.m_followerCarStates.size()==20);
         assert(!test.m_floorIntro.isActive() && !test.m_isRecallAiming);
         assert(!overlays.followers.forIndex(0).collision && overlays.enemies.forIndex(0).attack);
-        sameXZ(test.m_playerRespawnPosition,{0,0,0});
+        sameXZ(test.m_playerRespawnPosition,{250,0,400});
         test.m_followerCars[0].reset();assert(test.startStage(0,true));
         assert(test.getLivingFollowerCount()==20);
-        sameXZ(test.m_player->getSRT().pos,{0,0,0});
-        for(const auto& w:test.m_walls) assert(w->getwidth()==0 && w->getheight()==0);
+        sameXZ(test.m_player->getSRT().pos,{250,0,400});
+        for(size_t i=0;i<test.m_walls.size();++i) {
+            if(i==WallScene::BOUNDARY_WALL_COUNT) assert(test.m_walls[i]->getwidth()==100);
+            else assert(test.m_walls[i]->getwidth()==0 && test.m_walls[i]->getheight()==0);
+        }
         assert(test.startStage(previous));
         assert(test.getLivingFollowerCount()==20 && test.m_floorIntro.isActive());
         assert(static_cast<bool>(test.m_walls[0])==(previous!=1 && previous!=5));
@@ -1331,7 +1353,8 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
          "m_walls", "m_breakableWallHealth", "m_enemies", "m_chaseEnemies", "m_enemyChaseRoutes",
          "m_playerEnemyCollisionStates", "m_bossEnemyHealth", "m_bossEnemyDamageBarHealth",
          "m_bossEnemyDamageBarDelay", "m_bossEnemyTargetIndices", "m_collectibleItems",
-         "m_collectibleTransportRoutes", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
+         "m_collectibleTransportRoutes", "m_bridgeDeliveredBoards", "m_bridgeReservedBoards",
+          "m_pressureGateCounts", "m_boardRoutes", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
          "m_playerWallCollisionStates", "m_isAimingThrow",
          "m_isRecallAiming", "m_aimedFollowerIndex", "m_debugOverlays", "m_stageFloor",
          "DEFAULT_PLAYER_MODEL_SCALE", "m_playerModelScale", "m_playerCollisionScale",
@@ -1399,7 +1422,7 @@ methods = "\n".join(block(scene, marker) for marker in
      "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "SRT WallScene::getFollowerContactSRT(", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower(",
-     "void WallScene::rebuildStageFloor(", "bool WallScene::removeFollowerOnBlackFloor(", "void WallScene::removeFollowersOnBlackFloor(",
+     "void WallScene::rebuildStageFloor(", "void WallScene::updatePressureGates(", "bool WallScene::removeFollowerOnBlackFloor(", "void WallScene::removeFollowersOnBlackFloor(",
      "bool WallScene::canThrowFollower(", "void WallScene::disbandFollowers(", "std::vector<WallData> WallScene::getActiveWalls(",
      "void WallScene::attachWaitingFollowersToCombatTargets(", "void WallScene::attachFollowerToBreakableWall(",
      "bool WallScene::removeFollowerTouchingChaseEnemy("))
