@@ -57,6 +57,7 @@ struct WallData
 	CPlane plane{};
 	wall* pwallobj{};
 	bool hitflag{};
+	int breakableSlot{ -1 };
 };
 
 // 無名名前空間
@@ -71,6 +72,7 @@ namespace {
 	constexpr float MAP_FIELD_SIZE_Z = 1000.0f;
 
 	constexpr float WALL_COLLISION_DEPTH = 2.0f;
+	constexpr float WALL_TOP_CONNECTION_HEIGHT = 2.0f;
 
 	int getBreakableWallSlot(int wallIndex)
 	{
@@ -98,6 +100,77 @@ namespace {
 		}
 
 		return WALL_COLLISION_DEPTH;
+	}
+
+	bool isActiveWall(wall* target)
+	{
+		return target && target->getwidth() > 0.0f && target->getheight() > 0.0f;
+	}
+
+	WallData makeWallData(wall& target, int index, const StageSettings& stage)
+	{
+		const auto pose = target.getSRT();
+		WallData data;
+		data.pos = pose.pos;
+		data.rot = pose.rot;
+		data.height = target.getheight();
+		data.width = target.getwidth();
+		data.depth = getWallDepth(index, stage);
+		data.plane = target.getEquation();
+		data.pwallobj = &target;
+		data.breakableSlot = getBreakableWallSlot(index);
+		return data;
+	}
+
+	float wallTopY(float centerY, float height)
+	{
+		return centerY + height * 0.5f;
+	}
+
+	TransportNavigation::Wall wallFootprint(const WallData& data)
+	{
+		return { { data.pos.x, data.pos.z }, data.rot.y, data.width, data.depth,
+			data.height, data.breakableSlot >= 0 };
+	}
+
+	bool isInWallSideConnectionRange(const WallData& data, const Vector3& position)
+	{
+		const auto local = TransportNavigation::toLocal({ position.x, position.z }, wallFootprint(data));
+		const float depth = std::abs(local.z);
+		return std::abs(local.x) <= data.width * 0.5f && depth >= data.depth * 0.5f && depth <= data.depth;
+	}
+
+	bool isInWallTopConnectionRange(const WallData& data, const Vector3& position)
+	{
+		const float top = wallTopY(data.pos.y, data.height);
+		const auto local = TransportNavigation::toLocal({ position.x, position.z }, wallFootprint(data));
+		return position.y >= top && position.y <= top + WALL_TOP_CONNECTION_HEIGHT &&
+			std::abs(local.x) <= data.width * 0.5f && std::abs(local.z) <= data.depth * 0.5f;
+	}
+
+	struct WallTopLanding
+	{
+		int slot{ -1 };
+		float fraction{ 1.0f };
+	};
+
+	WallTopLanding findWallTopLanding(const std::vector<WallData>& walls,
+		const Vector3& position, const Vector3& move)
+	{
+		WallTopLanding landing;
+		if (move.y >= 0.0f) return landing;
+		for (const auto& data : walls)
+		{
+			if (data.breakableSlot < 0) continue;
+			const float top = wallTopY(data.pos.y, data.height);
+			if (position.y < top || position.y + move.y > top) continue;
+			const float fraction = (top - position.y) / move.y;
+			if (fraction > landing.fraction) continue;
+			Vector3 crossing = position + move * fraction;
+			crossing.y = top;
+			if (isInWallTopConnectionRange(data, crossing)) landing = { data.breakableSlot, fraction };
+		}
+		return landing;
 	}
 
 	// 底面を地面に固定し、15～11で全高、10～6で2/3、5～1で1/3、0で高さ0にする。
@@ -604,11 +677,12 @@ namespace {
 		const Vector3& pos,
 		const Vector3& desiredMove,
 		Vector3& resolvedMove,
-		WallCollision& firstCollision)
+		WallCollision& firstCollision,
+		float feetY)
 	{
 		resolvedMove = Vector3(0, 0, 0);
 
-		const float moveLength = lengthXZ(desiredMove);
+		const float moveLength = desiredMove.Length();
 		if (moveLength <= 0.0001f)
 		{
 			return false;
@@ -633,9 +707,17 @@ namespace {
 					currentPosition,
 					stepMove);
 
-			if (!collisions.empty())
+			// 車体の球が天面に少し重なっても、足元が上なら壁の横から当たった扱いにしない。
+			const auto collision = std::find_if(collisions.begin(), collisions.end(), [&](const WallCollision& hit)
 			{
-				firstCollision = collisions.front();
+				const auto& wall = hit.walldata;
+				const float verticalTravel = (stepIndex + 1) * stepMove.y;
+				return wall.breakableSlot < 0 ||
+					feetY + verticalTravel < wallTopY(wall.pos.y, wall.height) - 0.0001f;
+			});
+			if (collision != collisions.end())
+			{
+				firstCollision = *collision;
 				resolvedMove = currentPosition - pos;
 				return true;
 			}
@@ -1386,34 +1468,7 @@ void WallScene::update(uint64_t deltatime)
 	}
 	updateAttachedFollowerAttacks(deltatime);
 
-	// 壁データを作る
-	std::vector<WallData> walldatas{};
-	std::vector<bool> wallJumpable;
-	wallJumpable.reserve(WALLNUM);
-	walldatas.reserve(WALLNUM);
-	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
-	{
-		const int breakableWallSlot = getBreakableWallSlot(wcnt);
-		if (breakableWallSlot >= 0 &&
-			m_breakableWallHealth[breakableWallSlot] <= 0)
-		{
-			continue;
-		}
-
-		const auto& wall = m_walls[wcnt];
-		if (!wall || wall->getwidth() <= 0.0f || wall->getheight() <= 0.0f) continue;
-
-		WallData wd;
-		wd.depth = getWallDepth(wcnt, m_stageSettings);
-		wd.height = wall->getheight();
-		wd.width = wall->getwidth();
-		wd.plane = wall->getEquation();
-		wd.pos = wall->getSRT().pos;
-		wd.rot = wall->getSRT().rot;
-		wd.pwallobj = wall.get();
-		walldatas.push_back(wd);
-		wallJumpable.push_back(breakableWallSlot >= 0);
-	}
+	auto walldatas = getActiveWalls();
 
 	// プレイヤー更新前の状態
 	const SRT beforePlayerSrt = m_player->getSRT();
@@ -1480,14 +1535,8 @@ void WallScene::update(uint64_t deltatime)
 	// 生存中の敵専用の経路探索用データ。運搬経路の状態とは共有しない。
 	std::vector<TransportNavigation::Wall> enemyNavigationWalls;
 	enemyNavigationWalls.reserve(walldatas.size());
-	for (size_t wallIndex = 0; wallIndex < walldatas.size(); ++wallIndex)
-	{
-		const auto& wallData = walldatas[wallIndex];
-		enemyNavigationWalls.push_back({
-			{ wallData.pos.x, wallData.pos.z },
-			wallData.rot.y, wallData.width, wallData.depth, wallData.height,
-			wallJumpable[wallIndex] }); // 除外済みの壁データと同じ順序。壊せる壁のみ。
-	}
+	for (const auto& wallData : walldatas)
+		enemyNavigationWalls.push_back(wallFootprint(wallData));
 
 	m_player->updateHealth(deltatime);
     // 被水したフレームより後のゲーム時間だけを数える。ポーズ中は進まない。
@@ -2382,8 +2431,15 @@ void WallScene::update(uint64_t deltatime)
 				const Vector3 facing = targetPosition - followerSrt.pos;
 				followerSrt.rot.y = std::atan2(-facing.x, -facing.z);
 			}
-			if (followerState.attachedEnemyIndex < 0)
+			else if (followerState.attachedOnWallTop)
+			{
+				const auto& target = m_walls[BREAKABLE_WALL_FIRST_INDEX + followerState.attachedBreakableWallSlot];
+				followerSrt.pos.y = wallTopY(target->getSRT().pos.y, target->getheight());
+			}
+			else
+			{
 				followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+			}
 			followerSrt.rot.x = followerSrt.rot.z = 0.0f;
 			follower->setSRT(followerSrt);
 			follower->stopMove();
@@ -2395,95 +2451,60 @@ void WallScene::update(uint64_t deltatime)
 
 		if (followerState.isThrown)
 		{
-			// 資料の斜方投射と同様に、水平移動と重力運動を分けて更新する。
-			Vector3 horizontalMove(
-				followerState.throwVelocity.x * frameScale,
-				0.0f,
-				followerState.throwVelocity.z * frameScale);
-
-			Vector3 resolvedHorizontalMove(0, 0, 0);
+			// 下降中は、フレーム途中で天面を横切った時点のXZで着地を判定する。
+			const Vector3 flightMove = followerState.throwVelocity * frameScale;
+			const Vector3 horizontalMove(flightMove.x, 0.0f, flightMove.z);
+			const auto landing = findWallTopLanding(walldatas, followerSrt.pos, flightMove);
+			Vector3 resolvedMove(0, 0, 0);
 			WallCollision thrownWallCollision{};
 			const bool hitWall = calculateSweptWallMove(
 				walldatas,
 				followerSphere.radius,
 				followerSphere.center,
-				horizontalMove,
-				resolvedHorizontalMove,
-				thrownWallCollision);
+				flightMove * landing.fraction,
+				resolvedMove,
+				thrownWallCollision,
+				followerSrt.pos.y);
+			const bool onTop = !hitWall && landing.slot >= 0;
+			const int wallSlot = onTop ? landing.slot : thrownWallCollision.walldata.breakableSlot;
+			if (wallSlot >= 0 && m_breakableWallHealth[wallSlot] > 0.0f &&
+				!followerState.hasDamagedBreakableWallThisThrow[wallSlot])
+			{
+				const int wallIndex = BREAKABLE_WALL_FIRST_INDEX + wallSlot;
+				auto& target = *m_walls[wallIndex];
+				followerSrt.pos = followerSrt.pos + resolvedMove;
+				followerSrt.pos.y = onTop ? wallTopY(target.getSRT().pos.y, target.getheight())
+					: m_field->GetHeight2(followerSrt.pos);
+				if (removeFollowerOnBlackFloor(followerIndex, followerSrt.pos)) continue;
+				if (removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+					transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls)) continue;
+
+				// 直撃分を一度だけ与え、同じフレームの次の車には更新後の壁を渡す。
+				followerState.hasDamagedBreakableWallThisThrow[wallSlot] = true;
+				damageBreakableWall(wallSlot, 1.0f);
+				const auto wallData = std::find_if(walldatas.begin(), walldatas.end(),
+					[wallSlot](const WallData& data) { return data.breakableSlot == wallSlot; });
+				if (m_breakableWallHealth[wallSlot] > 0.0f)
+				{
+					*wallData = makeWallData(target, wallIndex, m_stageSettings);
+					attachFollowerToBreakableWall(followerIndex, wallSlot, followerSrt, onTop);
+				}
+				else
+				{
+					walldatas.erase(wallData);
+					follower->setSRT(followerSrt);
+					releaseCombatFollower(followerIndex, true);
+					follower->setWallHit(false);
+				}
+				m_collisionParticles.Emit(onTop ? followerSrt.pos : thrownWallCollision.intersectionPoint,
+					onTop ? Vector3(0, 1, 0) : normalizeXZ(horizontalMove * -1.0f));
+				continue;
+			}
 
 			if (hitWall)
 			{
-				int hitBreakableWallSlot = -1;
-				for (int wallSlot = 0;
-					wallSlot < BREAKABLE_WALL_COUNT;
-					++wallSlot)
-				{
-					const int wallIndex =
-						BREAKABLE_WALL_FIRST_INDEX + wallSlot;
-					if (thrownWallCollision.walldata.pwallobj ==
-						m_walls[wallIndex].get())
-					{
-						hitBreakableWallSlot = wallSlot;
-						break;
-					}
-				}
-
-				// 跳ね返った車が再接触しても、同じ投擲では同じ壁の耐久値を1だけ減らす。
-				if (hitBreakableWallSlot >= 0 &&
-					m_breakableWallHealth[hitBreakableWallSlot] > 0 &&
-					!followerState.hasDamagedBreakableWallThisThrow[
-						hitBreakableWallSlot])
-				{
-					followerState.hasDamagedBreakableWallThisThrow[
-						hitBreakableWallSlot] = true;
-					followerSrt.pos.x += resolvedHorizontalMove.x;
-					followerSrt.pos.z += resolvedHorizontalMove.z;
-					followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
-					if (removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
-						transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls)) continue;
-					damageBreakableWall(hitBreakableWallSlot, 1.0f);
-					auto& damagedWall = *m_walls[BREAKABLE_WALL_FIRST_INDEX + hitBreakableWallSlot];
-					if (m_breakableWallHealth[hitBreakableWallSlot] == 0)
-					{
-						// このフレームの残りの車も、壊れた壁を通り抜けられるようにする。
-						walldatas.erase(std::remove_if(
-							walldatas.begin(), walldatas.end(),
-							[&](const WallData& wallData)
-							{
-								return wallData.pwallobj == &damagedWall;
-							}), walldatas.end());
-					}
-					else
-					{
-						// 同じフレーム内の次の車も、縮んだ後の高さで衝突判定する。
-						for (auto& wallData : walldatas)
-						{
-							if (wallData.pwallobj == &damagedWall)
-							{
-								wallData.height = damagedWall.getheight();
-								wallData.pos = damagedWall.getSRT().pos;
-								wallData.plane = damagedWall.getEquation();
-								break;
-							}
-						}
-					}
-					followerState.isThrown = false;
-					followerState.isWaitingForRecall = m_breakableWallHealth[hitBreakableWallSlot] <= 0.0f;
-					followerState.attachedBreakableWallSlot = followerState.isWaitingForRecall ? -1 : hitBreakableWallSlot;
-					followerState.attackElapsedMicroseconds = 0;
-					followerState.throwVelocity = Vector3(0, 0, 0);
-					followerState.throwTime = 0.0f;
-					followerSrt.rot.x = followerSrt.rot.z = 0.0f;
-					follower->setSRT(followerSrt);
-					follower->stopMove();
-					follower->setWallHit(false);
-					m_collisionParticles.Emit(thrownWallCollision.intersectionPoint,
-						normalizeXZ(horizontalMove * -1.0f));
-					continue;
-				}
-
 				const Vector3 impactCenter =
-					followerSphere.center + resolvedHorizontalMove;
+					followerSphere.center + resolvedMove;
 				Vector3 wallToFollower =
 					impactCenter - thrownWallCollision.intersectionPoint;
 				wallToFollower.y = 0.0f;
@@ -2520,10 +2541,9 @@ void WallScene::update(uint64_t deltatime)
 					reflectedVelocity.z * 0.35f;
 			}
 
-			followerSrt.pos.x += resolvedHorizontalMove.x;
-			followerSrt.pos.z += resolvedHorizontalMove.z;
-			followerSrt.pos.y +=
-				followerState.throwVelocity.y * frameScale;
+			followerSrt.pos.x += resolvedMove.x;
+			followerSrt.pos.z += resolvedMove.z;
+			followerSrt.pos.y += flightMove.y;
 			followerState.throwVelocity.y -=
 				throwSettings.throwGravity * frameScale;
 			followerState.throwTime +=
@@ -3531,6 +3551,29 @@ void WallScene::drawDebugOverlays()
 				m_carLocalSphere.radius * CollectibleItem::getSettings().connectionRadiusMultiplier,
 				Color(1.0f, 0.9f, 0.0f, 0.95f));
 	}
+
+	const Color connectionColor(1.0f, 0.9f, 0.0f, 0.25f);
+	for (int slot = 0; slot < BREAKABLE_WALL_COUNT; ++slot)
+	{
+		if (!m_debugOverlays.breakableWalls.forIndex(slot).connection || m_breakableWallHealth[slot] <= 0.0f) continue;
+		const int index = BREAKABLE_WALL_FIRST_INDEX + slot;
+		const auto& target = m_walls[index];
+		if (!isActiveWall(target.get())) continue;
+		const auto wall = makeWallData(*target, index, m_stageSettings);
+		const auto footprint = wallFootprint(wall);
+		for (const float side : { -1.0f, 1.0f })
+		{
+			const auto center = TransportNavigation::toWorld({ 0.0f, side * wall.depth * 0.75f }, footprint);
+			WallData range = wall;
+			range.pos = Vector3(center.x, wall.pos.y, center.z);
+			range.depth = wall.depth * 0.5f;
+			drawSolidWall(range, connectionColor);
+		}
+		WallData top = wall;
+		top.pos.y = wallTopY(wall.pos.y, wall.height) + WALL_TOP_CONNECTION_HEIGHT * 0.5f;
+		top.height = WALL_TOP_CONNECTION_HEIGHT;
+		drawSolidWall(top, connectionColor);
+	}
 }
 
 void WallScene::drawStageExitConfirmation()
@@ -3756,6 +3799,20 @@ void WallScene::disbandFollowers()
 	}
 }
 
+std::vector<WallData> WallScene::getActiveWalls() const
+{
+	std::vector<WallData> walls;
+	walls.reserve(WALLNUM);
+	for (int i = 0; i < WALLNUM; ++i)
+	{
+		const int slot = getBreakableWallSlot(i);
+		const auto& target = m_walls[i];
+		if (!isActiveWall(target.get()) || (slot >= 0 && m_breakableWallHealth[slot] <= 0.0f)) continue;
+		walls.push_back(makeWallData(*target, i, m_stageSettings));
+	}
+	return walls;
+}
+
 void WallScene::attachWaitingFollowersToCombatTargets(std::vector<WallData>& walls,
 	const std::vector<TransportNavigation::Wall>& navigationWalls)
 {
@@ -3764,15 +3821,15 @@ void WallScene::attachWaitingFollowersToCombatTargets(std::vector<WallData>& wal
 	{
 		auto& follower = m_followerCars[i];
 		auto& state = m_followerCarStates[i];
-		if (!follower || !state.isWaitingForRecall || !state.requiresManualRecall) continue;
+		if (!follower || !state.isWaitingForRecall || state.isThrown || state.isLaunchingReward()) continue;
 
 		const SRT followerSrt = follower->getSRT();
 		const auto followerSphere = transformBSphere(m_carLocalSphere, followerSrt);
 		const Point start{ followerSphere.center.x, followerSphere.center.z };
-		// 接続できる距離は、車体から対象の表面まで車モデルの半径1つ分。
-		float closestGap = m_carLocalSphere.radius;
+		float closestGap = (std::numeric_limits<float>::max)();
 		int wallSlot = -1;
 		int enemyIndex = -1;
+		bool onTop = false;
 		SRT connectionPose = followerSrt;
 		const auto considerTarget = [&](int wall, int enemy, float gap, Vector3 center, Vector3 facing)
 		{
@@ -3788,66 +3845,93 @@ void WallScene::attachWaitingFollowersToCombatTargets(std::vector<WallData>& wal
 			enemyIndex = enemy;
 		};
 
-		for (size_t slot = 0; slot < m_breakableWallHealth.size(); ++slot)
+		for (const auto& target : walls)
 		{
-			const int index = BREAKABLE_WALL_FIRST_INDEX + static_cast<int>(slot);
-			const auto& target = m_walls[index];
-			if (m_breakableWallHealth[slot] <= 0.0f || !target ||
-				target->getheight() <= 0.0f || target->getwidth() <= 0.0f) continue;
+			if (target.breakableSlot < 0 || m_breakableWallHealth[target.breakableSlot] <= 0.0f) continue;
+			if (isInWallTopConnectionRange(target, followerSrt.pos))
+			{
+				wallSlot = target.breakableSlot;
+				onTop = true;
+				connectionPose = followerSrt;
+				break;
+			}
+			if (!isInWallSideConnectionRange(target, followerSrt.pos)) continue;
 
-			const auto pose = target->getSRT();
-			const TransportNavigation::Wall wall{
-				{ pose.pos.x, pose.pos.z }, pose.rot.y, target->getwidth(), getWallDepth(index, m_stageSettings) };
-			const Point local = TransportNavigation::toLocal(start, wall);
-			const float halfWidth = wall.width * 0.5f;
-			const float halfDepth = wall.depth * 0.5f;
-			const Point contact = TransportNavigation::toWorld({
-				std::clamp(local.x, -halfWidth, halfWidth),
-				std::clamp(local.z, -halfDepth, halfDepth) }, wall);
+			const auto footprint = wallFootprint(target);
+			const Point local = TransportNavigation::toLocal({ followerSrt.pos.x, followerSrt.pos.z }, footprint);
+			const Point contact = TransportNavigation::toWorld({ local.x, 0.0f }, footprint);
 			const Vector3 towardWall(contact.x - start.x, 0.0f, contact.z - start.z);
-			const float gap = std::max(lengthXZ(towardWall) - followerSphere.radius, 0.0f);
+			const float gap = std::max(lengthXZ(towardWall) - target.depth * 0.5f - followerSphere.radius, 0.0f);
 			if (gap > closestGap) continue;
 
 			WallCollision hit{};
 			Vector3 resolvedMove{};
 			if (calculateSweptWallMove(walls, followerSphere.radius, followerSphere.center,
-				towardWall, resolvedMove, hit) && hit.walldata.pwallobj == target.get())
+				towardWall, resolvedMove, hit, followerSrt.pos.y) && hit.walldata.breakableSlot == target.breakableSlot)
 			{
-				considerTarget(static_cast<int>(slot), -1, gap, followerSphere.center + resolvedMove, towardWall);
+				considerTarget(target.breakableSlot, -1, gap, followerSphere.center + resolvedMove, towardWall);
 			}
 		}
 
-		for (size_t index = 0; index < m_enemies.size(); ++index)
+		if (state.requiresManualRecall && !onTop)
 		{
-			const auto& target = m_enemies[index];
-			if (!target || m_bossEnemyHealth[index] <= 0.0f || target->isAirborne()) continue;
+			for (size_t index = 0; index < m_enemies.size(); ++index)
+			{
+				const auto& target = m_enemies[index];
+				if (!target || m_bossEnemyHealth[index] <= 0.0f || target->isAirborne()) continue;
 
-			const auto sphere = transformBSphere(m_carLocalSphere, target->getSRT());
-			const Vector3 separation = followerSphere.center - sphere.center;
-			const float contactDistance = sphere.radius + followerSphere.radius;
-			const float gap = std::max(lengthXZ(separation) - contactDistance, 0.0f);
-			if (gap > closestGap) continue;
-			const Vector3 outward = lengthXZ(separation) > 0.0001f
-				? normalizeXZ(separation) : Vector3(1, 0, 0);
-			const Vector3 center = sphere.center + outward * (contactDistance + 0.5f);
-			if (!TransportNavigation::isClear(start, { sphere.center.x, sphere.center.z }, 0.0f, navigationWalls) ||
-				!TransportNavigation::isClear(start, { center.x, center.z }, followerSphere.radius, navigationWalls)) continue;
+				const auto sphere = transformBSphere(m_carLocalSphere, target->getSRT());
+				const Vector3 separation = followerSphere.center - sphere.center;
+				const float contactDistance = sphere.radius + followerSphere.radius;
+				const float gap = std::max(lengthXZ(separation) - contactDistance, 0.0f);
+				if (gap > m_carLocalSphere.radius || gap > closestGap) continue;
+				const Vector3 outward = lengthXZ(separation) > 0.0001f
+					? normalizeXZ(separation) : Vector3(1, 0, 0);
+				const Vector3 center = sphere.center + outward * (contactDistance + 0.5f);
+				if (!TransportNavigation::isClear(start, { sphere.center.x, sphere.center.z }, 0.0f, navigationWalls) ||
+					!TransportNavigation::isClear(start, { center.x, center.z }, followerSphere.radius, navigationWalls)) continue;
 
-			considerTarget(-1, static_cast<int>(index), gap, center, outward * -1.0f);
+				considerTarget(-1, static_cast<int>(index), gap, center, outward * -1.0f);
+			}
 		}
 
-		if (wallSlot < 0 && enemyIndex < 0) continue;
+		if (wallSlot >= 0)
+		{
+			attachFollowerToBreakableWall(i, wallSlot, connectionPose, onTop);
+			continue;
+		}
+		if (enemyIndex < 0) continue;
 		state.isWaitingForRecall = false;
 		state.attachedEnemyIndex = enemyIndex;
-		state.attachedBreakableWallSlot = wallSlot;
 		state.attackElapsedMicroseconds = 0;
 		connectionPose.pos.y = m_field->GetHeight2(connectionPose.pos);
-		if (enemyIndex >= 0)
-			state.combatAttachmentOffset = connectionPose.pos - m_enemies[enemyIndex]->getSRT().pos;
+		state.combatAttachmentOffset = connectionPose.pos - m_enemies[enemyIndex]->getSRT().pos;
 		follower->setSRT(connectionPose);
 		follower->stopMove();
 		follower->setWallHit(false);
 	}
+}
+
+void WallScene::attachFollowerToBreakableWall(size_t followerIndex, int wallSlot, SRT pose, bool onTop)
+{
+	auto& state = m_followerCarStates[followerIndex];
+	state.isThrown = false;
+	state.isWaitingForRecall = false;
+	state.attachedBreakableWallSlot = wallSlot;
+	state.attachedOnWallTop = onTop;
+	state.attackElapsedMicroseconds = 0;
+	state.throwVelocity = Vector3(0, 0, 0);
+	state.throwTime = 0.0f;
+	m_followerAvoidSides[followerIndex] = 0;
+
+	const auto& target = m_walls[BREAKABLE_WALL_FIRST_INDEX + wallSlot];
+	pose.pos.y = onTop ? wallTopY(target->getSRT().pos.y, target->getheight())
+		: m_field->GetHeight2(pose.pos);
+	pose.rot.x = pose.rot.z = 0.0f;
+	auto& follower = m_followerCars[followerIndex];
+	follower->setSRT(pose);
+	follower->stopMove();
+	follower->setWallHit(false);
 }
 
 Vector3 WallScene::getHeldFollowerPosition() const
@@ -3930,18 +4014,43 @@ void WallScene::releaseCombatFollower(size_t followerIndex, bool waitingForRecal
 {
 	if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
 	auto& state = m_followerCarStates[followerIndex];
+	auto& follower = m_followerCars[followerIndex];
+	SRT srt = follower->getSRT();
 	if (state.attachedEnemyIndex >= 0 && static_cast<size_t>(state.attachedEnemyIndex) < m_enemies.size())
 	{
 		const auto& target = m_enemies[state.attachedEnemyIndex];
 		if (target && target->isAirborne())
+			srt.pos = target->safeGroundPosition();
+	}
+	const int wallSlot = state.attachedBreakableWallSlot;
+	if (state.attachedOnWallTop && wallSlot >= 0 && m_breakableWallHealth[wallSlot] > 0.0f)
+	{
+		// まだ壁が残っているときは、呼び戻した車を壁の中へ下ろさない。
+		const int index = BREAKABLE_WALL_FIRST_INDEX + wallSlot;
+		const auto wall = wallFootprint(makeWallData(*m_walls[index], index, m_stageSettings));
+		const auto walls = getActiveWalls();
+		const auto local = TransportNavigation::toLocal({ srt.pos.x, srt.pos.z }, wall);
+		const auto playerPosition = m_player->getSRT().pos;
+		const auto playerLocal = TransportNavigation::toLocal({ playerPosition.x, playerPosition.z }, wall);
+		const float playerSide = playerLocal.z < 0.0f ? -1.0f : 1.0f;
+		const float radius = (m_carLocalSphere.radius + lengthXZ(m_carLocalSphere.center)) * srt.scale.x;
+		const float offset = wall.depth * 0.5f + radius + 0.5f;
+		for (const float side : { playerSide, -playerSide })
 		{
-			auto grounded = m_followerCars[followerIndex]->getSRT();
-			grounded.pos = target->safeGroundPosition();
-			m_followerCars[followerIndex]->setSRT(grounded);
+			const auto point = TransportNavigation::toWorld({ local.x, side * offset }, wall);
+			Vector3 position(point.x, 0.0f, point.z);
+			position.y = m_field->GetHeight2(position);
+			if (m_stageFloor.isRestricted(point) || hasWallCollisionExact(walls, radius, position)) continue;
+			srt.pos = position;
+			break;
 		}
+		srt.pos.y = m_field->GetHeight2(srt.pos);
+		const Vector3 corrected = srt.pos + calculateWallDepenetrationMove(walls, radius, srt.pos);
+		if (!m_stageFloor.isRestricted({ corrected.x, corrected.z })) srt.pos = corrected;
 	}
 	state.attachedEnemyIndex = -1;
 	state.attachedBreakableWallSlot = -1;
+	state.attachedOnWallTop = false;
 	state.attackElapsedMicroseconds = 0;
 	state.combatAttachmentOffset = Vector3(0, 0, 0);
 	state.isThrown = false;
@@ -3950,11 +4059,10 @@ void WallScene::releaseCombatFollower(size_t followerIndex, bool waitingForRecal
 	state.throwVelocity = Vector3(0, 0, 0);
 	state.throwTime = 0.0f;
 	m_followerAvoidSides[followerIndex] = 0;
-	auto srt = m_followerCars[followerIndex]->getSRT();
 	srt.pos.y = m_field->GetHeight2(srt.pos);
 	srt.rot.x = srt.rot.z = 0.0f;
-	m_followerCars[followerIndex]->setSRT(srt);
-	m_followerCars[followerIndex]->stopMove();
+	follower->setSRT(srt);
+	follower->stopMove();
 }
 
 void WallScene::damageEnemy(size_t bossIndex, float damage)
@@ -4029,12 +4137,26 @@ void WallScene::damageBreakableWall(size_t wallSlot, float damage)
 {
 	if (wallSlot >= BREAKABLE_WALL_COUNT || m_breakableWallHealth[wallSlot] <= 0.0f || damage <= 0.0f) return;
 	m_breakableWallHealth[wallSlot] = std::max(0.0f, m_breakableWallHealth[wallSlot] - damage);
-	updateBreakableWallHeight(*m_walls[BREAKABLE_WALL_FIRST_INDEX + wallSlot],
-		m_breakableWallHealth[wallSlot], m_stageSettings.breakableWalls[wallSlot]);
-	if (m_breakableWallHealth[wallSlot] <= 0.0f)
-		for (size_t i = 0; i < m_followerCars.size(); ++i)
-			if (m_followerCars[i] && m_followerCarStates[i].attachedBreakableWallSlot == static_cast<int>(wallSlot))
-				releaseCombatFollower(i, true);
+	auto& wall = *m_walls[BREAKABLE_WALL_FIRST_INDEX + wallSlot];
+	const float previousHeight = wall.getheight();
+	updateBreakableWallHeight(wall, m_breakableWallHealth[wallSlot], m_stageSettings.breakableWalls[wallSlot]);
+	const bool destroyed = m_breakableWallHealth[wallSlot] <= 0.0f;
+	if (!destroyed && wall.getheight() == previousHeight) return;
+	for (size_t i = 0; i < m_followerCars.size(); ++i)
+	{
+		const auto& state = m_followerCarStates[i];
+		if (!m_followerCars[i] || state.attachedBreakableWallSlot != static_cast<int>(wallSlot)) continue;
+		if (destroyed)
+		{
+			releaseCombatFollower(i, true);
+		}
+		else if (state.attachedOnWallTop)
+		{
+			auto pose = m_followerCars[i]->getSRT();
+			pose.pos.y = wallTopY(wall.getSRT().pos.y, wall.getheight());
+			m_followerCars[i]->setSRT(pose);
+		}
+	}
 }
 
 void WallScene::updateAttachedFollowerAttacks(uint64_t deltaMicroseconds)
@@ -4067,6 +4189,11 @@ void WallScene::updateAttachedFollowerAttacks(uint64_t deltaMicroseconds)
 		outward = length > 0.0001f ? outward * (1.0f / length) : Vector3(1, 0, 0);
 		Vector3 sparkPosition = followerSphere.center - outward * followerSphere.radius;
 		sparkPosition.y += followerSphere.radius * 0.25f;
+		if (state.attachedOnWallTop)
+		{
+			sparkPosition = m_followerCars[i]->getSRT().pos;
+			outward = Vector3(0, 1, 0);
+		}
 		m_collisionParticles.EmitAttachedAttack(sparkPosition, outward, attackHits);
 		if (validEnemy) damageEnemy(static_cast<size_t>(targetEnemy), damage);
 		else damageBreakableWall(static_cast<size_t>(targetWall), damage);
@@ -4990,6 +5117,11 @@ void WallScene::drawDebugOverlaySettings()
 	{
 		const auto& wall = m_walls[i];
 		return wall && wall->getwidth() > 0.0f && wall->getheight() > 0.0f ? "Wall" : nullptr;
+	});
+	drawGroup(u8"壊せる壁", m_debugOverlays.breakableWalls, BREAKABLE_WALL_COUNT, {connection}, [&](size_t i)
+	{
+		const auto& wall = m_walls[BREAKABLE_WALL_FIRST_INDEX + i];
+		return m_breakableWallHealth[i] > 0.0f && isActiveWall(wall.get()) ? utf8(u8"壊せる壁") : nullptr;
 	});
 	ImGui::End();
 }
