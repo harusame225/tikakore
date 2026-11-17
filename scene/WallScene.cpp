@@ -3592,7 +3592,7 @@ void WallScene::draw(uint64_t deltatime)
             if (m_bridgeDeliveredBoards[i] >= total) continue;
             Vector3 position = bridge.boardPilePosition;
             position.y += std::max(3.0f,
-                (total - m_bridgeDeliveredBoards[i]) * 1.5f) + 14.0f;
+                (total - m_bridgeDeliveredBoards[i] - m_bridgeReservedBoards[i]) * 1.5f) + 14.0f;
             drawPuzzleLabel(position, std::to_string(m_bridgeDeliveredBoards[i]) +
                 "/" + std::to_string(total));
         }
@@ -5178,16 +5178,18 @@ void WallScene::drawStagePuzzles()
     {
         const auto& bridge = m_stageSettings.bridgePuzzles[index];
         const int total = static_cast<int>(bridge.bridgeTiles.size()) * 4;
-        const int remaining = std::max(0, total - m_bridgeDeliveredBoards[index]);
-        if (remaining > 0)
+        const int remaining = std::max(0, total - m_bridgeDeliveredBoards[index] -
+            m_bridgeReservedBoards[index]);
+        // Each reserved board physically leaves the pile while in transit.
+        for (int plankIndex = 0; plankIndex < remaining; ++plankIndex)
         {
-            WallData pile{};
-            pile.pos = bridge.boardPilePosition;
-            pile.height = std::max(3.0f, remaining * 1.5f);
-            pile.pos.y = pile.height * 0.5f;
-            pile.width = 28.0f;
-            pile.depth = 30.0f;
-            drawSolidWall(pile, boardColor);
+            WallData plank{};
+            plank.pos = bridge.boardPilePosition +
+                Vector3(0.0f, 0.75f + plankIndex * 1.5f, 0.0f);
+            plank.width = 28.0f;
+            plank.depth = 30.0f;
+            plank.height = 1.5f;
+            drawSolidWall(plank, boardColor);
         }
 
         const int built = std::min(total, m_bridgeDeliveredBoards[index]);
