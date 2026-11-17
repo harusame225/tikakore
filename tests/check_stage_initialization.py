@@ -942,7 +942,7 @@ void checkStage0Puzzles() {
     assert(scene.m_stageSettings.raisedFloorAreas.size()==3);
     assert(scene.m_stageSettings.breakableWalls.size()==2);
     assert(scene.m_stageSettings.collectibles.size()==4);
-    assert(scene.m_stageSettings.fixedWalls.size()==28);
+    assert(scene.m_stageSettings.fixedWalls.size()==27); // 23 black rectangles + 3 raised + 1 gate
     assert(scene.m_stageSettings.pressureGates.size()==1 &&
         scene.m_stageSettings.pressureGates[0].id==1);
     assert(scene.m_stageSettings.pressureGates[0].requiredFollowers==5);
