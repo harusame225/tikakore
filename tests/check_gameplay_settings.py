@@ -233,6 +233,12 @@ int main() {
         throwSettings.throwVerticalSpeed, throwSettings.throwGravity,
         radius * throwSettings.launchHeightRadiusMultiplier);
     assert(flight > 0 && near(twiceFlight, flight * 2));
+    const float launchHeight = radius * throwSettings.launchHeightRadiusMultiplier;
+    const float elevatedFlight = calculateMaximumThrowDistance(throwSettings.throwHorizontalSpeed,
+        throwSettings.throwVerticalSpeed, throwSettings.throwGravity, launchHeight - 28.0f);
+    assert(elevatedFlight > 0 && elevatedFlight < flight);
+    assert(calculateMaximumThrowDistance(throwSettings.throwHorizontalSpeed,
+        throwSettings.throwVerticalSpeed, throwSettings.throwGravity, launchHeight - 100.0f) == 0.0f);
     assert(player::getThrowSelectionRadius() > 0);
     const auto& cameraSettings = Camera::getSettings();
     Camera camera;
