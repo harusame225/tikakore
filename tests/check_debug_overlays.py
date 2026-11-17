@@ -114,7 +114,11 @@ struct wall : Object {
     int getEquation() const { return 0; }
 };
 struct PressureGateSettings { int fixedWallSlot{}; };
-struct StageSettings { std::vector<PressureGateSettings> pressureGates; };
+struct RaisedFloorArea { Vector3 center{}; float width{}, depth{}, height{}; };
+struct StageSettings {
+    std::vector<PressureGateSettings> pressureGates;
+    std::vector<RaisedFloorArea> raisedFloorAreas;
+};
 struct WallData {
     Vector3 pos, rot;
     float width, height, depth;
