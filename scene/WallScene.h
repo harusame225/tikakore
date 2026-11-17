@@ -167,6 +167,8 @@ private:
 	void initializeStage5();
 	void initializeStage(std::unique_ptr<Stage> stage, bool chooseReflection = true);
 	void rebuildStageFloor();
+    void updatePressureGates();
+    void drawStagePuzzles();
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
@@ -258,6 +260,13 @@ private:
 	std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
 	std::vector<TransportNavigation::Route> m_collectibleTransportRoutes;
 
+    // Boards are carried directly from their numbered pile to their bridge.
+    // Each follower transports at most one board; none are delivered to the base.
+    std::vector<int> m_bridgeDeliveredBoards;
+    std::vector<int> m_bridgeReservedBoards;
+    std::vector<int> m_pressureGateCounts;
+    std::vector<TransportNavigation::Route> m_boardRoutes;
+
 	std::vector<EnemyNavigation::ChaseRoute> m_enemyChaseRoutes;
 	std::vector<uint8_t> m_playerEnemyCollisionStates;	// 将来の敵との接触状態
 
@@ -284,6 +293,7 @@ private:
         Vector3 fleeDirection{};
         uint64_t fleeRemainingMicroseconds{};
 		int attachedCollectibleIndex{ -1 };
+        int carryingBoardPuzzleIndex{ -1 };
 		int attachedEnemyIndex{ -1 };
 		int attachedBreakableWallSlot{ -1 };
 		bool attachedOnWallTop{};
