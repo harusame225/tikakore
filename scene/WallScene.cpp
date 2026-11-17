@@ -2371,7 +2371,8 @@ void WallScene::update(uint64_t deltatime)
 			(m_gameTimer.getRemainingMilliseconds() - timerBeforeReward) / 1000);
 	}
 
-	// 投擲中・待機中・収集アイテムへ接続中・板運搬中の車を隊列から除外する。
+	// 投擲中・待機中・収集アイテムへ接続中の車を隊列から除外する。
+	// 板運搬中の車も隊列から外れる。
 	// 待機車は自動または遠距離呼び戻し後、次のフレームから隊列へ加わる。
 	size_t nextFollowerFormationIndex = 0;
 	for (size_t followerIndex = 0;
