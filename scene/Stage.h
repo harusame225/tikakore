@@ -31,6 +31,16 @@ struct PlayableFloorArea
     float depth{};
 };
 
+// Raised land can only be reached by throwing followers onto its top.
+// Rendered/collision geometry is also included in the Stage's fixed wall slots.
+struct RaisedFloorArea
+{
+    Vector3 center{};
+    float width{};
+    float depth{};
+    float height{};
+};
+
 struct BridgePuzzleSettings
 {
     int id{};                         // Same ID ties a board pile to its bridge.
@@ -67,6 +77,7 @@ struct StageSettings
     std::vector<Vector3> chaseRespawnPositions{};
     std::vector<Vector3> breathEnemies{};
     std::vector<PlayableFloorArea> playableFloorAreas{};
+    std::vector<RaisedFloorArea> raisedFloorAreas{};
     std::vector<BridgePuzzleSettings> bridgePuzzles{};
     std::vector<PressureGateSettings> pressureGates{};
 };
@@ -122,6 +133,8 @@ inline StageSettings reflectStageSettings(StageSettings settings, StageReflectio
     reflectPositions(settings.breathEnemies);
     for (auto& route : settings.wanderRoutes) reflectPositions(route);
     for (auto& area : settings.playableFloorAreas)
+        area.center = reflectStagePosition(area.center, reflection);
+    for (auto& area : settings.raisedFloorAreas)
         area.center = reflectStagePosition(area.center, reflection);
     for (auto& bridge : settings.bridgePuzzles)
     {
