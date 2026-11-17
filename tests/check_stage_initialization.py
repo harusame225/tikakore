@@ -37,7 +37,7 @@ assert update.index("removeFollowersOnBlackFloor();") < update.index("updateAtta
 assert update.rindex("removeFollowersOnBlackFloor();") < update.rindex("tryFinishGame();")
 disband_input = "if (!ImGui::GetIO().WantCaptureKeyboard && CInputManager::GetInstance().IsKeyTriggered(DIK_Q))"
 assert timer_update < update.index(disband_input) < update.index("updateFollowerThrow(deltatime,")
-assert "disbandFollowers();" in block(update, disband_input)
+assert "disbandFollowers(throwSelectionRadius);" in block(update, disband_input)
 throw_step = block(update, "if (followerState.isThrown)")
 assert throw_step.index("removeFollowerOnBlackFloor(followerIndex, followerSrt.pos)") < throw_step.index("tryAttachFollower(followerIndex)")
 assert throw_step.index("findWallTopLanding(") < throw_step.index("const float groundHeight")
@@ -215,7 +215,7 @@ COLLECTIBLE_TIMER_UPDATE
     }
     void damageBreakableWall(size_t,float);
     bool canThrowFollower(int) const;
-    void disbandFollowers();
+    void disbandFollowers(float recallRadius);
     std::vector<WallData> getActiveWalls() const;
     void attachWaitingFollowersToCombatTargets(std::vector<WallData>&,
         const std::vector<TransportNavigation::Wall>&);
@@ -478,11 +478,11 @@ void checkFollowerDisband() {
     states[11].isWaitingForRecall = true;
     scene.m_followerCars[12].reset();
 
-    scene.disbandFollowers();
+    scene.disbandFollowers(player::getThrowSelectionRadius());
     assert(scene.m_throwingFollowerIndex == 4 && scene.m_aimedFollowerIndex == -1);
     assert(!scene.m_isAimingThrow && !scene.m_hasQueuedThrow);
     for (size_t i = 0; i < states.size(); ++i)
-        assert(states[i].requiresManualRecall == (i < 4 || i >= 13));
+        assert(states[i].wasDisbanded() == (i < 4 || i >= 13));
     assert(states[5].isThrown && states[6].isLaunchingReward() && states[10].isFleeing);
     assert(states[7].attachedCollectibleIndex == 0 && states[8].attachedEnemyIndex == 0 &&
         states[9].attachedBreakableWallSlot == 0);
@@ -506,21 +506,72 @@ void checkFollowerDisband() {
     scene.recall(home, 10, false);
     assert(states[0].isWaitingForRecall && !states[11].isWaitingForRecall);
     scene.recall(home, 10, true);
-    assert(!states[0].isWaitingForRecall && !states[0].requiresManualRecall);
+    assert(!states[0].isWaitingForRecall && !states[0].wasDisbanded());
 
     const auto gateHealth = scene.m_breakableWallHealth[0];
     const auto enemyHealth = scene.m_bossEnemyHealth[0];
     scene.updateAttachedFollowerAttacks(700000);
     assert(scene.m_breakableWallHealth[0] < gateHealth && scene.m_bossEnemyHealth[0] < enemyHealth);
     scene.damageBreakableWall(0, gateHealth);
-    assert(states[1].isWaitingForRecall && states[1].requiresManualRecall && states[1].attachedBreakableWallSlot < 0);
+    assert(states[1].isWaitingForRecall && states[1].wasDisbanded() && states[1].attachedBreakableWallSlot < 0);
 
     navigationWalls.erase(navigationWalls.begin() + 1, navigationWalls.end());
     scene.connectWaitingFollowers(walls, navigationWalls);
     assert(states[13].attachedEnemyIndex == 0 && states[14].attachedCollectibleIndex == 0);
     scene.recall(scene.m_followerCars[2]->getSRT().pos, 1, true);
-    assert(states[2].attachedEnemyIndex < 0 && !states[2].requiresManualRecall);
+    assert(states[2].attachedEnemyIndex < 0 && !states[2].wasDisbanded());
     std::cout << "Q disband passed: formation, manual recall, waiting, nearby attachments and wall occlusion.\n";
+}
+
+void checkDisbandRecallRange() {
+    WallScene scene;
+    assert(scene.startStage(0));
+    const float radius = player::getThrowSelectionRadius();
+    const auto home = scene.m_player->getSRT().pos;
+    const auto place = [&](size_t index, float offset) {
+        auto pose = scene.m_followerCars[index]->getSRT();
+        pose.pos = home + Vector3(offset, 0, 0);
+        scene.m_followerCars[index]->setSRT(pose);
+    };
+    const auto autoRecallAt = [&](float offset) {
+        auto pose = scene.m_player->getSRT();
+        pose.pos = home + Vector3(offset, 0, 0);
+        scene.m_player->setSRT(pose);
+        scene.recall(pose.pos, radius, false);
+    };
+    auto& states = scene.m_followerCarStates;
+    using DisbandRecall = WallScene::FollowerCarState::DisbandRecall;
+
+    place(0, 0);
+    place(1, radius);
+    place(2, radius + 10);
+    place(3, 0);
+    scene.disbandFollowers(radius);
+    states[3].isWaitingForRecall = false;
+    states[3].attachedEnemyIndex = 0;
+
+    autoRecallAt(0);
+    assert(states[0].isWaitingForRecall && states[1].isWaitingForRecall && states[2].isWaitingForRecall);
+    autoRecallAt(radius);
+    assert(states[0].isWaitingForRecall && states[1].isWaitingForRecall && !states[2].isWaitingForRecall);
+    autoRecallAt(-1);
+    assert(states[1].isWaitingForRecall && states[1].disbandRecall == DisbandRecall::Ready);
+    autoRecallAt(0);
+    assert(states[0].isWaitingForRecall && !states[1].isWaitingForRecall);
+    autoRecallAt(radius + 1);
+    assert(states[0].isWaitingForRecall && states[0].disbandRecall == DisbandRecall::Ready);
+    assert(states[3].attachedEnemyIndex == 0 && states[3].disbandRecall == DisbandRecall::Ready);
+    autoRecallAt(radius);
+    assert(!states[0].isWaitingForRecall && !states[0].wasDisbanded());
+    assert(states[3].attachedEnemyIndex == 0);
+    scene.releaseCombatFollower(3, true);
+    autoRecallAt(radius);
+    assert(!states[3].isWaitingForRecall && !states[3].wasDisbanded());
+
+    scene.disbandFollowers(radius);
+    autoRecallAt(radius);
+    assert(states[0].isWaitingForRecall && states[0].disbandRecall == DisbandRecall::BlockedUntilOutside);
+    std::cout << "Q recall passed: range exit and re-entry, per-car boundary, attachments and repeated disband.\n";
 }
 
 void checkBreakableWallConnections() {
@@ -959,6 +1010,7 @@ void checkWaterEscapeLifecycle() {
 int main() {
     checkSealedFloorAndCasualties();
     checkFollowerDisband();
+    checkDisbandRecallRange();
     checkBreakableWallConnections();
     checkPlayerCapsule();
     // The live wall adapter uses actual heights, excludes destroyed walls and starts after initialization.
@@ -1298,6 +1350,7 @@ configuration += "void enemy::update(uint64_t) {}\nvoid enemy::draw(uint64_t) {}
 configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (0,1,2,3,4,5))
 configuration += "\n" + block(scene, "void updateBreakableWallHeight")
 configuration += "\n" + block(read("gameobject/player.cpp"), "namespace")
+configuration += "\n" + block(read("gameobject/player.cpp"), "float player::getThrowSelectionRadius")
 configuration += "\n" + block(read("gameobject/player.cpp"), "const PlayerThrowSettings& player::getThrowSettings")
 configuration += "\n" + block(read("gameobject/player.cpp"), "float player::getFollowerEscapeSpeedMultiplier")
 collision_source = read("system/collision.cpp")
