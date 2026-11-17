@@ -4600,10 +4600,16 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	// ポーズからのやり直しは、直前と同じマップの向きで再開する。
 	if (chooseReflection)
 	{
-		m_stageReflection = static_cast<StageReflection>(
-			std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
+		m_stageReflection = stage->getSettings().number == 0
+            ? StageReflection::Original
+            : static_cast<StageReflection>(
+                std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
 	}
 	m_stageSettings = reflectStageSettings(m_stage->getSettings(), m_stageReflection);
+    m_bridgeDeliveredBoards.assign(m_stageSettings.bridgePuzzles.size(), 0);
+    m_bridgeReservedBoards.assign(m_stageSettings.bridgePuzzles.size(), 0);
+    m_pressureGateCounts.assign(m_stageSettings.pressureGates.size(), 0);
+    m_boardRoutes.clear();
 	const StageSettings& stageSettings = m_stageSettings;
 	m_stageNumber = stageSettings.number;
 	m_stageExitPosition = stageSettings.exitPosition;
@@ -4756,12 +4762,14 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 			}
 		}
 
-		// テスト空間は外周壁も無効にし、床だけを残す。
-		if (m_stageNumber == 0)
-		{
-			wallHeight = 0.0f;
-			m_walls[wcnt]->setwidth(0.0f);
-		}
+		// Stage 0 keeps only explicitly configured gate walls.
+        if (m_stageNumber == 0 &&
+            (wcnt < BOUNDARY_WALL_COUNT ||
+             wcnt >= BOUNDARY_WALL_COUNT + static_cast<int>(stageSettings.fixedWalls.size())))
+        {
+            wallHeight = 0.0f;
+            m_walls[wcnt]->setwidth(0.0f);
+        }
 		m_walls[wcnt]->setheight(wallHeight);
 		m_walls[wcnt]->setSRT(wallSrt);
 		if (wallHeight > 0.0f && m_walls[wcnt]->getwidth() > 0.0f)
@@ -4911,6 +4919,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		initialBackDirection * followerSettings.followDistance;
 	spawnFollowerCars(m_stageNumber == 0 ? FOLLOWER_CAR_INITIAL_COUNT : m_stageStartingFollowerCount,
 		initialGroupCenter, initialPlayerSrt.rot, false);
+    m_boardRoutes.resize(m_followerCars.size());
 	// フォロワーの初期隊列も拠点を基準に反転し、反対側の壁へ埋まらないようにする。
 	for (auto& follower : m_followerCars)
 	{
@@ -4934,10 +4943,126 @@ void WallScene::rebuildStageFloor()
 		fixedWalls.push_back({ { pose.pos.x, pose.pos.z }, pose.rot.y, wall->getwidth(),
 			getWallDepth(i, m_stageSettings) });
 	}
-	m_stageFloor.rebuild(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z,
-		{ m_playerRespawnPosition.x, m_playerRespawnPosition.z }, fixedWalls);
+    if (m_stageNumber == 0 && !m_stageSettings.playableFloorAreas.empty())
+    {
+        std::vector<PlayableFloorArea> safeAreas = m_stageSettings.playableFloorAreas;
+        for (size_t i = 0; i < m_stageSettings.bridgePuzzles.size(); ++i)
+        {
+            const auto& bridge = m_stageSettings.bridgePuzzles[i];
+            // Each 50-unit tile is built with four 25x25 board quarters.
+            const int laid = std::min(m_bridgeDeliveredBoards[i],
+                static_cast<int>(bridge.bridgeTiles.size()) * 4);
+            for (int board = 0; board < laid; ++board)
+            {
+                const auto& tile = bridge.bridgeTiles[board / 4];
+                const int quarter = board % 4;
+                const float x = (quarter % 2 == 0) ? -12.5f : 12.5f;
+                const float z = (quarter < 2) ? 12.5f : -12.5f;
+                safeAreas.push_back({ tile + Vector3(x, 0.0f, z), 25.0f, 25.0f });
+            }
+        }
+        m_stageFloor.rebuildFromAreas(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z, safeAreas);
+    }
+    else
+    {
+        m_stageFloor.rebuild(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z,
+            { m_playerRespawnPosition.x, m_playerRespawnPosition.z }, fixedWalls);
+    }
 	if (!m_field->setSealedFloorMask(m_stageFloor.texels(), StageFloorMask::RESOLUTION, StageFloorMask::RESOLUTION))
 		m_stageFloor.clearInteriorMask();
+}
+
+void WallScene::updatePressureGates()
+{
+    if (m_stageNumber != 0) return;
+    for (size_t gateIndex = 0; gateIndex < m_stageSettings.pressureGates.size(); ++gateIndex)
+    {
+        const auto& settings = m_stageSettings.pressureGates[gateIndex];
+        int standing = 0;
+        const float half = settings.switchSize * 0.5f;
+        for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+        {
+            if (!m_followerCars[followerIndex]) continue;
+            const auto& state = m_followerCarStates[followerIndex];
+            if (state.isThrown || state.isFleeing || state.isLaunchingReward() ||
+                state.carryingBoardPuzzleIndex >= 0 || state.attachedCollectibleIndex >= 0 ||
+                state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0) continue;
+            const auto position = m_followerCars[followerIndex]->getSRT().pos;
+            if (std::abs(position.x - settings.switchPosition.x) > half ||
+                std::abs(position.z - settings.switchPosition.z) > half) continue;
+            ++standing;
+        }
+        m_pressureGateCounts[gateIndex] = standing;
+        const int wallIndex = BOUNDARY_WALL_COUNT + settings.fixedWallSlot;
+        if (settings.fixedWallSlot < 0 ||
+            static_cast<size_t>(settings.fixedWallSlot) >= m_stageSettings.fixedWalls.size() ||
+            wallIndex >= WALLNUM || !m_walls[wallIndex]) continue;
+        auto& target = *m_walls[wallIndex];
+        const auto& definition = m_stageSettings.fixedWalls[settings.fixedWallSlot];
+        const bool open = standing >= settings.requiredFollowers;
+        const float width = open ? 0.0f : definition.width;
+        const float height = open ? 0.0f : definition.height;
+        if (target.getwidth() == width && target.getheight() == height) continue;
+        target.setwidth(width);
+        target.setheight(height);
+        SRT pose = target.getSRT();
+        pose.pos.y = definition.height * 0.5f;
+        target.setSRT(pose);
+        if (!open) target.calcEqation();
+    }
+}
+
+void WallScene::drawStagePuzzles()
+{
+    if (m_stageNumber != 0) return;
+    const Color boardColor(0.57f, 0.33f, 0.15f, 1.0f);
+    const Color pressureColor(0.55f, 0.30f, 0.18f, 1.0f);
+    const Color activePressureColor(0.22f, 0.65f, 0.24f, 1.0f);
+
+    for (size_t index = 0; index < m_stageSettings.bridgePuzzles.size(); ++index)
+    {
+        const auto& bridge = m_stageSettings.bridgePuzzles[index];
+        const int total = static_cast<int>(bridge.bridgeTiles.size()) * 4;
+        const int remaining = std::max(0, total - m_bridgeDeliveredBoards[index]);
+        if (remaining > 0)
+        {
+            WallData pile{};
+            pile.pos = bridge.boardPilePosition;
+            pile.height = std::max(3.0f, remaining * 1.5f);
+            pile.pos.y = pile.height * 0.5f;
+            pile.width = 28.0f;
+            pile.depth = 30.0f;
+            drawSolidWall(pile, boardColor);
+        }
+
+        const int built = std::min(total, m_bridgeDeliveredBoards[index]);
+        for (int board = 0; board < built; ++board)
+        {
+            const auto& tile = bridge.bridgeTiles[board / 4];
+            const int quarter = board % 4;
+            WallData plank{};
+            plank.pos = tile + Vector3(
+                (quarter % 2 == 0) ? -12.5f : 12.5f, 0.8f,
+                (quarter < 2) ? 12.5f : -12.5f);
+            plank.width = 24.8f;
+            plank.depth = 24.8f;
+            plank.height = 1.6f;
+            drawSolidWall(plank, boardColor);
+        }
+    }
+    for (size_t i = 0; i < m_stageSettings.pressureGates.size(); ++i)
+    {
+        const auto& plate = m_stageSettings.pressureGates[i];
+        WallData pad{};
+        pad.pos = plate.switchPosition;
+        pad.pos.y = 0.2f;
+        pad.width = plate.switchSize;
+        pad.depth = plate.switchSize;
+        pad.height = 0.4f;
+        drawSolidWall(pad,
+            m_pressureGateCounts[i] >= plate.requiredFollowers
+                ? activePressureColor : pressureColor);
+    }
 }
 
 void WallScene::spawnFollowerCars(int count, const Vector3& center,
