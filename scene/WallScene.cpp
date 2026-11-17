@@ -1380,6 +1380,10 @@ void WallScene::update(uint64_t deltatime)
 
 	updateRewardLaunches(deltatime);
 	removeFollowersOnBlackFloor();
+	if (!ImGui::GetIO().WantCaptureKeyboard && CInputManager::GetInstance().IsKeyTriggered(DIK_Q))
+	{
+		disbandFollowers();
+	}
 	updateAttachedFollowerAttacks(deltatime);
 
 	// 壁データを作る
@@ -1967,18 +1971,16 @@ void WallScene::update(uint64_t deltatime)
 				continue;
 			}
 
-			Vector3 itemToFollower =
-				m_followerCars[followerIndex]->getSRT().pos -
-				collectiblePosition;
-			itemToFollower.y = 0.0f;
+			const Vector3 followerPosition = m_followerCars[followerIndex]->getSRT().pos;
+			const Vector3 itemToFollower = followerPosition - collectiblePosition;
 			const float distanceSquared =
 				itemToFollower.x * itemToFollower.x +
 				itemToFollower.z * itemToFollower.z;
-			if (distanceSquared > collectibleConnectionRadiusSquared ||
-				!collectible->tryAttachFollower(followerIndex))
-			{
-				continue;
-			}
+			if (distanceSquared > collectibleConnectionRadiusSquared) continue;
+			if (followerState.requiresManualRecall && !TransportNavigation::isClear(
+				{ followerPosition.x, followerPosition.z },
+				{ collectiblePosition.x, collectiblePosition.z }, 0.0f, enemyNavigationWalls)) continue;
+			if (!collectible->tryAttachFollower(followerIndex)) continue;
 
 			followerState.isThrown = false;
 			followerState.isWaitingForRecall = false;
@@ -2000,6 +2002,7 @@ void WallScene::update(uint64_t deltatime)
 			m_followerCars[followerIndex]->setWallHit(false);
 		}
 	}
+	attachWaitingFollowersToCombatTargets(walldatas, enemyNavigationWalls);
 
 	// 指定した中心と範囲内で待機している車をまとめて追従状態へ戻す。
 	auto recallWaitingFollowersInRange =
@@ -2015,6 +2018,7 @@ void WallScene::update(uint64_t deltatime)
 			FollowerCarState& followerState =
 				m_followerCarStates[followerIndex];
 			if (followerState.isLaunchingReward()) continue;
+			if (!recallCombat && followerState.requiresManualRecall) continue;
             if (followerState.isFleeing && !recallCombat) continue;
 			if (!followerState.isWaitingForRecall &&
 				!(recallCombat && (followerState.isFleeing || followerState.attachedEnemyIndex >= 0 ||
@@ -2125,6 +2129,7 @@ void WallScene::update(uint64_t deltatime)
 					m_followerCarStates[followerIndex];
 				followerState.isThrown = false;
 				followerState.isWaitingForRecall = false;
+				followerState.requiresManualRecall = false;
 				followerState.attachedCollectibleIndex = -1;
 				followerState.throwVelocity = Vector3(0, 0, 0);
 				followerState.throwTime = 0.0f;
@@ -3735,6 +3740,116 @@ bool WallScene::canThrowFollower(int followerIndex) const
 		state.attachedCollectibleIndex < 0 && state.attachedEnemyIndex < 0 && state.attachedBreakableWallSlot < 0;
 }
 
+void WallScene::disbandFollowers()
+{
+	// 照準と次の投擲予約を取り消す。すでに手に持った車は投擲を最後まで続ける。
+	m_isAimingThrow = false;
+	m_aimedFollowerIndex = -1;
+	m_hasQueuedThrow = false;
+	for (size_t i = 0; i < m_followerCars.size(); ++i)
+	{
+		const int followerIndex = static_cast<int>(i);
+		if (followerIndex == m_throwingFollowerIndex || !canThrowFollower(followerIndex)) continue;
+		releaseCombatFollower(i, true);
+		m_followerCarStates[i].requiresManualRecall = true;
+		m_followerCars[i]->setWallHit(false);
+	}
+}
+
+void WallScene::attachWaitingFollowersToCombatTargets(std::vector<WallData>& walls,
+	const std::vector<TransportNavigation::Wall>& navigationWalls)
+{
+	using TransportNavigation::Point;
+	for (size_t i = 0; i < m_followerCars.size(); ++i)
+	{
+		auto& follower = m_followerCars[i];
+		auto& state = m_followerCarStates[i];
+		if (!follower || !state.isWaitingForRecall || !state.requiresManualRecall) continue;
+
+		const SRT followerSrt = follower->getSRT();
+		const auto followerSphere = transformBSphere(m_carLocalSphere, followerSrt);
+		const Point start{ followerSphere.center.x, followerSphere.center.z };
+		// 接続できる距離は、車体から対象の表面まで車モデルの半径1つ分。
+		float closestGap = m_carLocalSphere.radius;
+		int wallSlot = -1;
+		int enemyIndex = -1;
+		SRT connectionPose = followerSrt;
+		const auto considerTarget = [&](int wall, int enemy, float gap, Vector3 center, Vector3 facing)
+		{
+			SRT pose = followerSrt;
+			pose.rot = Vector3(0.0f, std::atan2(-facing.x, -facing.z), 0.0f);
+			const auto turnedSphere = transformBSphere(m_carLocalSphere, pose);
+			pose.pos.x += center.x - turnedSphere.center.x;
+			pose.pos.z += center.z - turnedSphere.center.z;
+			if (m_stageFloor.isRestricted({ pose.pos.x, pose.pos.z })) return;
+			connectionPose = pose;
+			closestGap = gap;
+			wallSlot = wall;
+			enemyIndex = enemy;
+		};
+
+		for (size_t slot = 0; slot < m_breakableWallHealth.size(); ++slot)
+		{
+			const int index = BREAKABLE_WALL_FIRST_INDEX + static_cast<int>(slot);
+			const auto& target = m_walls[index];
+			if (m_breakableWallHealth[slot] <= 0.0f || !target ||
+				target->getheight() <= 0.0f || target->getwidth() <= 0.0f) continue;
+
+			const auto pose = target->getSRT();
+			const TransportNavigation::Wall wall{
+				{ pose.pos.x, pose.pos.z }, pose.rot.y, target->getwidth(), getWallDepth(index, m_stageSettings) };
+			const Point local = TransportNavigation::toLocal(start, wall);
+			const float halfWidth = wall.width * 0.5f;
+			const float halfDepth = wall.depth * 0.5f;
+			const Point contact = TransportNavigation::toWorld({
+				std::clamp(local.x, -halfWidth, halfWidth),
+				std::clamp(local.z, -halfDepth, halfDepth) }, wall);
+			const Vector3 towardWall(contact.x - start.x, 0.0f, contact.z - start.z);
+			const float gap = std::max(lengthXZ(towardWall) - followerSphere.radius, 0.0f);
+			if (gap > closestGap) continue;
+
+			WallCollision hit{};
+			Vector3 resolvedMove{};
+			if (calculateSweptWallMove(walls, followerSphere.radius, followerSphere.center,
+				towardWall, resolvedMove, hit) && hit.walldata.pwallobj == target.get())
+			{
+				considerTarget(static_cast<int>(slot), -1, gap, followerSphere.center + resolvedMove, towardWall);
+			}
+		}
+
+		for (size_t index = 0; index < m_enemies.size(); ++index)
+		{
+			const auto& target = m_enemies[index];
+			if (!target || m_bossEnemyHealth[index] <= 0.0f || target->isAirborne()) continue;
+
+			const auto sphere = transformBSphere(m_carLocalSphere, target->getSRT());
+			const Vector3 separation = followerSphere.center - sphere.center;
+			const float contactDistance = sphere.radius + followerSphere.radius;
+			const float gap = std::max(lengthXZ(separation) - contactDistance, 0.0f);
+			if (gap > closestGap) continue;
+			const Vector3 outward = lengthXZ(separation) > 0.0001f
+				? normalizeXZ(separation) : Vector3(1, 0, 0);
+			const Vector3 center = sphere.center + outward * (contactDistance + 0.5f);
+			if (!TransportNavigation::isClear(start, { sphere.center.x, sphere.center.z }, 0.0f, navigationWalls) ||
+				!TransportNavigation::isClear(start, { center.x, center.z }, followerSphere.radius, navigationWalls)) continue;
+
+			considerTarget(-1, static_cast<int>(index), gap, center, outward * -1.0f);
+		}
+
+		if (wallSlot < 0 && enemyIndex < 0) continue;
+		state.isWaitingForRecall = false;
+		state.attachedEnemyIndex = enemyIndex;
+		state.attachedBreakableWallSlot = wallSlot;
+		state.attackElapsedMicroseconds = 0;
+		connectionPose.pos.y = m_field->GetHeight2(connectionPose.pos);
+		if (enemyIndex >= 0)
+			state.combatAttachmentOffset = connectionPose.pos - m_enemies[enemyIndex]->getSRT().pos;
+		follower->setSRT(connectionPose);
+		follower->stopMove();
+		follower->setWallHit(false);
+	}
+}
+
 Vector3 WallScene::getHeldFollowerPosition() const
 {
 	const SRT playerSrt = m_player->getSRT();
@@ -3831,6 +3946,7 @@ void WallScene::releaseCombatFollower(size_t followerIndex, bool waitingForRecal
 	state.combatAttachmentOffset = Vector3(0, 0, 0);
 	state.isThrown = false;
 	state.isWaitingForRecall = waitingForRecall;
+	if (!waitingForRecall) state.requiresManualRecall = false;
 	state.throwVelocity = Vector3(0, 0, 0);
 	state.throwTime = 0.0f;
 	m_followerAvoidSides[followerIndex] = 0;

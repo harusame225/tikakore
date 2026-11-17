@@ -130,6 +130,9 @@ private:
 	int updateFollowerThrow(uint64_t deltatime, float distanceMoved, const std::vector<WallData>& walls,
 		bool isGameplayMouseInput, bool leftPressed, bool leftReleased);
 	bool canThrowFollower(int followerIndex) const;
+	void disbandFollowers();
+	void attachWaitingFollowersToCombatTargets(std::vector<WallData>& walls,
+		const std::vector<TransportNavigation::Wall>& navigationWalls);
 	Vector3 getHeldFollowerPosition() const;
 	SRT getFollowerContactSRT(size_t followerIndex) const;
 	bool getFollowerDrawSRT(size_t followerIndex, SRT& pose) const;
@@ -267,6 +270,8 @@ private:
 	{
 		bool isThrown{ false };
 		bool isWaitingForRecall{ false };
+		// Qで待機させた車は、接続が終わった後も右クリックで呼び戻す。
+		bool requiresManualRecall{ false };
 		uint64_t rewardLaunchRemainingMicroseconds{};
 		bool isLaunchingReward() const { return rewardLaunchRemainingMicroseconds > 0; }
         bool isFleeing{ false };
