@@ -1312,20 +1312,6 @@ void WallScene::update(uint64_t deltatime)
 		FollowerCar::getSettings();
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
-    // Raised surfaces are solid platforms: landing cars and carried items
-    // stay on top while their feet are on the elevated polygon.
-    const auto stageSurfaceHeight = [&](const Vector3& position)
-    {
-        const float ground = m_field->GetHeight2(position);
-        if (m_stageNumber == 0)
-            for (const auto& area : m_stageSettings.raisedFloorAreas)
-                if (position.y >= area.height - 1.0f &&
-                    std::abs(position.x - area.center.x) < area.width * 0.5f &&
-                    std::abs(position.z - area.center.z) < area.depth * 0.5f)
-                    return std::max(ground, area.height);
-        return ground;
-    };
-
 	const float collectibleAttachmentRadius =
 		m_carLocalSphere.radius *
 		collectibleSettings.attachmentRadiusMultiplier;
@@ -2065,7 +2051,7 @@ void WallScene::update(uint64_t deltatime)
 				collectible->getAttachmentPosition(
 					followerIndex,
 					getCollectibleAttachmentRadius(*collectible));
-            followerSrt.pos.y = stageSurfaceHeight(followerSrt.pos);
+            followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos, m_field->GetHeight2(followerSrt.pos));
 			followerSrt.rot = collectible->getSRT().rot;
 			m_followerCars[followerIndex]->setSRT(followerSrt);
 			m_followerCars[followerIndex]->stopMove();
@@ -2357,7 +2343,7 @@ void WallScene::update(uint64_t deltatime)
 				resolvedTransportMove);
 
 		SRT collectibleSrt = collectible->getSRT();
-        collectibleSrt.pos.y = stageSurfaceHeight(collectibleSrt.pos);
+        collectibleSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, collectibleSrt.pos, m_field->GetHeight2(collectibleSrt.pos));
 		collectible->setSRT(collectibleSrt);
 
 		if (!delivered)
@@ -2382,7 +2368,7 @@ void WallScene::update(uint64_t deltatime)
 				collectible->getAttachmentPosition(
 					followerIndex,
 					getCollectibleAttachmentRadius(*collectible));
-            followerSrt.pos.y = stageSurfaceHeight(followerSrt.pos);
+            followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos, m_field->GetHeight2(followerSrt.pos));
 			followerSrt.rot = collectibleSrt.rot;
 			m_followerCars[followerIndex]->setSRT(followerSrt);
 			m_followerCars[followerIndex]->stopMove();
@@ -2481,7 +2467,7 @@ void WallScene::update(uint64_t deltatime)
 					collectible->getAttachmentPosition(
 						followerIndex,
 						getCollectibleAttachmentRadius(*collectible));
-                followerSrt.pos.y = stageSurfaceHeight(followerSrt.pos);
+                followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos, m_field->GetHeight2(followerSrt.pos));
 				followerSrt.rot = collectible->getSRT().rot;
 				follower->setSRT(followerSrt);
 				follower->stopMove();
@@ -2675,7 +2661,7 @@ void WallScene::update(uint64_t deltatime)
 				resolvedMove,
 				thrownWallCollision,
 				followerSrt.pos.y);
-            const bool landedRaised = !hitWall && raisedLandingHeight >= 0.0f &&
+            [[maybe_unused]] const bool landedRaised = !hitWall && raisedLandingHeight >= 0.0f &&
                 raisedLandingFraction <= landing.fraction;
 			const bool onTop = !hitWall && landing.slot >= 0 &&
                 landing.fraction < raisedLandingFraction;
@@ -2945,7 +2931,7 @@ void WallScene::update(uint64_t deltatime)
 		{
             // A thrown car stays on the elevated top instead of sinking down.
             if (followerState.onRaisedFloor)
-                followerSrt.pos.y = stageSurfaceHeight(followerSrt.pos);
+                followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos, m_field->GetHeight2(followerSrt.pos));
             else
                 followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
 			follower->setSRT(followerSrt);
