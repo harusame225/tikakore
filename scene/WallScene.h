@@ -259,6 +259,8 @@ private:
 	std::vector<std::unique_ptr<FollowerCar>> m_followerCars;
 	std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
 	std::vector<TransportNavigation::Route> m_collectibleTransportRoutes;
+    // The map's lethal void is also a solid obstacle to ground transport.
+    std::vector<TransportNavigation::Wall> m_abyssTransportWalls;
 
     // Boards are carried directly from their numbered pile to their bridge.
     // Each follower transports at most one board; none are delivered to the base.
@@ -282,6 +284,7 @@ private:
 	struct FollowerCarState
 	{
 		bool isThrown{ false };
+        bool onRaisedFloor{ false };
 		bool isWaitingForRecall{ false };
 		// Qで解散した車は、自動呼び戻し範囲の外に出てから再合流できる。
 		enum class DisbandRecall { None, BlockedUntilOutside, Ready };
