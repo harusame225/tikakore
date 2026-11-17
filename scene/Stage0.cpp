@@ -12,6 +12,7 @@ namespace
 {
     constexpr int CELL_COUNT = 20;
     constexpr float CELL_SIZE = 50.0f;
+    constexpr float BREAKABLE_WALL_DEPTH = CELL_SIZE * 0.5f;
     constexpr float ORIGIN = -500.0f;
     constexpr float FIXED_WALL_HEIGHT = 80.0f;
     constexpr float RAISED_HEIGHT = 28.0f;
@@ -157,12 +158,12 @@ Stage0::Stage0()
             { center, 0.0f, width, RAISED_HEIGHT, depth });
     });
 
-    // Two 100x50 grey destructible barriers: top left and near origin.
+    // Two 100x25 grey destructible barriers: top left and near origin.
     forEachTileRectangle('S', [&](const TileRect& rect)
     {
         m_settings.breakableWalls.push_back({
             rectangleCenter(rect), 0.0f, rect.width * CELL_SIZE,
-            80.0f, rect.height * CELL_SIZE, 15, 5 });
+            80.0f, BREAKABLE_WALL_DEPTH, 15, 5 });
     });
 
     assert(m_settings.fixedWalls.size() <= 31);

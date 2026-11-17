@@ -308,10 +308,6 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         }
         assert(boundary);
         const auto& object=*boundary;
-        if (config.number==0) {
-            assert(object.getwidth()==0 && object.getheight()==0);
-            continue;
-        }
         assert(object.getwidth()>0 && object.getheight()>0);
         const auto pose=object.getSRT();
         fixedWalls.push_back({{pose.pos.x,pose.pos.z},pose.rot.y,object.getwidth(),getWallDepth(i,config)});
@@ -942,6 +938,8 @@ void checkStage0Puzzles() {
     }
     assert(scene.m_stageSettings.raisedFloorAreas.size()==3);
     assert(scene.m_stageSettings.breakableWalls.size()==2);
+    for (int slot=0;slot<2;++slot)
+        assert(getWallDepth(WallScene::BREAKABLE_WALL_FIRST_INDEX+slot,scene.m_stageSettings)==25.0f);
     assert(scene.m_stageSettings.collectibles.size()==4);
     assert(scene.m_stageSettings.fixedWalls.size()==27); // 23 black rectangles + 3 raised + 1 gate
     assert(scene.m_stageSettings.pressureGates.size()==1 &&
@@ -1195,8 +1193,8 @@ int main() {
         scene.m_isTopDownCamera=true;scene.updateGameplayCamera(16667);
         assert(camera.walls.empty());
         assert(scene.startStage(0));scene.m_isTopDownCamera=false;scene.updateGameplayCamera(16667);
-        assert(camera.walls.size()==scene.m_stageSettings.fixedWalls.size()+
-            scene.m_stageSettings.breakableWalls.size()); // Gate, platforms and grey barriers.
+        assert(camera.walls.size()==WallScene::BOUNDARY_WALL_COUNT+
+            scene.m_stageSettings.fixedWalls.size()+scene.m_stageSettings.breakableWalls.size());
     }
 
     // Retry the real initializer on every floor and reflection, retaining the floor-entry checkpoint.
@@ -1242,8 +1240,7 @@ int main() {
         sameXZ(test.m_player->getSRT().pos,{250,0,400});
         assert(test.m_stageSettings.fixedWalls.size()==27); // Gate + 23 fixed black rectangles + 3 platforms.
         for(size_t i=0;i<test.m_walls.size();++i) {
-            const bool active = (i>=WallScene::BOUNDARY_WALL_COUNT &&
-                i<WallScene::BOUNDARY_WALL_COUNT+test.m_stageSettings.fixedWalls.size()) ||
+            const bool active = i<WallScene::BOUNDARY_WALL_COUNT+test.m_stageSettings.fixedWalls.size() ||
                 (i>=WallScene::BREAKABLE_WALL_FIRST_INDEX &&
                  i<WallScene::BREAKABLE_WALL_FIRST_INDEX+test.m_stageSettings.breakableWalls.size());
             if(active) assert(test.m_walls[i]->getwidth()>0 && test.m_walls[i]->getheight()>0);
