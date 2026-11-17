@@ -2320,15 +2320,11 @@ void WallScene::update(uint64_t deltatime)
         if (m_stageNumber == 0)
             for (const auto& area : m_stageSettings.raisedFloorAreas)
                 if (transportSrt.pos.y >= area.height - 1.0f &&
-                    std::abs(transportSrt.pos.x - area.center.x) < area.width * 0.5f &&
-                    std::abs(transportSrt.pos.z - area.center.z) < area.depth * 0.5f)
+                    area.contains(transportSrt.pos))
                     itemWalls.erase(std::remove_if(itemWalls.begin(), itemWalls.end(),
                         [&area](const TransportNavigation::Wall& wall)
                         {
-                            return std::abs(wall.center.x - area.center.x) < 0.01f &&
-                                std::abs(wall.center.z - area.center.z) < 0.01f &&
-                                std::abs(wall.width - area.width) < 0.01f &&
-                                std::abs(wall.depth - area.depth) < 0.01f;
+                            return area.matchesFootprint(wall.center.x, wall.center.z, wall.width, wall.depth);
                         }), itemWalls.end());
 
 		const TransportNavigation::Point routeMove = route.nextMove(
@@ -2632,9 +2628,7 @@ void WallScene::update(uint64_t deltatime)
 			const Vector3 horizontalMove(flightMove.x, 0.0f, flightMove.z);
 			const auto landing = findWallTopLanding(walldatas, followerSrt.pos, flightMove);
 
-            // A thrown car may land on a raised dark-green floor only when
-            // crossing its top while descending, not simply when its XZ
-            // moves under it. Limit the sweep to that exact crossing.
+            // Sweep to the exact point where the descending car crosses a raised top.
             float raisedLandingFraction = 1.0f;
             float raisedLandingHeight = -1.0f;
             if (m_stageNumber == 0 && flightMove.y < -0.0001f)
@@ -2646,8 +2640,7 @@ void WallScene::update(uint64_t deltatime)
                         (raised.height - followerSrt.pos.y) / flightMove.y;
                     if (fraction < 0.0f || fraction > raisedLandingFraction) continue;
                     const Vector3 crossing = followerSrt.pos + flightMove * fraction;
-                    if (std::abs(crossing.x - raised.center.x) >= raised.width * 0.5f ||
-                        std::abs(crossing.z - raised.center.z) >= raised.depth * 0.5f) continue;
+                    if (!raised.contains(crossing)) continue;
                     raisedLandingFraction = fraction;
                     raisedLandingHeight = raised.height;
                 }
@@ -2742,32 +2735,15 @@ void WallScene::update(uint64_t deltatime)
 
 			followerSrt.pos.x += resolvedMove.x;
 			followerSrt.pos.z += resolvedMove.z;
-            followerSrt.pos.y = landedRaised ? raisedLandingHeight :
-                followerSrt.pos.y + flightMove.y;
-            if (landedRaised)
-            {
-                followerState.onRaisedFloor = true;
-                followerState.isThrown = false;
-                followerState.isWaitingForRecall = true;
-                followerState.throwVelocity = Vector3(0.0f, 0.0f, 0.0f);
-                followerState.throwTime = 0.0f;
-            }
-            else
-            {
-			    followerState.throwVelocity.y -=
-				    throwSettings.throwGravity * frameScale;
-            }
+            followerSrt.pos.y += flightMove.y;
 			followerState.throwTime +=
 				static_cast<float>(deltatime) / 1000.0f;
 
-			followerSrt.rot.x += 0.12f * frameScale;
-			followerSrt.rot.z += 0.09f * frameScale;
+			const float groundHeight = landedRaised ? raisedLandingHeight
+				: m_field->GetHeight2(followerSrt.pos);
 
-			const float groundHeight =
-				m_field->GetHeight2(followerSrt.pos);
-
-			if (!landedRaised && followerState.throwTime > 0.05f &&
-				followerSrt.pos.y <= groundHeight)
+			if (landedRaised || (followerState.throwTime > 0.05f &&
+				followerSrt.pos.y <= groundHeight))
 			{
 				followerSrt.pos.y = groundHeight;
 				followerSrt.rot.x = 0.0f;
@@ -2777,6 +2753,12 @@ void WallScene::update(uint64_t deltatime)
 				followerState.throwVelocity = Vector3(0, 0, 0);
 				followerState.throwTime = 0.0f;
 				m_followerAvoidSides[followerIndex] = 0;
+			}
+			else
+			{
+				followerState.throwVelocity.y -= throwSettings.throwGravity * frameScale;
+				followerSrt.rot.x += 0.12f * frameScale;
+				followerSrt.rot.z += 0.09f * frameScale;
 			}
 
 			follower->setSRT(followerSrt);
@@ -2832,8 +2814,8 @@ void WallScene::update(uint64_t deltatime)
 					collectible->getAttachmentPosition(
 						followerIndex,
 						getCollectibleAttachmentRadius(*collectible));
-				followerSrt.pos.y =
-					m_field->GetHeight2(followerSrt.pos);
+				followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos,
+					m_field->GetHeight2(followerSrt.pos));
 				followerSrt.rot = collectible->getSRT().rot;
 				follower->setSRT(followerSrt);
 				follower->stopMove();
@@ -2929,11 +2911,8 @@ void WallScene::update(uint64_t deltatime)
 
 		if (followerState.isWaitingForRecall)
 		{
-            // A thrown car stays on the elevated top instead of sinking down.
-            if (followerState.onRaisedFloor)
-                followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos, m_field->GetHeight2(followerSrt.pos));
-            else
-                followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+            followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos,
+                m_field->GetHeight2(followerSrt.pos));
 			follower->setSRT(followerSrt);
 			follower->stopMove();
 
@@ -2973,8 +2952,34 @@ void WallScene::update(uint64_t deltatime)
 		// モデル原点からの中心ずれも含め、旋回しても車体が壁へ入らない半径を使う。
 		const float navigationRadius = (m_carLocalSphere.radius + lengthXZ(m_carLocalSphere.center)) *
 			followerSettings.followerScale;
+        const bool descendingFromRaisedFloor = !m_stageSettings.raisedFloorAreas.empty() &&
+            followerSrt.pos.y > m_field->GetHeight2(followerSrt.pos);
+        std::vector<TransportNavigation::Wall> raisedNavigationWalls;
+        std::vector<WallData> raisedCollisionWalls;
+        if (descendingFromRaisedFloor)
+        {
+            // A car with its wheels above the top can drive across the platform.
+            // The abyss and taller walls still block its route.
+            const auto isBelowCar = [&](const TransportNavigation::Wall& wall)
+            {
+                return std::any_of(m_stageSettings.raisedFloorAreas.begin(),
+                    m_stageSettings.raisedFloorAreas.end(), [&](const RaisedFloorArea& area)
+                    {
+                        return followerSrt.pos.y >= area.height &&
+                            area.matchesFootprint(wall.center.x, wall.center.z, wall.width, wall.depth);
+                    });
+            };
+            raisedNavigationWalls = transportWalls;
+            std::erase_if(raisedNavigationWalls, isBelowCar);
+            raisedCollisionWalls = walldatas;
+            std::erase_if(raisedCollisionWalls, [&](const WallData& wall)
+            {
+                return isBelowCar(wallFootprint(wall));
+            });
+        }
+        auto& followerWalls = descendingFromRaisedFloor ? raisedCollisionWalls : walldatas;
 		Vector3 followerMove = follower->calculateFollowMove(targetPosition, currentPlayerPosition,
-			navigationRadius, frameScale, transportWalls);
+			navigationRadius, frameScale, descendingFromRaisedFloor ? raisedNavigationWalls : transportWalls);
 		if (lengthXZ(followerMove) > 0.0001f)
 		{
 			const Vector3 followDirection = normalizeXZ(targetDirection);
@@ -2982,7 +2987,7 @@ void WallScene::update(uint64_t deltatime)
 			// 回避しきれず実際に壁へ触れる場合も、接触した瞬間に火花を出す。
 			std::vector<WallCollision> followerWallCollisions =
 				checkWallCollision(
-					walldatas,
+					followerWalls,
 					followerSphere.radius,
 					followerSphere.center,
 					followerMove);
@@ -3012,7 +3017,7 @@ void WallScene::update(uint64_t deltatime)
 
 			// 回避先でも壁へ触れる場合は、最後に壁沿いへ滑らせる。
 			followerMove = calculateWallSlidingMove(
-				walldatas,
+				followerWalls,
 				followerSphere.radius,
 				followerSphere.center,
 				followerMove);
@@ -3043,8 +3048,18 @@ void WallScene::update(uint64_t deltatime)
 
 		followerSrt.pos.x += followerMove.x;
 		followerSrt.pos.z += followerMove.z;
-		followerSrt.pos.y =
-			m_field->GetHeight2(followerSrt.pos);
+        const float groundHeight = m_field->GetHeight2(followerSrt.pos);
+        if (descendingFromRaisedFloor)
+        {
+            constexpr float descentSpeed = 3.0f;
+            const float support = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos,
+                groundHeight, navigationRadius);
+            followerSrt.pos.y = std::max(support, followerSrt.pos.y - descentSpeed * frameScale);
+        }
+        else
+        {
+            followerSrt.pos.y = groundHeight;
+        }
 		follower->setSRT(followerSrt);
 		follower->setMove(followerMove);
 
@@ -3053,7 +3068,7 @@ void WallScene::update(uint64_t deltatime)
 		follower->setWallHit(
 			followerHitWall ||
 			hasWallCollision(
-				walldatas,
+				followerWalls,
 				updatedFollowerSphere.radius,
 				updatedFollowerSphere.center,
 				Vector3(0, 0, 0)));
@@ -3592,20 +3607,16 @@ void WallScene::draw(uint64_t deltatime)
                     return wallIndex == BOUNDARY_WALL_COUNT + gate.fixedWallSlot;
                 });
         const Color gateColor(0.47f, 0.26f, 0.14f, 1.0f);
-        const Color raisedLandColor(0.19f, 0.40f, 0.16f, 1.0f);
         const bool raised = m_stageNumber == 0 &&
             std::any_of(m_stageSettings.raisedFloorAreas.begin(),
                 m_stageSettings.raisedFloorAreas.end(),
                 [&wallData](const RaisedFloorArea& area)
                 {
-                    return std::abs(wallData.pos.x - area.center.x) < 0.01f &&
-                           std::abs(wallData.pos.z - area.center.z) < 0.01f &&
-                           std::abs(wallData.width - area.width) < 0.01f &&
-                           std::abs(wallData.depth - area.depth) < 0.01f;
+                    return area.matchesFootprint(wallData.pos.x, wallData.pos.z, wallData.width, wallData.depth);
                 });
+        if (raised) continue; // The field renders the raised surfaces with its material.
 		const Color& color = breakable ? MAP_BREAKABLE_WALL_COLOR
             : isPressureGate ? gateColor
-            : raised ? raisedLandColor
             : (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
 		drawSolidWall(wallData, color);
 	}
@@ -4354,7 +4365,7 @@ void WallScene::releaseCombatFollower(size_t followerIndex, bool waitingForRecal
 	state.throwVelocity = Vector3(0, 0, 0);
 	state.throwTime = 0.0f;
 	m_followerAvoidSides[followerIndex] = 0;
-	srt.pos.y = m_field->GetHeight2(srt.pos);
+	srt.pos.y = raisedStageSurfaceHeight(m_stageSettings, srt.pos, m_field->GetHeight2(srt.pos));
 	srt.rot.x = srt.rot.z = 0.0f;
 	follower->setSRT(srt);
 	follower->stopMove();
@@ -4938,6 +4949,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	m_field = std::make_unique<field>(this);
 	m_field->setsize(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z);
 	m_field->init();
+	m_field->setRaisedFloorAreas(stageSettings.raisedFloorAreas);
 
 
 	// 添付マップに合わせて、外周・固定壁・破壊壁を生成する。
@@ -5798,6 +5810,7 @@ void WallScene::DebugField()
 		m_field->setsize(fieldxsize, fieldzsize);
 		m_field->setdivide(divx, divz);
 		m_field->init();
+		m_field->setRaisedFloorAreas(m_stageSettings.raisedFloorAreas);
 
 	}
 

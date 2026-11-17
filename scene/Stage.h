@@ -41,6 +41,20 @@ struct RaisedFloorArea
     float width{};
     float depth{};
     float height{};
+
+    bool contains(const Vector3& position, float margin = 0.0f) const
+    {
+        return std::abs(position.x - center.x) <= width * 0.5f + margin &&
+               std::abs(position.z - center.z) <= depth * 0.5f + margin;
+    }
+
+    bool matchesFootprint(float x, float z, float footprintWidth, float footprintDepth) const
+    {
+        return std::abs(x - center.x) < 0.01f &&
+               std::abs(z - center.z) < 0.01f &&
+               std::abs(footprintWidth - width) < 0.01f &&
+               std::abs(footprintDepth - depth) < 0.01f;
+    }
 };
 
 struct BridgePuzzleSettings
@@ -87,13 +101,11 @@ struct StageSettings
 // Preserve elevation only while an object is actually on a raised top.
 // The flat field still supplies the ordinary ground height.
 inline float raisedStageSurfaceHeight(const StageSettings& settings,
-    const Vector3& position, float fieldHeight)
+    const Vector3& position, float fieldHeight, float edgeClearance = 0.0f)
 {
     if (settings.number == 0)
         for (const auto& area : settings.raisedFloorAreas)
-            if (position.y >= area.height - 1.0f &&
-                std::abs(position.x - area.center.x) < area.width * 0.5f &&
-                std::abs(position.z - area.center.z) < area.depth * 0.5f)
+            if (position.y >= area.height - 1.0f && area.contains(position, edgeClearance))
                 return std::max(fieldHeight, area.height);
     return fieldHeight;
 }

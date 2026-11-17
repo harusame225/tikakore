@@ -146,6 +146,7 @@ public:
     using gameobject::gameobject;
     std::vector<uint8_t> sealedFloor;
     void setsize(float, float) {}
+    void setRaisedFloorAreas(std::span<const RaisedFloorArea>) {}
     float GetHeight2(Vector3) const { return 0; }
     bool setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, uint32_t height) {
         assert(texels.empty() || texels.size() == static_cast<size_t>(width) * height);
@@ -937,7 +938,7 @@ void checkStage0Puzzles() {
     assert(scene.m_stageSettings.bridgePuzzles.size()==2);
     for(int id=1;id<=2;++id) {
         assert(scene.m_stageSettings.bridgePuzzles[id-1].id==id);
-        assert(scene.m_stageSettings.bridgePuzzles[id-1].bridgeTiles.size()==4);
+        assert(scene.m_stageSettings.bridgePuzzles[id-1].bridgeTiles.size()==(id==1 ? 4 : 2));
     }
     assert(scene.m_stageSettings.raisedFloorAreas.size()==3);
     assert(scene.m_stageSettings.breakableWalls.size()==2);
@@ -952,7 +953,7 @@ void checkStage0Puzzles() {
         "....................", "....................",
         "..#######...........", "..#GPHHH#...........",
         "..#GGHHH#...........", "..#BB#HH#...........",
-        "..#BB#HH############", "..#GGGGGGGGGGGGGGGGG",
+        "..#GG#HH############", "..#GGGGGGGGGGGGGGGGG",
         "..#GGGGGGGGGGGGGGGGG", ".##SS####GG#######GG",
         ".#GGGG###SS##....#GG", ".#GGGG##GGGG#....#GG",
         ".#GGGG##GGGG######GG", ".#GGGG##GGGG##HH##GG",
@@ -971,6 +972,7 @@ void checkStage0Puzzles() {
                 if(raised.center.x==wall.position.x &&
                    raised.center.z==wall.position.z) platform=true;
             if(platform) continue;
+            assert(wall.height==80.0f);
             if(std::abs(x-wall.position.x)<wall.width*0.5f &&
                std::abs(z-wall.position.z)<wall.depth*0.5f) ++covering;
         }
@@ -1008,7 +1010,24 @@ void checkStage0Puzzles() {
     scene.rebuildStageFloor();
     for(float z:{225.0f,275.0f}) for(float x:{-325.0f,-275.0f})
         assert(!inAbyss(x,z));
+    // Bridge 2 spans one row, with a walkable southern bank in the old second row.
+    assert(inAbyss(-325.0f,-225.0f) && inAbyss(-275.0f,-225.0f));
+    assert(!inAbyss(-325.0f,-175.0f) && !inAbyss(-275.0f,-175.0f));
+    scene.m_bridgeDeliveredBoards[1]=7;
+    scene.rebuildStageFloor();
+    assert(inAbyss(-312.5f,-237.5f));
+    scene.m_bridgeDeliveredBoards[1]=8;
+    scene.rebuildStageFloor();
+    assert(!inAbyss(-312.5f,-237.5f));
     assert(scene.m_field->sealedFloor==scene.m_stageFloor.texels());
+
+    auto carOnStep=scene.m_followerCars[6]->getSRT();
+    carOnStep.pos={250.0f,28.0f,200.0f};
+    scene.m_followerCars[6]->setSRT(carOnStep);
+    scene.m_followerCarStates[6].isWaitingForRecall=true;
+    scene.recall({250.0f,0.0f,250.0f},70.0f,true);
+    assert(!scene.m_followerCarStates[6].isWaitingForRecall);
+    assert(scene.m_followerCars[6]->getSRT().pos.y==28.0f);
 
     // A destroyed carrier releases a reserved board back to its own pile.
     scene.m_bridgeReservedBoards[0]=1;
@@ -1019,7 +1038,7 @@ void checkStage0Puzzles() {
 
     const auto& plate=scene.m_stageSettings.pressureGates[0];
     auto& gate=*scene.m_walls[WallScene::BOUNDARY_WALL_COUNT];
-    assert(gate.getwidth()==100 && gate.getheight()==40);
+    assert(gate.getwidth()==100 && gate.getheight()==80);
     for(int i=1;i<=5;++i) {
         auto pose=scene.m_followerCars[i]->getSRT();
         pose.pos=plate.switchPosition+Vector3((i-3)*5.0f,0,0);
@@ -1038,7 +1057,7 @@ void checkStage0Puzzles() {
     scene.releaseCombatFollower(1,false);
     scene.updatePressureGates();
     assert(scene.m_pressureGateCounts[0]==4);
-    assert(gate.getwidth()==100 && gate.getheight()==40);
+    assert(gate.getwidth()==100 && gate.getheight()==80);
     std::cout<<"Stage 0 puzzle passed: exact black wall tiles, bridge quarters, cargo and switch attachments.\\n";
 }
 

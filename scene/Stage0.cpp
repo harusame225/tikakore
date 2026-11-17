@@ -13,7 +13,7 @@ namespace
     constexpr int CELL_COUNT = 20;
     constexpr float CELL_SIZE = 50.0f;
     constexpr float ORIGIN = -500.0f;
-    constexpr float FIXED_WALL_HEIGHT = 40.0f; // Half of the former 80.
+    constexpr float FIXED_WALL_HEIGHT = 80.0f;
     constexpr float RAISED_HEIGHT = 28.0f;
     constexpr std::array<const char*, CELL_COUNT> GRID{{
         "....................",
@@ -22,7 +22,7 @@ namespace
         "..#GPHHH#...........",
         "..#GGHHH#...........",
         "..#BB#HH#...........",
-        "..#BB#HH############",
+        "..#GG#HH############",
         "..#GGGGGGGGGGGGGGGGG",
         "..#GGGGGGGGGGGGGGGGG",
         ".##SS####GG#######GG",
@@ -118,15 +118,14 @@ Stage0::Stage0()
                     { tileCenter(row, col), CELL_SIZE, CELL_SIZE });
         }
 
-    // One pile supplies one bridge only, with its own ID and 16 boards.
+    // One pile supplies one bridge only. Each tile needs four boards.
     // Top bridge is built from the northern bank; lower bridge from the south.
     m_settings.bridgePuzzles = {
         { 1, tileCenter(19, 2), Vector3(-325.0f, 0.0f, 320.0f),
             { tileCenter(15, 3), tileCenter(15, 4),
               tileCenter(14, 3), tileCenter(14, 4) }, 4 },
         { 2, tileCenter(3, 4), tileCenter(4, 4),
-            { tileCenter(5, 4), tileCenter(5, 3),
-              tileCenter(6, 4), tileCenter(6, 3) }, 4 }
+            { tileCenter(5, 4), tileCenter(5, 3) }, 4 }
     };
 
     // Slot 0 is the 2-cell pressure gate, opened by 5 attached followers.

@@ -4,6 +4,7 @@
 #include	<vector>
 #include	<array>
 #include	<span>
+#include	<memory>
 #include	"gameobject.h"
 #include	"../system/commontypes.h"	
 #include	"../system/IScene.h"
@@ -16,6 +17,8 @@
 #include	"../system/CMeshRenderer.h"
 #include	"../system/CPlane.h"
 #include	"../system/collision.h"
+
+struct RaisedFloorArea;
 
 class field : public gameobject {
 public:
@@ -31,6 +34,7 @@ public:
 	void draw(uint64_t delta) override;
 	void init() override;
 	void dispose() override;
+	void setRaisedFloorAreas(std::span<const RaisedFloorArea> areas);
 	bool setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, uint32_t height);
 
 	void setsize(float sizex, float sizez) {
@@ -78,6 +82,7 @@ private:
 	// プレーンメッシュ
 	CPlaneMesh					m_planemesh;
 	CMeshRenderer				m_planerenderer;
+	std::unique_ptr<CMeshRenderer> m_raisedFloorRenderer;
 
 	// サイズ
 	float						m_sizex{1000};
