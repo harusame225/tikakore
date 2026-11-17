@@ -132,7 +132,7 @@ private:
 	int updateFollowerThrow(uint64_t deltatime, float distanceMoved, const std::vector<WallData>& walls,
 		bool isGameplayMouseInput, bool leftPressed, bool leftReleased);
 	bool canThrowFollower(int followerIndex) const;
-	void disbandFollowers();
+	void disbandFollowers(float recallRadius);
 	std::vector<WallData> getActiveWalls() const;
 	void attachWaitingFollowersToCombatTargets(std::vector<WallData>& walls,
 		const std::vector<TransportNavigation::Wall>& navigationWalls);
@@ -274,8 +274,10 @@ private:
 	{
 		bool isThrown{ false };
 		bool isWaitingForRecall{ false };
-		// Qで待機させた車は、接続が終わった後も右クリックで呼び戻す。
-		bool requiresManualRecall{ false };
+		// Qで解散した車は、自動呼び戻し範囲の外に出てから再合流できる。
+		enum class DisbandRecall { None, BlockedUntilOutside, Ready };
+		DisbandRecall disbandRecall{ DisbandRecall::None };
+		bool wasDisbanded() const { return disbandRecall != DisbandRecall::None; }
 		uint64_t rewardLaunchRemainingMicroseconds{};
 		bool isLaunchingReward() const { return rewardLaunchRemainingMicroseconds > 0; }
         bool isFleeing{ false };

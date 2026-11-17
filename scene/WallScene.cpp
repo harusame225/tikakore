@@ -1464,7 +1464,7 @@ void WallScene::update(uint64_t deltatime)
 	removeFollowersOnBlackFloor();
 	if (!ImGui::GetIO().WantCaptureKeyboard && CInputManager::GetInstance().IsKeyTriggered(DIK_Q))
 	{
-		disbandFollowers();
+		disbandFollowers(throwSelectionRadius);
 	}
 	updateAttachedFollowerAttacks(deltatime);
 
@@ -2026,7 +2026,7 @@ void WallScene::update(uint64_t deltatime)
 				itemToFollower.x * itemToFollower.x +
 				itemToFollower.z * itemToFollower.z;
 			if (distanceSquared > collectibleConnectionRadiusSquared) continue;
-			if (followerState.requiresManualRecall && !TransportNavigation::isClear(
+			if (followerState.wasDisbanded() && !TransportNavigation::isClear(
 				{ followerPosition.x, followerPosition.z },
 				{ collectiblePosition.x, collectiblePosition.z }, 0.0f, enemyNavigationWalls)) continue;
 			if (!collectible->tryAttachFollower(followerIndex)) continue;
@@ -2057,6 +2057,7 @@ void WallScene::update(uint64_t deltatime)
 	auto recallWaitingFollowersInRange =
 		[&](const Vector3& recallCenter, float recallRadius, bool recallCombat = false)
 	{
+		using DisbandRecall = FollowerCarState::DisbandRecall;
 		const float recallRadiusSquared = recallRadius * recallRadius;
 
 		for (size_t followerIndex = 0;
@@ -2067,9 +2068,10 @@ void WallScene::update(uint64_t deltatime)
 			FollowerCarState& followerState =
 				m_followerCarStates[followerIndex];
 			if (followerState.isLaunchingReward()) continue;
-			if (!recallCombat && followerState.requiresManualRecall) continue;
             if (followerState.isFleeing && !recallCombat) continue;
-			if (!followerState.isWaitingForRecall &&
+			const bool watchRangeExit =
+				!recallCombat && followerState.disbandRecall == DisbandRecall::BlockedUntilOutside;
+			if (!watchRangeExit && !followerState.isWaitingForRecall &&
 				!(recallCombat && (followerState.isFleeing || followerState.attachedEnemyIndex >= 0 ||
 					followerState.attachedBreakableWallSlot >= 0)))
 			{
@@ -2085,6 +2087,14 @@ void WallScene::update(uint64_t deltatime)
 			const float distanceSquared =
 				recallCenterToFollower.x * recallCenterToFollower.x +
 				recallCenterToFollower.z * recallCenterToFollower.z;
+
+			// 接続中も範囲の外に出たことを記録し、接続が終わってから自動で戻せるようにする。
+			if (watchRangeExit)
+			{
+				if (distanceSquared > recallRadiusSquared)
+					followerState.disbandRecall = DisbandRecall::Ready;
+				continue;
+			}
 
             // 青サークルは逃走車の車体に触れれば救出する。赤の自動回収では解除しない。
             float contactRadiusSquared = recallRadiusSquared;
@@ -2108,7 +2118,7 @@ void WallScene::update(uint64_t deltatime)
 		}
 	};
 
-	// 赤いサークル内の待機車は、入力なしで常に呼び戻す。
+	// 赤いサークル内の待機車を自動で呼び戻す。Qで解散した車は一度外に出るまで待機する。
 	recallWaitingFollowersInRange(
 		currentPlayerPosition,
 		throwSelectionRadius);
@@ -2178,7 +2188,7 @@ void WallScene::update(uint64_t deltatime)
 					m_followerCarStates[followerIndex];
 				followerState.isThrown = false;
 				followerState.isWaitingForRecall = false;
-				followerState.requiresManualRecall = false;
+				followerState.disbandRecall = FollowerCarState::DisbandRecall::None;
 				followerState.attachedCollectibleIndex = -1;
 				followerState.throwVelocity = Vector3(0, 0, 0);
 				followerState.throwTime = 0.0f;
@@ -3783,18 +3793,24 @@ bool WallScene::canThrowFollower(int followerIndex) const
 		state.attachedCollectibleIndex < 0 && state.attachedEnemyIndex < 0 && state.attachedBreakableWallSlot < 0;
 }
 
-void WallScene::disbandFollowers()
+void WallScene::disbandFollowers(float recallRadius)
 {
+	using DisbandRecall = FollowerCarState::DisbandRecall;
 	// 照準と次の投擲予約を取り消す。すでに手に持った車は投擲を最後まで続ける。
 	m_isAimingThrow = false;
 	m_aimedFollowerIndex = -1;
 	m_hasQueuedThrow = false;
+	const Vector3 playerPosition = m_player->getSRT().pos;
+	const float recallRadiusSquared = recallRadius * recallRadius;
 	for (size_t i = 0; i < m_followerCars.size(); ++i)
 	{
 		const int followerIndex = static_cast<int>(i);
 		if (followerIndex == m_throwingFollowerIndex || !canThrowFollower(followerIndex)) continue;
 		releaseCombatFollower(i, true);
-		m_followerCarStates[i].requiresManualRecall = true;
+		const Vector3 offset = m_followerCars[i]->getSRT().pos - playerPosition;
+		const float distanceSquared = offset.x * offset.x + offset.z * offset.z;
+		m_followerCarStates[i].disbandRecall = distanceSquared <= recallRadiusSquared
+			? DisbandRecall::BlockedUntilOutside : DisbandRecall::Ready;
 		m_followerCars[i]->setWallHit(false);
 	}
 }
@@ -3873,7 +3889,7 @@ void WallScene::attachWaitingFollowersToCombatTargets(std::vector<WallData>& wal
 			}
 		}
 
-		if (state.requiresManualRecall && !onTop)
+		if (state.wasDisbanded() && !onTop)
 		{
 			for (size_t index = 0; index < m_enemies.size(); ++index)
 			{
@@ -4055,7 +4071,7 @@ void WallScene::releaseCombatFollower(size_t followerIndex, bool waitingForRecal
 	state.combatAttachmentOffset = Vector3(0, 0, 0);
 	state.isThrown = false;
 	state.isWaitingForRecall = waitingForRecall;
-	if (!waitingForRecall) state.requiresManualRecall = false;
+	if (!waitingForRecall) state.disbandRecall = FollowerCarState::DisbandRecall::None;
 	state.throwVelocity = Vector3(0, 0, 0);
 	state.throwTime = 0.0f;
 	m_followerAvoidSides[followerIndex] = 0;
