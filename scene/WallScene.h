@@ -26,6 +26,7 @@
 #include "../system/TransportNavigation.h"
 #include "../system/EnemyNavigation.h"
 #include "Stage.h"
+#include "StageFloorMask.h"
 
 struct WallData;
 enum class ResultOutcome;
@@ -134,6 +135,8 @@ private:
 	bool getFollowerDrawSRT(size_t followerIndex, SRT& pose) const;
 	size_t getLivingFollowerCount() const;
 	void removeFollower(size_t followerIndex);
+	bool removeFollowerOnBlackFloor(size_t followerIndex, const Vector3& position);
+	void removeFollowersOnBlackFloor();
 	void releaseCombatFollower(size_t followerIndex, bool waitingForRecall);
     void startFollowerEscape(size_t followerIndex);
     void advanceFollowerEscapeTimers(uint64_t deltaMicroseconds);
@@ -156,6 +159,7 @@ private:
 	void initializeStage4();
 	void initializeStage5();
 	void initializeStage(std::unique_ptr<Stage> stage, bool chooseReflection = true);
+	void rebuildStageFloor();
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
@@ -234,6 +238,7 @@ private:
 	bool m_playerSettingsOpen{};
 	Vector3 m_playerRespawnPosition{};
 	std::unique_ptr<field>	m_field;			//	フィールド
+	StageFloorMask m_stageFloor;
 	std::array<std::unique_ptr<wall>, WALLNUM>	m_walls;	//	ｗａｌｌ
 	std::array<float, BREAKABLE_WALL_COUNT> m_breakableWallHealth{};
 

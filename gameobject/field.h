@@ -3,6 +3,7 @@
 #include	<cstdint>
 #include	<vector>
 #include	<array>
+#include	<span>
 #include	"gameobject.h"
 #include	"../system/commontypes.h"	
 #include	"../system/IScene.h"
@@ -30,6 +31,7 @@ public:
 	void draw(uint64_t delta) override;
 	void init() override;
 	void dispose() override;
+	bool setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, uint32_t height);
 
 	void setsize(float sizex, float sizez) {
 		m_sizex = sizex;
@@ -65,6 +67,9 @@ public:
 	std::array<Vector3, 4> GetCurrentCellVertices(const Vector3& pos);
 
 private:
+	ComPtr<ID3D11ShaderResourceView> m_sealedFloorMask;
+	ComPtr<ID3D11Buffer> m_sealedFloorMaskConstants;
+
 	// 描画の為の情報（見た目に関わる部分）
 	CShader						m_Shader;					// シェーダー
 	CMaterial					m_Material;					// マテリアル

@@ -8,6 +8,7 @@
 #include	"../system/stb_perlin.h"
 #include	"../system/RandomEngine.h"
 #include <algorithm>
+#include <utility>
 
 void field::init() {
 
@@ -42,6 +43,55 @@ void field::init() {
 	makeplaneequatation();
 
 	m_planerenderer.Init(m_planemesh);
+	setSealedFloorMask({}, 1, 1);
+}
+
+bool field::setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, uint32_t height)
+{
+	m_sealedFloorMask.Reset();
+	m_sealedFloorMaskConstants.Reset();
+	constexpr uint8_t openFloor = 0;
+	if (texels.empty())
+	{
+		texels = std::span<const uint8_t>(&openFloor, 1);
+		width = height = 1;
+	}
+	if (width == 0 || height == 0 || texels.size() != static_cast<size_t>(width) * height) return false;
+
+	D3D11_TEXTURE2D_DESC textureDesc{};
+	textureDesc.Width = width;
+	textureDesc.Height = height;
+	textureDesc.MipLevels = 1;
+	textureDesc.ArraySize = 1;
+	textureDesc.Format = DXGI_FORMAT_R8_UNORM;
+	textureDesc.SampleDesc.Count = 1;
+	textureDesc.Usage = D3D11_USAGE_IMMUTABLE;
+	textureDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	const D3D11_SUBRESOURCE_DATA textureData{ texels.data(), width, 0 };
+	auto* device = Renderer::GetDevice();
+	ComPtr<ID3D11Texture2D> texture;
+	ComPtr<ID3D11ShaderResourceView> view;
+	if (FAILED(device->CreateTexture2D(&textureDesc, &textureData, texture.GetAddressOf())) ||
+		FAILED(device->CreateShaderResourceView(texture.Get(), nullptr, view.GetAddressOf()))) return false;
+
+	struct MaskConstants
+	{
+		float scaleX, scaleZ;
+		uint32_t width, height;
+	};
+	const MaskConstants mask{ static_cast<float>(width) / m_divx,
+		static_cast<float>(height) / m_divz, width, height };
+	D3D11_BUFFER_DESC bufferDesc{};
+	bufferDesc.ByteWidth = sizeof(MaskConstants);
+	bufferDesc.Usage = D3D11_USAGE_IMMUTABLE;
+	bufferDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+	const D3D11_SUBRESOURCE_DATA bufferData{ &mask, 0, 0 };
+	ComPtr<ID3D11Buffer> constants;
+	if (FAILED(device->CreateBuffer(&bufferDesc, &bufferData, constants.GetAddressOf()))) return false;
+
+	m_sealedFloorMask = std::move(view);
+	m_sealedFloorMaskConstants = std::move(constants);
+	return true;
 }
 
 void field::makeundulationwithperlin(
@@ -117,7 +167,14 @@ void field::draw(uint64_t dt) {
 	m_Material.SetGPU();
 	m_Texture.SetGPU();
 
+	auto* context = Renderer::GetDeviceContext();
+	context->PSSetShaderResources(1, 1, m_sealedFloorMask.GetAddressOf());
+	context->PSSetConstantBuffers(7, 1, m_sealedFloorMaskConstants.GetAddressOf());
 	m_planerenderer.Draw();
+	ID3D11ShaderResourceView* noMask = nullptr;
+	ID3D11Buffer* noConstants = nullptr;
+	context->PSSetShaderResources(1, 1, &noMask);
+	context->PSSetConstantBuffers(7, 1, &noConstants);
 }
 
 void field::dispose() {

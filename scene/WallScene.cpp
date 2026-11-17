@@ -140,7 +140,7 @@ namespace {
 		Vector4(0.35f, -1.0f, 0.25f, 0.0f),	// ライトの向き
 		Color(0.60f, 0.52f, 0.38f, 1.0f),		// 直接光の色と強さ
 		Color(0.10f, 0.11f, 0.14f, 1.0f),		// 環境光の色と強さ
-		Color(0.015f, 0.020f, 0.035f, 1.0f)	// 背景色
+		Color(0.0f, 0.0f, 0.0f, 1.0f)	// 場外の床と背景の色
 
 		
 	};
@@ -1379,6 +1379,7 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	updateRewardLaunches(deltatime);
+	removeFollowersOnBlackFloor();
 	updateAttachedFollowerAttacks(deltatime);
 
 	// 壁データを作る
@@ -2545,6 +2546,8 @@ void WallScene::update(uint64_t deltatime)
 			follower->setSRT(followerSrt);
 			follower->setMove(followerState.throwVelocity);
 
+			if (removeFollowerOnBlackFloor(followerIndex, followerSrt.pos)) continue;
+
 			GM31::GE::Collision::BoundingSphere updatedThrownSphere =
 				transformBSphere(m_carLocalSphere, followerSrt);
 
@@ -2818,6 +2821,8 @@ void WallScene::update(uint64_t deltatime)
 		removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
 			updatedFollowerSphere, enemyNavigationWalls);
 	}
+
+	removeFollowersOnBlackFloor();
 
 	// 被弾直後は敵ごとに減少分を赤く保ち、少し待ってから現在体力まで縮める。
 	const float bossDeltaSeconds =
@@ -3148,7 +3153,10 @@ void WallScene::draw(uint64_t deltatime)
 		m_segments[cnt]->Draw(srt.GetMatrix(), axiscol[cnt]);
 	}*/
 
-	// すべてのマップで同じ岩肌の床を描く。
+	// 広い黒い床を下に敷き、ステージ内の床を重ねる。
+	const float outsideFloorSize = std::max(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z) + Camera::getSettings().farPlane * 2.0f;
+	PlaneDrawerDraw(Vector3(PI * 0.5f, 0.0f, 0.0f), outsideFloorSize, outsideFloorSize,
+		SCENE_LIGHTING_SETTINGS.backgroundColor, 0.0f, -1.0f, 0.0f);
 	m_field->draw(deltatime);
 	drawStageExit();
 
@@ -3984,6 +3992,19 @@ void WallScene::removeFollower(size_t followerIndex)
 	m_deliveryRewardNotice.loseFollowers(1);
 }
 
+bool WallScene::removeFollowerOnBlackFloor(size_t followerIndex, const Vector3& position)
+{
+	if (!m_stageFloor.isRestricted({ position.x, position.z })) return false;
+	removeFollower(followerIndex);
+	return true;
+}
+
+void WallScene::removeFollowersOnBlackFloor()
+{
+	for (size_t i = 0; i < m_followerCars.size(); ++i)
+		if (m_followerCars[i]) removeFollowerOnBlackFloor(i, getFollowerContactSRT(i).pos);
+}
+
 bool WallScene::removeFollowerTouchingChaseEnemy(size_t followerIndex,
 	const GM31::GE::Collision::BoundingSphere& before,
 	const GM31::GE::Collision::BoundingSphere& after,
@@ -4482,6 +4503,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	}
 
 	// ステージ開始時も、壁を判定してから初期カメラを配置する。
+	rebuildStageFloor();
 	updateGameplayCamera(0, true);
 
 	// 通常敵とWanderEnemyを共通の戦闘・運搬用配列へ配置する。
@@ -4632,6 +4654,24 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
 		follower->setSRT(followerSrt);
 	}
+}
+
+void WallScene::rebuildStageFloor()
+{
+	std::vector<TransportNavigation::Wall> fixedWalls;
+	fixedWalls.reserve(BREAKABLE_WALL_FIRST_INDEX);
+	for (int i = 0; i < BREAKABLE_WALL_FIRST_INDEX; ++i)
+	{
+		const auto& wall = m_walls[i];
+		if (!wall || wall->getwidth() <= 0.0f || wall->getheight() <= 0.0f) continue;
+		const auto pose = wall->getSRT();
+		fixedWalls.push_back({ { pose.pos.x, pose.pos.z }, pose.rot.y, wall->getwidth(),
+			getWallDepth(i, m_stageSettings) });
+	}
+	m_stageFloor.rebuild(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z,
+		{ m_playerRespawnPosition.x, m_playerRespawnPosition.z }, fixedWalls);
+	if (!m_field->setSealedFloorMask(m_stageFloor.texels(), StageFloorMask::RESOLUTION, StageFloorMask::RESOLUTION))
+		m_stageFloor.clearInteriorMask();
 }
 
 void WallScene::spawnFollowerCars(int count, const Vector3& center,
@@ -4932,6 +4972,7 @@ void WallScene::DebugWalls()
 		currentWall->setwidth(wallwidth);
 		currentWall->setheight(wallheight);
 		currentWall->calcEqation();
+		if (selected_model < BREAKABLE_WALL_FIRST_INDEX) rebuildStageFloor();
 	}
 
 	ImGui::End();
