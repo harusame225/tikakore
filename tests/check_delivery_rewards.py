@@ -1089,7 +1089,8 @@ enemy_required = re.search(r"(\d+),\s*// defeatedCollectibleRequiredFollowerCoun
 harness = harness.replace("ENEMY_REQUIRED", enemy_required)
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "REWARD_LAUNCH_DURATION_MICROSECONDS",
-     "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
+     "m_stage", "m_stageSettings", "m_bridgeDeliveredBoards", "m_bridgeReservedBoards",
+     "m_pressureGateCounts", "m_boardRoutes", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
      "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim",
      "DEFAULT_PLAYER_MODEL_SCALE", "m_playerCollisionScale",
      "m_collectibleItems", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
