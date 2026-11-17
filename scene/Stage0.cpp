@@ -29,7 +29,7 @@ namespace
         ".#GGGG###SS##....#GG",
         ".#GGGG##GGGG#....#GG",
         ".#GGGG##GGGG######GG",
-        ".#GGGG##GG#G##HH##GG",
+        ".#GGGG##GGGG##HH##GG",
         ".##BB###GGGG##HH##GG",
         ".##BB####TT###GG##GG",
         ".#GGGG##GGGG#GGGG#GG",
