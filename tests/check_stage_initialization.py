@@ -358,7 +358,9 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         }
         assert(TransportNavigation::distance(current,goal)<.001f);
     };
-    for(float radius:{25.0f,40.0f}) {
+    // Stage 0's new puzzle deliberately blocks routes until bridge / gate
+    // construction; other stages still require all routes open at initialization.
+    if(config.number!=0) for(float radius:{25.0f,40.0f}) {
         for(const auto& item:scene.m_collectibleItems)
             checkRoute(item->getSRT().pos,config.playerStartPosition,radius);
         for(const auto& enemy:scene.m_enemies)
