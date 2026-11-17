@@ -2318,18 +2318,34 @@ void WallScene::update(uint64_t deltatime)
         // trapping the object. All actual abysses remain impassable.
         std::vector<TransportNavigation::Wall> itemWalls = transportWalls;
         if (m_stageNumber == 0)
-            for (const auto& area : m_stageSettings.raisedFloorAreas)
-                if (transportSrt.pos.y >= area.height - 1.0f &&
-                    std::abs(transportSrt.pos.x - area.center.x) < area.width * 0.5f &&
-                    std::abs(transportSrt.pos.z - area.center.z) < area.depth * 0.5f)
-                    itemWalls.erase(std::remove_if(itemWalls.begin(), itemWalls.end(),
-                        [&area](const TransportNavigation::Wall& wall)
-                        {
-                            return std::abs(wall.center.x - area.center.x) < 0.01f &&
-                                std::abs(wall.center.z - area.center.z) < 0.01f &&
-                                std::abs(wall.width - area.width) < 0.01f &&
-                                std::abs(wall.depth - area.depth) < 0.01f;
-                        }), itemWalls.end());
+        {
+            // The upper left platform is L-shaped and consists of multiple
+            // touching collision rectangles. Removing just the rectangle
+            // under the collectible traps the delivery behind the next one.
+            const bool carryingFromHighGround = std::any_of(
+                m_stageSettings.raisedFloorAreas.begin(),
+                m_stageSettings.raisedFloorAreas.end(),
+                [&transportSrt](const RaisedFloorArea& area)
+                {
+                    return transportSrt.pos.y >= area.height - 1.0f &&
+                        std::abs(transportSrt.pos.x - area.center.x) < area.width * 0.5f &&
+                        std::abs(transportSrt.pos.z - area.center.z) < area.depth * 0.5f;
+                });
+            if (carryingFromHighGround)
+                itemWalls.erase(std::remove_if(itemWalls.begin(), itemWalls.end(),
+                    [this](const TransportNavigation::Wall& wall)
+                    {
+                        return std::any_of(m_stageSettings.raisedFloorAreas.begin(),
+                            m_stageSettings.raisedFloorAreas.end(),
+                            [&wall](const RaisedFloorArea& area)
+                            {
+                                return std::abs(wall.center.x - area.center.x) < 0.01f &&
+                                    std::abs(wall.center.z - area.center.z) < 0.01f &&
+                                    std::abs(wall.width - area.width) < 0.01f &&
+                                    std::abs(wall.depth - area.depth) < 0.01f;
+                            });
+                    }), itemWalls.end());
+        }
 
 		const TransportNavigation::Point routeMove = route.nextMove(
 			{ transportSrt.pos.x, transportSrt.pos.z },
