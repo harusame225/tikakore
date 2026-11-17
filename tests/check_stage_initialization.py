@@ -931,6 +931,27 @@ void checkStage0Puzzles() {
     WallScene scene;
     assert(scene.startStage(0));
     assert(scene.m_stageReflection==StageReflection::Original);
+    const std::array<Vector3,4> perimeterCenters{{
+        {-300,50,500}, {0,50,500}, {250,50,500}, {500,50,150}
+    }};
+    for (size_t i=0;i<perimeterCenters.size();++i) {
+        const auto& boundary=*scene.m_walls[i];
+        const auto pose=boundary.getSRT();
+        sameXZ(pose.pos,perimeterCenters[i]);
+        assert(pose.pos.y==50 && boundary.getheight()==100);
+        assert(boundary.getwidth()==(i==3 ? 600 : 200));
+        assert(pose.rot.y==(i==3 ? PI*0.5f : 0.0f));
+    }
+
+    Vector3 aim;
+    assert(intersectStageAimSurface(scene.m_stageSettings,{250,100,120},{0,-1,1},0,aim));
+    sameXZ(aim,{250,28,192});
+    assert(aim.y==28);
+    assert(intersectStageAimSurface(scene.m_stageSettings,{380,100,120},{0,-1,1},0,aim));
+    sameXZ(aim,{380,0,220});
+    assert(aim.y==0);
+    assert(!intersectStageAimSurface(scene.m_stageSettings,{250,100,120},{0,1,1},0,aim));
+
     assert(scene.m_stageSettings.bridgePuzzles.size()==2);
     for(int id=1;id<=2;++id) {
         assert(scene.m_stageSettings.bridgePuzzles[id-1].id==id);
@@ -1516,6 +1537,7 @@ configuration = scene[scene.index("namespace {"):scene.index("\n\t// 底面")] +
 configuration += enemy_logic() + "\n" + player_health_logic()
 configuration += "void enemy::update(uint64_t) {}\nvoid enemy::draw(uint64_t) {}\nvoid enemy::dispose() {}\n"
 configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (0,1,2,3,4,5))
+configuration += "\n" + block(scene, "bool intersectStageAimSurface(")
 configuration += "\n" + block(scene, "void updateBreakableWallHeight")
 configuration += "\n" + block(read("gameobject/player.cpp"), "namespace")
 configuration += "\n" + block(read("gameobject/player.cpp"), "float player::getThrowSelectionRadius")

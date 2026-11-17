@@ -100,6 +100,14 @@ Stage0::Stage0()
     m_settings.playerStartPosition = Vector3(250.0f, 0.0f, 400.0f);
     m_settings.exitPosition = m_settings.playerStartPosition;
     m_settings.exitRadius = 0.0f;
+
+    // Three south-edge strips and one east-edge strip border playable land.
+    m_settings.boundaryWallSpans = {
+        { Vector3(-300.0f, 0.0f, 500.0f), 0.0f, 200.0f },
+        { Vector3(0.0f, 0.0f, 500.0f), 0.0f, 200.0f },
+        { Vector3(250.0f, 0.0f, 500.0f), 0.0f, 200.0f },
+        { Vector3(500.0f, 0.0f, 150.0f), PI * 0.5f, 600.0f }
+    };
     m_settings.collectibles = {
         Vector3(-150.0f, RAISED_HEIGHT, -300.0f), // Upper raised plateau
         Vector3(-300.0f, 0.0f, 100.0f),

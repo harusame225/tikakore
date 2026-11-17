@@ -14,6 +14,13 @@ struct FixedWallSettings
     float depth{};
 };
 
+struct BoundaryWallSpan
+{
+    Vector3 position{};
+    float rotationY{};
+    float width{};
+};
+
 struct BreakableWallSettings
 {
     Vector3 position{};
@@ -96,7 +103,17 @@ struct StageSettings
     std::vector<RaisedFloorArea> raisedFloorAreas{};
     std::vector<BridgePuzzleSettings> bridgePuzzles{};
     std::vector<PressureGateSettings> pressureGates{};
+    std::vector<BoundaryWallSpan> boundaryWallSpans{}; // Empty uses the standard perimeter.
 };
+
+inline float stageAimSurfaceHeight(const StageSettings& settings,
+    const Vector3& position, float fieldHeight)
+{
+    for (const auto& area : settings.raisedFloorAreas)
+        if (area.contains(position))
+            fieldHeight = std::max(fieldHeight, area.height);
+    return fieldHeight;
+}
 
 // Preserve elevation only while an object is actually on a raised top.
 // The flat field still supplies the ordinary ground height.
@@ -148,6 +165,7 @@ inline StageSettings reflectStageSettings(StageSettings settings, StageReflectio
         // 矩形の向きは180度周期。片軸の反転では斜めの壁の傾きも反転する。
         if (singleAxis) wall.rotationY = -wall.rotationY;
     };
+    for (auto& wall : settings.boundaryWallSpans) reflectWall(wall);
     for (auto& wall : settings.fixedWalls) reflectWall(wall);
     for (auto& wall : settings.breakableWalls) reflectWall(wall);
     const auto reflectPositions = [&](auto& positions)

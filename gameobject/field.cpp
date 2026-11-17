@@ -14,6 +14,7 @@
 namespace
 {
     constexpr float FLOOR_DRAW_OFFSET = 0.2f;
+    constexpr float RAISED_FLOOR_BRIGHTNESS = 0.9f;
 
     class RaisedFloorMesh : public CMesh
     {
@@ -99,7 +100,7 @@ void field::setRaisedFloorAreas(std::span<const RaisedFloorArea> areas)
             { left, topY, nearZ }, { right, topY, nearZ },
             { right, topY, farZ }, { left, topY, farZ }
         } };
-        mesh.addFace(top, 1.0f);
+        mesh.addFace(top, RAISED_FLOOR_BRIGHTNESS);
 
         // Sample just inside the raised tile so the adjacent abyss never masks a riser.
         constexpr float inset = 0.01f;
@@ -112,7 +113,7 @@ void field::setRaisedFloorAreas(std::span<const RaisedFloorArea> areas)
             const auto& b = top[(i + 1) % top.size()];
             // Keep the floor material and darken the vertical faces to show the step.
             mesh.addFace({ Vector3(a.x, 0.0f, a.z), Vector3(b.x, 0.0f, b.z), b, a },
-                0.8f, insetBySide[i]);
+                RAISED_FLOOR_BRIGHTNESS * 0.8f, insetBySide[i]);
         }
     }
     m_raisedFloorRenderer = std::make_unique<CMeshRenderer>();

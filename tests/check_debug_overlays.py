@@ -8,6 +8,7 @@ from enemy_test_support import block
 root = Path(__file__).resolve().parent.parent
 scene = (root / 'scene/WallScene.cpp').read_text(encoding='utf-8-sig')
 header = (root / 'scene/WallScene.h').read_text(encoding='utf-8-sig')
+stage_header = (root / 'scene/Stage.h').read_text(encoding='utf-8-sig')
 draw = block(scene, 'void WallScene::draw(')
 assert 'drawDebugOverlays();' in draw
 assert 'drawDebugOverlaySettings();' in block(scene, 'void WallScene::drawDebugUI(')
@@ -114,7 +115,7 @@ struct wall : Object {
     int getEquation() const { return 0; }
 };
 struct PressureGateSettings { int fixedWallSlot{}; };
-struct RaisedFloorArea { Vector3 center{}; float width{}, depth{}, height{}; };
+RAISED_FLOOR_AREA
 struct StageSettings {
     std::vector<PressureGateSettings> pressureGates;
     std::vector<RaisedFloorArea> raisedFloorAreas;
@@ -301,6 +302,15 @@ int main() {
     scene.m_throwingFollowerIndex = 0;
     drawOverlays(scene);
     assert(Segment::draws.size() == 31 && spheres.size() == 1 && spheres[0].center.x == 50);
+    scene.m_stageSettings.raisedFloorAreas.push_back({{30,0,0}, 280, 280, 28});
+    scene.m_committedThrowAim.y = 28;
+    scene.m_isRecallAiming = true;
+    drawOverlays(scene);
+    assert(near(spheres[0].center.y, 28 + player::getThrowSettings().guideHeightOffset));
+    assert(near(Segment::draws[30].from.y, 29.5f));
+    scene.m_stageSettings.raisedFloorAreas.clear();
+    scene.m_isRecallAiming = false;
+    scene.m_committedThrowAim.y = 0;
 
     click(scene, "固定壁/1/object/接触時の色");
     wallsDrawn.clear();
@@ -335,7 +345,8 @@ for name in ('LONG_RECALL_EXPAND_TIME_MS', 'LONG_RECALL_MIN_RADIUS_MULTIPLIER', 
              'MAP_FIXED_WALL_COLOR', 'MAP_BREAKABLE_WALL_COLOR', 'MAP_WALL_CONTACT_COLOR'):
     params.append(next(line.strip().split(';')[0] + ';' for line in scene.splitlines()
                        if name in line and line.strip().startswith(('constexpr ', 'const Color '))))
-methods = '\n'.join(params) + '\n' + methods
+methods = '\n'.join(params) + '\n' + block(stage_header, 'inline float stageAimSurfaceHeight(') + '\n' + methods
+stubs = stubs.replace('RAISED_FLOOR_AREA', block(stage_header, 'struct RaisedFloorArea') + ';')
 methods += '\nvoid WallScene::drawWallModels() {\n' + block(draw, 'for (int wallIndex = 0; wallIndex < WALLNUM;') + '\n}\n'
 
 with tempfile.TemporaryDirectory(prefix='debug-overlays-') as temp:

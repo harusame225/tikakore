@@ -521,153 +521,75 @@ namespace {
 		float horizontalSpeed,
 		float verticalSpeed,
 		float gravity,
-		float launchHeight)
+		float launchHeightAboveTarget)
 	{
 		const float safeHorizontalSpeed =
 			std::max(horizontalSpeed, 0.0f);
 		const float safeVerticalSpeed =
 			std::max(verticalSpeed, 0.0f);
 		const float safeGravity = std::max(gravity, 0.0001f);
-		const float safeLaunchHeight =
-			std::max(launchHeight, 0.0f);
 
 		// 更新順が「位置へ速度を加算→重力を減算」なので、
 		// 半フレーム分の重力を足した二次方程式で飛行時間を近似する。
 		const float adjustedVerticalSpeed =
 			safeVerticalSpeed + safeGravity * 0.5f;
+		const float discriminant = adjustedVerticalSpeed * adjustedVerticalSpeed +
+			2.0f * safeGravity * launchHeightAboveTarget;
+		if (discriminant < 0.0f) return 0.0f;
 		const float flightFrameCount =
-			(adjustedVerticalSpeed +
-				std::sqrt(
-					adjustedVerticalSpeed * adjustedVerticalSpeed +
-					2.0f * safeGravity * safeLaunchHeight)) /
-			safeGravity;
+			(adjustedVerticalSpeed + std::sqrt(discriminant)) / safeGravity;
 
 		return safeHorizontalSpeed * flightFrameCount;
 	}
 
-	// マウスの画面座標から、プレイヤーと同じ高さの水平面上の位置を求める。
-	bool calculateMouseGroundPosition(
-		const CInputManager& input,
-		const Camera& camera,
-		float groundHeight,
-		Vector3& resultPosition)
-	{
-		const float viewportWidth =
-			static_cast<float>(Application::GetWidth());
-		const float viewportHeight =
-			static_cast<float>(Application::GetHeight());
+    // Pick the nearest floor or raised top in front of the camera.
+    bool intersectStageAimSurface(const StageSettings& stage, const Vector3& origin,
+        const Vector3& direction, float groundHeight, Vector3& resultPosition)
+    {
+        if (std::abs(direction.y) < 0.0001f) return false;
+        const float noIntersection = (std::numeric_limits<float>::max)();
+        float nearest = noIntersection;
+        const auto consider = [&](float height, const RaisedFloorArea* area)
+        {
+            const float distance = (height - origin.y) / direction.y;
+            if (distance < 0.0f || distance >= nearest) return;
+            Vector3 position = origin + direction * distance;
+            if (area && !area->contains(position)) return;
+            position.y = height;
+            nearest = distance;
+            resultPosition = position;
+        };
+        consider(groundHeight, nullptr);
+        if (direction.y < 0.0f)
+            for (const auto& area : stage.raisedFloorAreas)
+                consider(area.height, &area);
+        return nearest < noIntersection;
+    }
 
-		if (viewportWidth <= 1.0f || viewportHeight <= 1.0f)
-		{
-			return false;
-		}
+    bool calculateMouseAimPosition(const CInputManager& input, const Camera& camera,
+        const StageSettings& stage, float groundHeight, Vector3& resultPosition)
+    {
+        const float width = static_cast<float>(Application::GetWidth());
+        const float height = static_cast<float>(Application::GetHeight());
+        if (width <= 1.0f || height <= 1.0f) return false;
 
-		const float mouseX = std::clamp(
-			static_cast<float>(input.GetMouseX()),
-			0.0f,
-			viewportWidth - 1.0f);
-		const float mouseY = std::clamp(
-			static_cast<float>(input.GetMouseY()),
-			0.0f,
-			viewportHeight - 1.0f);
-
-		const Vector3 cameraPosition = camera.GetPosition();
-		const Vector3 cameraLookat = camera.GetLookat();
-		const Vector3 cameraUp = camera.GetUP();
-
-		const DirectX::XMMATRIX viewMatrix =
-			DirectX::XMMatrixLookAtLH(
-				DirectX::XMVectorSet(
-					cameraPosition.x,
-					cameraPosition.y,
-					cameraPosition.z,
-					1.0f),
-				DirectX::XMVectorSet(
-					cameraLookat.x,
-					cameraLookat.y,
-					cameraLookat.z,
-					1.0f),
-				DirectX::XMVectorSet(
-					cameraUp.x,
-					cameraUp.y,
-					cameraUp.z,
-					0.0f));
-		const DirectX::XMMATRIX projectionMatrix =
-			DirectX::XMMatrixPerspectiveFovLH(
-				DirectX::XMConvertToRadians(45.0f),
-				viewportWidth / viewportHeight,
-				1.0f,
-				10000.0f);
-		const DirectX::XMMATRIX worldMatrix =
-			DirectX::XMMatrixIdentity();
-
-		const DirectX::XMVECTOR nearWorldVector =
-			DirectX::XMVector3Unproject(
-				DirectX::XMVectorSet(mouseX, mouseY, 0.0f, 1.0f),
-				0.0f,
-				0.0f,
-				viewportWidth,
-				viewportHeight,
-				0.0f,
-				1.0f,
-				projectionMatrix,
-				viewMatrix,
-				worldMatrix);
-		const DirectX::XMVECTOR farWorldVector =
-			DirectX::XMVector3Unproject(
-				DirectX::XMVectorSet(mouseX, mouseY, 1.0f, 1.0f),
-				0.0f,
-				0.0f,
-				viewportWidth,
-				viewportHeight,
-				0.0f,
-				1.0f,
-				projectionMatrix,
-				viewMatrix,
-				worldMatrix);
-
-		DirectX::XMFLOAT3 nearWorldData{};
-		DirectX::XMFLOAT3 farWorldData{};
-		DirectX::XMStoreFloat3(&nearWorldData, nearWorldVector);
-		DirectX::XMStoreFloat3(&farWorldData, farWorldVector);
-
-		const Vector3 nearWorld(
-			nearWorldData.x,
-			nearWorldData.y,
-			nearWorldData.z);
-		const Vector3 farWorld(
-			farWorldData.x,
-			farWorldData.y,
-			farWorldData.z);
-		Vector3 rayDirection = farWorld - nearWorld;
-		const float rayLength = std::sqrt(
-			rayDirection.x * rayDirection.x +
-			rayDirection.y * rayDirection.y +
-			rayDirection.z * rayDirection.z);
-
-		if (rayLength <= 0.0001f)
-		{
-			return false;
-		}
-
-		rayDirection = rayDirection * (1.0f / rayLength);
-		if (std::fabs(rayDirection.y) <= 0.0001f)
-		{
-			return false;
-		}
-
-		const float intersectionDistance =
-			(groundHeight - nearWorld.y) / rayDirection.y;
-		if (intersectionDistance < 0.0f)
-		{
-			return false;
-		}
-
-		resultPosition =
-			nearWorld + rayDirection * intersectionDistance;
-		resultPosition.y = groundHeight;
-		return true;
-	}
+        const float mouseX = std::clamp(static_cast<float>(input.GetMouseX()), 0.0f, width - 1.0f);
+        const float mouseY = std::clamp(static_cast<float>(input.GetMouseY()), 0.0f, height - 1.0f);
+        const Matrix4x4 view = camera.GetViewMatrix();
+        const Matrix4x4 projection = camera.GetProjMatrix();
+        const auto unproject = [&](float depth)
+        {
+            Vector3 position;
+            DirectX::XMStoreFloat3(&position, DirectX::XMVector3Unproject(
+                DirectX::XMVectorSet(mouseX, mouseY, depth, 1.0f),
+                0.0f, 0.0f, width, height, 0.0f, 1.0f,
+                projection, view, Matrix4x4::Identity));
+            return position;
+        };
+        const Vector3 nearPosition = unproject(0.0f);
+        return intersectStageAimSurface(stage, nearPosition,
+            unproject(1.0f) - nearPosition, groundHeight, resultPosition);
+    }
 
 	// 高速で投げた球が薄い壁を1フレームで飛び越えないよう、
 	// 移動経路を球の半径より短い間隔に分けて最初の衝突まで進める。
@@ -1871,42 +1793,26 @@ void WallScene::update(uint64_t deltatime)
 		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_RIGHT) ||
 			gameplayInput.IsMousePressed(CInputManager::MOUSE_RIGHT));
 
-	const float maximumThrowDistance = launchRadius * throwSettings.launchOffsetRadiusMultiplier +
-		calculateMaximumThrowDistance(throwSettings.throwHorizontalSpeed, throwSettings.throwVerticalSpeed,
-			throwSettings.throwGravity, defaultLaunchHeight);
+    const auto throwReachAtHeight = [&](float landingHeight)
+    {
+        return launchRadius * throwSettings.launchOffsetRadiusMultiplier +
+            calculateMaximumThrowDistance(throwSettings.throwHorizontalSpeed, throwSettings.throwVerticalSpeed,
+                throwSettings.throwGravity, currentPlayerPosition.y + defaultLaunchHeight - landingHeight);
+    };
+    const float maximumThrowDistance = throwReachAtHeight(currentPlayerPosition.y);
+    Vector3 cursorSurface;
+    const bool hasCursorSurface = isGameplayMouseInput &&
+        calculateMouseAimPosition(gameplayInput, m_camera, m_stageSettings, currentPlayerPosition.y, cursorSurface);
+    const auto limitAimDistance = [&](const Vector3& aim, float maximumDistance)
+    {
+        const Vector3 offset = aim - currentPlayerPosition;
+        Vector3 point = currentPlayerPosition + normalizeXZ(offset) * std::min(lengthXZ(offset), maximumDistance);
+        point.y = stageAimSurfaceHeight(m_stageSettings, point, m_field->GetHeight2(point));
+        return point;
+    };
 
-	// 青い遠距離呼び戻しサークルの中心をマウス位置へ合わせる。
-	// プレイヤーから中心までの距離は、投擲ガイドと同じ最大距離に制限する。
-	m_recallAimPosition = currentPlayerPosition;
-	if (m_isRecallAiming)
-	{
-		Vector3 mouseGroundPosition;
-		if (calculateMouseGroundPosition(
-			gameplayInput,
-			m_camera,
-			currentPlayerPosition.y,
-			mouseGroundPosition))
-		{
-			Vector3 playerToRecall =
-				mouseGroundPosition - currentPlayerPosition;
-			playerToRecall.y = 0.0f;
-			const float requestedDistance = lengthXZ(playerToRecall);
-			const float limitedDistance = std::min(
-				requestedDistance,
-				maximumThrowDistance);
-			const Vector3 recallDirection = normalizeXZ(playerToRecall);
-
-			if (lengthXZ(recallDirection) > 0.0001f)
-			{
-				m_recallAimPosition =
-					currentPlayerPosition +
-					recallDirection * limitedDistance;
-			}
-		}
-
-		m_recallAimPosition.y =
-			m_field->GetHeight2(m_recallAimPosition);
-	}
+    m_recallAimPosition = m_isRecallAiming && hasCursorSurface
+        ? limitAimDistance(cursorSurface, maximumThrowDistance) : currentPlayerPosition;
 
 	// 左ボタンを押した瞬間に、範囲内の追従車から最も近い1台を固定する。
 	if (gameplayInput.IsMouseTriggered(CInputManager::MOUSE_LEFT) &&
@@ -1961,35 +1867,14 @@ void WallScene::update(uint64_t deltatime)
 		}
 	}
 
-	// 未押下時も投擲ガイドを表示できるよう、マウスが示す地面上の位置を常時更新する。
-	if (isGameplayMouseInput)
-	{
-		const Vector3 playerForward = playerBackDirection * -1.0f;
-
-		// マウス位置を取得できない場合は、プレイヤー正面の最大距離を表示する。
-		m_throwAimPosition =
-			currentPlayerPosition + playerForward * maximumThrowDistance;
-		m_throwAimPosition.y =
-			m_field->GetHeight2(m_throwAimPosition);
-
-		Vector3 mouseGroundPosition;
-		if (calculateMouseGroundPosition(
-			gameplayInput,
-			m_camera,
-			currentPlayerPosition.y,
-			mouseGroundPosition))
-		{
-			const Vector3 playerToAim = mouseGroundPosition - currentPlayerPosition;
-			const float requestedDistance = lengthXZ(playerToAim);
-			const float limitedDistance = std::min(
-				requestedDistance,
-				maximumThrowDistance);
-			m_throwAimPosition =
-				currentPlayerPosition + normalizeXZ(playerToAim) * limitedDistance;
-			m_throwAimPosition.y =
-				m_field->GetHeight2(m_throwAimPosition);
-		}
-	}
+    // The throw marker stays visible before the left button is pressed.
+    if (isGameplayMouseInput)
+    {
+        const Vector3 aim = hasCursorSurface ? cursorSurface :
+            currentPlayerPosition - playerBackDirection * maximumThrowDistance;
+        m_throwAimPosition = limitAimDistance(aim, maximumThrowDistance);
+        m_throwAimPosition = limitAimDistance(m_throwAimPosition, throwReachAtHeight(m_throwAimPosition.y));
+    }
 
 	// 左ボタンを離した時点の照準を記録し、右手の振り出しを始める。
 	const int releasedFollowerIndex = updateFollowerThrow(deltatime,
@@ -3344,7 +3229,8 @@ void WallScene::drawPauseMenu()
 
 namespace
 {
-	void drawGroundCircle(field& ground, const Vector3& center, float radius, const Color& color,
+	void drawGroundCircle(field& ground, const StageSettings& stage, const Vector3& center,
+		float radius, const Color& color,
 		int segments = 30, float lineWidth = 4.0f, float heightOffset = 1.5f)
 	{
 		if (radius <= 0.0f) return;
@@ -3353,7 +3239,7 @@ namespace
 		{
 			const float angle = PI * 2.0f * segment / count;
 			Vector3 point = center + Vector3(std::cos(angle), 0.0f, std::sin(angle)) * radius;
-			point.y = ground.GetHeight2(point) + heightOffset;
+			point.y = stageAimSurfaceHeight(stage, point, ground.GetHeight2(point)) + heightOffset;
 			return point;
 		};
 		Vector3 from = pointAt(0);
@@ -3578,7 +3464,7 @@ void WallScene::draw(uint64_t deltatime)
 	}
 
 	// 自陣の目印。
-	drawGroundCircle(*m_field, m_playerRespawnPosition,
+	drawGroundCircle(*m_field, m_stageSettings, m_playerRespawnPosition,
 		player::getThrowSelectionRadius() * BASE_CIRCLE_RADIUS_MULTIPLIER,
 		Color(1.0f, 1.0f, 1.0f, 0.95f));
 
@@ -3768,13 +3654,13 @@ void WallScene::drawDebugOverlays()
 			center.x, center.y, center.z);
 	}
 	if (m_debugOverlays.throwRange)
-		drawGroundCircle(*m_field, playerPosition, throwRadius, Color(1.0f, 0.0f, 0.0f, 0.9f));
+		drawGroundCircle(*m_field, m_stageSettings, playerPosition, throwRadius, Color(1.0f, 0.0f, 0.0f, 0.9f));
 	if (m_debugOverlays.recallRange && m_isRecallAiming)
 	{
 		const uint32_t holdTime = CInputManager::GetInstance().GetMouseHoldTime(CInputManager::MOUSE_RIGHT);
 		const float radius = calculateExpandingRecallRadius(holdTime,
 			m_carLocalSphere.radius * LONG_RECALL_MIN_RADIUS_MULTIPLIER, throwRadius * LONG_RECALL_RADIUS_MULTIPLIER);
-		drawGroundCircle(*m_field, m_recallAimPosition, radius, Color(0.0f, 0.65f, 1.0f, 0.9f));
+		drawGroundCircle(*m_field, m_stageSettings, m_recallAimPosition, radius, Color(0.0f, 0.65f, 1.0f, 0.9f));
 	}
 	if (m_debugOverlays.throwAim)
 	{
@@ -3783,7 +3669,7 @@ void WallScene::drawDebugOverlays()
 		aimStart.y += throwSettings.guideHeightOffset;
 		// 振りかぶり中は、左クリックを離した時点の照準を表示する。
 		Vector3 aimMarker = m_throwingFollowerIndex >= 0 ? m_committedThrowAim : m_throwAimPosition;
-		aimMarker.y = m_field->GetHeight2(aimMarker) + throwSettings.guideHeightOffset;
+		aimMarker.y += throwSettings.guideHeightOffset;
 		Segment aimLine(aimStart, aimMarker);
 		aimLine.SetWidth(std::max(throwSettings.guideLineWidth, 1));
 		aimLine.Draw(Matrix4x4::Identity, throwSettings.guideLineColor);
@@ -3806,10 +3692,10 @@ void WallScene::drawDebugOverlays()
 		if (overlays.collision) drawCollisionSphere(sphere, Color(0.25f, 0.9f, 1.0f, 0.5f));
 		const auto& settings = target.settings();
 		if (overlays.vision)
-			drawGroundCircle(*m_field, sphere.center, target.visionRange(), settings.visionColor,
+			drawGroundCircle(*m_field, m_stageSettings, sphere.center, target.visionRange(), settings.visionColor,
 				settings.visionSegments, settings.visionLineWidth, settings.visionHeightOffset);
 		if (overlays.attack)
-			drawGroundCircle(*m_field, sphere.center, target.attackSettings().range, attackColor,
+			drawGroundCircle(*m_field, m_stageSettings, sphere.center, target.attackSettings().range, attackColor,
 				settings.visionSegments, settings.visionLineWidth, settings.visionHeightOffset);
 	};
 	for (size_t i = 0; i < m_enemies.size(); ++i)
@@ -3834,7 +3720,7 @@ void WallScene::drawDebugOverlays()
 			drawCollisionSphere(transformBSphere(getCollectibleLocalSphere(*item, m_localbscollectible, m_carLocalSphere),
 				pose), Color(1.0f, 0.9f, 0.0f, 0.5f));
 		if (overlays.connection && item->isAcceptingFollowers())
-			drawGroundCircle(*m_field, pose.pos,
+			drawGroundCircle(*m_field, m_stageSettings, pose.pos,
 				m_carLocalSphere.radius * CollectibleItem::getSettings().connectionRadiusMultiplier,
 				Color(1.0f, 0.9f, 0.0f, 0.95f));
 	}
@@ -4033,7 +3919,6 @@ int WallScene::updateFollowerThrow(uint64_t deltatime, float distanceMoved,
 			thrownCarSrt.pos = resolveThrowLaunchPosition(walldatas, m_carLocalSphere, currentPlayerPosition,
 				releasePosition, followerSettings.followerScale);
 		}
-		const float launchHeight = thrownCarSrt.pos.y - m_field->GetHeight2(thrownCarSrt.pos);
 		const Vector3 flightOffset = m_committedThrowAim - thrownCarSrt.pos;
 		// 近すぎる照準では手から離した車をプレイヤー側へ逆向きに飛ばさない。
 		const bool aimInFrontOfHand = flightOffset.x * throwAimOffset.x + flightOffset.z * throwAimOffset.z > 0.0f;
@@ -4042,7 +3927,7 @@ int WallScene::updateFollowerThrow(uint64_t deltatime, float distanceMoved,
 		// 手の高さで滞空時間が変わるので、水平初速を調整して照準に合わせる。
 		const float maximumFlightDistance = calculateMaximumThrowDistance(
 			throwSettings.throwHorizontalSpeed, throwSettings.throwVerticalSpeed,
-			throwSettings.throwGravity, launchHeight);
+			throwSettings.throwGravity, -flightOffset.y);
 		const float distanceRate = maximumFlightDistance > 0.0001f
 			? std::clamp(flightDistance / maximumFlightDistance, 0.0f, 1.0f) : 0.0f;
 
@@ -4973,10 +4858,12 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	playerStartSrt.pos = m_playerRespawnPosition;
 	m_player->setSRT(playerStartSrt);
 
+    const auto& boundarySpans = stageSettings.boundaryWallSpans;
 	const bool useBoundaryWalls = m_stageNumber != 1 && m_stageNumber != 5;
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
-		if (wcnt < BOUNDARY_WALL_COUNT && !useBoundaryWalls)
+		if (wcnt < BOUNDARY_WALL_COUNT && (!useBoundaryWalls ||
+            (!boundarySpans.empty() && static_cast<size_t>(wcnt) >= boundarySpans.size())))
 		{
 			m_walls[wcnt].reset();
 			continue;
@@ -4989,7 +4876,15 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		wallSrt.rot.y = 0.0f;
 		float wallHeight = BOUNDARY_WALL_HEIGHT;
 
-		if (wcnt < BOUNDARY_WALL_COUNT)
+        if (wcnt < BOUNDARY_WALL_COUNT && !boundarySpans.empty())
+        {
+            const auto& span = boundarySpans[wcnt];
+            wallSrt.pos = span.position;
+            wallSrt.pos.y = BOUNDARY_WALL_CENTER_Y;
+            wallSrt.rot.y = span.rotationY;
+            m_walls[wcnt]->setwidth(span.width);
+        }
+		else if (wcnt < BOUNDARY_WALL_COUNT)
 		{
 			switch (wcnt)
 			{
