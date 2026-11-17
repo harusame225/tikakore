@@ -712,8 +712,8 @@ namespace {
 			{
 				const auto& wall = hit.walldata;
 				const float verticalTravel = (stepIndex + 1) * stepMove.y;
-				return wall.breakableSlot < 0 ||
-					feetY + verticalTravel < wallTopY(wall.pos.y, wall.height) - 0.0001f;
+                return feetY + verticalTravel <
+                    wallTopY(wall.pos.y, wall.height) - 0.0001f;
 			});
 			if (collision != collisions.end())
 			{
@@ -2645,17 +2645,40 @@ void WallScene::update(uint64_t deltatime)
 			const Vector3 flightMove = followerState.throwVelocity * frameScale;
 			const Vector3 horizontalMove(flightMove.x, 0.0f, flightMove.z);
 			const auto landing = findWallTopLanding(walldatas, followerSrt.pos, flightMove);
+
+            // A thrown car may land on a raised dark-green floor only when
+            // crossing its top while descending, not simply when its XZ
+            // moves under it. Limit the sweep to that exact crossing.
+            float raisedLandingFraction = 1.0f;
+            float raisedLandingHeight = -1.0f;
+            if (m_stageNumber == 0 && flightMove.y < -0.0001f)
+                for (const auto& raised : m_stageSettings.raisedFloorAreas)
+                {
+                    if (followerSrt.pos.y < raised.height ||
+                        followerSrt.pos.y + flightMove.y > raised.height) continue;
+                    const float fraction =
+                        (raised.height - followerSrt.pos.y) / flightMove.y;
+                    if (fraction < 0.0f || fraction > raisedLandingFraction) continue;
+                    const Vector3 crossing = followerSrt.pos + flightMove * fraction;
+                    if (std::abs(crossing.x - raised.center.x) >= raised.width * 0.5f ||
+                        std::abs(crossing.z - raised.center.z) >= raised.depth * 0.5f) continue;
+                    raisedLandingFraction = fraction;
+                    raisedLandingHeight = raised.height;
+                }
 			Vector3 resolvedMove(0, 0, 0);
 			WallCollision thrownWallCollision{};
 			const bool hitWall = calculateSweptWallMove(
 				walldatas,
 				followerSphere.radius,
 				followerSphere.center,
-				flightMove * landing.fraction,
+                flightMove * std::min(landing.fraction, raisedLandingFraction),
 				resolvedMove,
 				thrownWallCollision,
 				followerSrt.pos.y);
-			const bool onTop = !hitWall && landing.slot >= 0;
+            const bool landedRaised = !hitWall && raisedLandingHeight >= 0.0f &&
+                raisedLandingFraction <= landing.fraction;
+			const bool onTop = !hitWall && landing.slot >= 0 &&
+                landing.fraction < raisedLandingFraction;
 			const int wallSlot = onTop ? landing.slot : thrownWallCollision.walldata.breakableSlot;
 			if (wallSlot >= 0 && m_breakableWallHealth[wallSlot] > 0.0f &&
 				!followerState.hasDamagedBreakableWallThisThrow[wallSlot])
@@ -2733,9 +2756,21 @@ void WallScene::update(uint64_t deltatime)
 
 			followerSrt.pos.x += resolvedMove.x;
 			followerSrt.pos.z += resolvedMove.z;
-			followerSrt.pos.y += flightMove.y;
-			followerState.throwVelocity.y -=
-				throwSettings.throwGravity * frameScale;
+            followerSrt.pos.y = landedRaised ? raisedLandingHeight :
+                followerSrt.pos.y + flightMove.y;
+            if (landedRaised)
+            {
+                followerState.onRaisedFloor = true;
+                followerState.isThrown = false;
+                followerState.isWaitingForRecall = true;
+                followerState.throwVelocity = Vector3(0.0f, 0.0f, 0.0f);
+                followerState.throwTime = 0.0f;
+            }
+            else
+            {
+			    followerState.throwVelocity.y -=
+				    throwSettings.throwGravity * frameScale;
+            }
 			followerState.throwTime +=
 				static_cast<float>(deltatime) / 1000.0f;
 
@@ -2745,7 +2780,7 @@ void WallScene::update(uint64_t deltatime)
 			const float groundHeight =
 				m_field->GetHeight2(followerSrt.pos);
 
-			if (followerState.throwTime > 0.05f &&
+			if (!landedRaised && followerState.throwTime > 0.05f &&
 				followerSrt.pos.y <= groundHeight)
 			{
 				followerSrt.pos.y = groundHeight;
