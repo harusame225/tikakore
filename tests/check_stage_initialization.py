@@ -433,11 +433,14 @@ void checkSealedFloorAndCasualties() {
     scene.m_isAimingThrow = true;
 
     scene.removeFollowersOnBlackFloor();
-    assert(scene.getLivingFollowerCount() == 18 && !scene.m_followerCars[0] && !scene.m_followerCars[1]);
+    // Airborne followers survive over the void; the grounded sealed-room car dies.
+    assert(scene.getLivingFollowerCount() == 19 && !scene.m_followerCars[0] && scene.m_followerCars[1]);
     assert(scene.m_followerCars[2] && scene.m_collectibleItems[0]->getAttachedFollowerCount() == 0);
     assert(scene.m_aimedFollowerIndex == -1 && !scene.m_isAimingThrow);
-    assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers() == 2);
+    assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers() == 1);
+    placeFollower(1, {510, 0, 0}); // The thrown car finally touches the void.
     scene.removeFollowersOnBlackFloor();
+    assert(scene.getLivingFollowerCount() == 18 && !scene.m_followerCars[1]);
     assert(scene.m_deliveryRewardNotice.followers() == 2);
 
     assert(scene.startStage(0));
@@ -931,27 +934,31 @@ void checkStage0Puzzles() {
     WallScene scene;
     assert(scene.startStage(0));
     assert(scene.m_stageReflection==StageReflection::Original);
-    assert(scene.m_stageSettings.bridgePuzzles.size()==1 &&
-        scene.m_stageSettings.bridgePuzzles[0].id==1);
-    assert(scene.m_stageSettings.bridgePuzzles[0].bridgeTiles.size()==4);
+    assert(scene.m_stageSettings.bridgePuzzles.size()==2);
+    for(int id=1;id<=2;++id) {
+        assert(scene.m_stageSettings.bridgePuzzles[id-1].id==id);
+        assert(scene.m_stageSettings.bridgePuzzles[id-1].bridgeTiles.size()==4);
+    }
+    assert(scene.m_stageSettings.raisedFloorAreas.size()==3);
+    assert(scene.m_stageSettings.breakableWalls.size()==2);
+    assert(scene.m_stageSettings.collectibles.size()==4);
+    assert(scene.m_stageSettings.fixedWalls.size()==27); // 23 black rectangles + 3 raised + 1 gate
     assert(scene.m_stageSettings.pressureGates.size()==1 &&
         scene.m_stageSettings.pressureGates[0].id==1);
     assert(scene.m_stageSettings.pressureGates[0].requiredFollowers==5);
-    assert(scene.m_stageSettings.fixedWalls.size()==16);
-
-    // Exact 50x50 image mapping. The two brown tiles are a movable gate,
-    // and only '#' tiles must be solid fixed black walls.
+    // Map legend: # fixed wall, H raised, S breakable, P board pile,
+    // B unbuilt bridge, T pressure gate/switch.
     const std::array<const char*,20> mapRows = {
         "....................", "....................",
-        "....................", "....................",
-        "....................", "....................",
-        "....................", "....................",
-        "....................", ".######.............",
-        ".#GGGG#######.......", ".#GGGG##GGGG#.......",
-        ".#GGGG##GGGG#.......", ".#GGGG##GGGG#.......",
-        ".##BB###GGGG#.......", ".##BB####TT#######..",
-        ".#GGGG##GGGG#GGGG#..", ".#GGGGGGGGGGGGGGG#..",
-        ".#GGGGGGGGGGGGGGG#..", ".#BGGG##GGGT#GGGG#.."
+        "..#######...........", "..#GPHHH#...........",
+        "..#GGHHH#...........", "..#BB#HH#...........",
+        "..#BB#HH############", "..#GGGGGGGGGGGGGGGGG",
+        "..#GGGGGGGGGGGGGGGGG", ".##SS####GG#######GG",
+        ".#GGGG###SS##....#GG", ".#GGGG##GGGG#....#GG",
+        ".#GGGG##GGGG######GG", ".#GGGG##GGGG##HH##GG",
+        ".##BB###GGGG##HH##GG", ".##BB####TT###GG##GG",
+        ".#GGGG##GGGG#GGGG#GG", ".#GGGGGGGGGGGGGGGGGG",
+        ".#GGGGGGGGGGGGGGGGGG", ".#PGGG##GGGT#GGGG###"
     };
     for(int r=0;r<20;++r) for(int c=0;c<20;++c) {
         const float x=-475.0f+c*50.0f;
@@ -959,6 +966,11 @@ void checkStage0Puzzles() {
         int covering=0;
         for(size_t w=1;w<scene.m_stageSettings.fixedWalls.size();++w) {
             const auto& wall=scene.m_stageSettings.fixedWalls[w];
+            bool platform=false;
+            for(const auto& raised:scene.m_stageSettings.raisedFloorAreas)
+                if(raised.center.x==wall.position.x &&
+                   raised.center.z==wall.position.z) platform=true;
+            if(platform) continue;
             if(std::abs(x-wall.position.x)<wall.width*0.5f &&
                std::abs(z-wall.position.z)<wall.depth*0.5f) ++covering;
         }
@@ -971,14 +983,14 @@ void checkStage0Puzzles() {
     for(const auto& fixed:scene.m_stageSettings.fixedWalls)
         puzzleWalls.push_back({{fixed.position.x,fixed.position.z},
             fixed.rotationY,fixed.width,fixed.depth});
-    const auto& blue=scene.m_stageSettings.bridgePuzzles[0];
-    for(auto [from,to]:std::array<std::pair<Vector3,Vector3>,2>{
-        std::pair{blue.boardPilePosition,blue.deliveryPosition},
-        std::pair{blue.deliveryPosition,blue.boardPilePosition}}) {
-        const auto route=TransportNavigation::Route::plan(
-            {from.x,from.z},{to.x,to.z},10.0f,puzzleWalls);
-        assert(!route.empty());
-    }
+    for(const auto& blue:scene.m_stageSettings.bridgePuzzles)
+        for(auto [from,to]:std::array<std::pair<Vector3,Vector3>,2>{
+            std::pair{blue.boardPilePosition,blue.deliveryPosition},
+            std::pair{blue.deliveryPosition,blue.boardPilePosition}}) {
+            const auto route=TransportNavigation::Route::plan(
+                {from.x,from.z},{to.x,to.z},10.0f,puzzleWalls);
+            assert(!route.empty());
+        }
 
     auto inAbyss=[&](float x,float z) {
         return scene.m_stageFloor.isRestricted({x,z});
@@ -1007,7 +1019,7 @@ void checkStage0Puzzles() {
 
     const auto& plate=scene.m_stageSettings.pressureGates[0];
     auto& gate=*scene.m_walls[WallScene::BOUNDARY_WALL_COUNT];
-    assert(gate.getwidth()==100 && gate.getheight()==80);
+    assert(gate.getwidth()==100 && gate.getheight()==40);
     for(int i=1;i<=5;++i) {
         auto pose=scene.m_followerCars[i]->getSRT();
         pose.pos=plate.switchPosition+Vector3((i-3)*5.0f,0,0);
@@ -1026,7 +1038,7 @@ void checkStage0Puzzles() {
     scene.releaseCombatFollower(1,false);
     scene.updatePressureGates();
     assert(scene.m_pressureGateCounts[0]==4);
-    assert(gate.getwidth()==100 && gate.getheight()==80);
+    assert(gate.getwidth()==100 && gate.getheight()==40);
     std::cout<<"Stage 0 puzzle passed: exact black wall tiles, bridge quarters, cargo and switch attachments.\\n";
 }
 
@@ -1164,7 +1176,8 @@ int main() {
         scene.m_isTopDownCamera=true;scene.updateGameplayCamera(16667);
         assert(camera.walls.empty());
         assert(scene.startStage(0));scene.m_isTopDownCamera=false;scene.updateGameplayCamera(16667);
-        assert(camera.walls.size()==scene.m_stageSettings.fixedWalls.size()); // Pressure gate and black walls.
+        assert(camera.walls.size()==scene.m_stageSettings.fixedWalls.size()+
+            scene.m_stageSettings.breakableWalls.size()); // Gate, platforms and grey barriers.
     }
 
     // Retry the real initializer on every floor and reflection, retaining the floor-entry checkpoint.
@@ -1197,9 +1210,10 @@ int main() {
         assert(dynamic_cast<Stage0*>(test.m_stage.get()));
         assert(test.m_stageNumber==0);
         assert(test.m_enemies.empty() && test.m_chaseEnemies.empty());
-        assert(test.m_collectibleItems.size()==2 && test.m_totalCollectibleItemCount==2);
-        assert(test.m_stageSettings.bridgePuzzles.size()==1 &&
+        assert(test.m_collectibleItems.size()==4 && test.m_totalCollectibleItemCount==4);
+        assert(test.m_stageSettings.bridgePuzzles.size()==2 &&
                test.m_stageSettings.pressureGates.size()==1);
+        assert(test.m_abyssTransportWalls.size()>0);
         assert(test.getLivingFollowerCount()==20 && test.m_followerCarStates.size()==20);
         assert(!test.m_floorIntro.isActive() && !test.m_isRecallAiming);
         assert(!overlays.followers.forIndex(0).collision && overlays.enemies.forIndex(0).attack);
@@ -1207,10 +1221,12 @@ int main() {
         test.m_followerCars[0].reset();assert(test.startStage(0,true));
         assert(test.getLivingFollowerCount()==20);
         sameXZ(test.m_player->getSRT().pos,{250,0,400});
-        assert(test.m_stageSettings.fixedWalls.size()==16); // Gate + 15 black-wall rectangles.
+        assert(test.m_stageSettings.fixedWalls.size()==27); // Gate + 23 fixed black rectangles + 3 platforms.
         for(size_t i=0;i<test.m_walls.size();++i) {
-            const bool active = i>=WallScene::BOUNDARY_WALL_COUNT &&
-                i<WallScene::BOUNDARY_WALL_COUNT+test.m_stageSettings.fixedWalls.size();
+            const bool active = (i>=WallScene::BOUNDARY_WALL_COUNT &&
+                i<WallScene::BOUNDARY_WALL_COUNT+test.m_stageSettings.fixedWalls.size()) ||
+                (i>=WallScene::BREAKABLE_WALL_FIRST_INDEX &&
+                 i<WallScene::BREAKABLE_WALL_FIRST_INDEX+test.m_stageSettings.breakableWalls.size());
             if(active) assert(test.m_walls[i]->getwidth()>0 && test.m_walls[i]->getheight()>0);
             else assert(test.m_walls[i]->getwidth()==0 && test.m_walls[i]->getheight()==0);
         }
@@ -1466,7 +1482,7 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
          "m_walls", "m_breakableWallHealth", "m_enemies", "m_chaseEnemies", "m_enemyChaseRoutes",
          "m_playerEnemyCollisionStates", "m_bossEnemyHealth", "m_bossEnemyDamageBarHealth",
          "m_bossEnemyDamageBarDelay", "m_bossEnemyTargetIndices", "m_collectibleItems",
-         "m_collectibleTransportRoutes", "m_bridgeDeliveredBoards", "m_bridgeReservedBoards",
+         "m_collectibleTransportRoutes", "m_abyssTransportWalls", "m_bridgeDeliveredBoards", "m_bridgeReservedBoards",
           "m_pressureGateCounts", "m_boardRoutes", "m_followerCars", "m_followerCarStates", "m_followerAvoidSides",
          "m_playerWallCollisionStates", "m_isAimingThrow",
          "m_isRecallAiming", "m_aimedFollowerIndex", "m_debugOverlays", "m_stageFloor",

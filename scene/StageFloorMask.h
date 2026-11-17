@@ -84,6 +84,65 @@ public:
         }
     }
 
+    // Convert void tiles into rectangular XZ obstacles for transport routes.
+    // Sampling at 25 units also represents all four quarters of a bridge tile.
+    // Adjacent unsafe cells are merged so the waypoint planner stays small.
+    std::vector<TransportNavigation::Wall> restrictedNavigationWalls(float step = 25.0f) const
+    {
+        std::vector<TransportNavigation::Wall> obstacles;
+        if (m_texels.empty() || m_cellWidth <= 0.0f ||
+            m_cellDepth <= 0.0f || step <= 0.0f) return obstacles;
+        const int columns = static_cast<int>(std::round(2.0f * m_halfWidth / step));
+        const int rows = static_cast<int>(std::round(2.0f * m_halfDepth / step));
+        if (columns <= 0 || rows <= 0) return obstacles;
+        std::vector<uint8_t> blocked(rows * columns, 0);
+        std::vector<uint8_t> consumed(rows * columns, 0);
+        for (int r = 0; r < rows; ++r)
+            for (int c = 0; c < columns; ++c)
+            {
+                const TransportNavigation::Point center{
+                    -m_halfWidth + (c + 0.5f) * step,
+                    -m_halfDepth + (r + 0.5f) * step
+                };
+                blocked[r * columns + c] = isRestricted(center) ? 1 : 0;
+            }
+        for (int r = 0; r < rows; ++r)
+            for (int c = 0; c < columns; ++c)
+            {
+                if (!blocked[r * columns + c] || consumed[r * columns + c]) continue;
+                int maxWidth = columns - c;
+                int bestWidth = 1, bestHeight = 1, bestArea = 0;
+                for (int nextRow = r; nextRow < rows; ++nextRow)
+                {
+                    int available = 0;
+                    for (int nextCol = c; nextCol < c + maxWidth; ++nextCol)
+                    {
+                        const int index = nextRow * columns + nextCol;
+                        if (!blocked[index] || consumed[index]) break;
+                        ++available;
+                    }
+                    maxWidth = available;
+                    if (maxWidth == 0) break;
+                    const int rectangleHeight = nextRow - r + 1;
+                    if (maxWidth * rectangleHeight > bestArea)
+                    {
+                        bestArea = maxWidth * rectangleHeight;
+                        bestWidth = maxWidth;
+                        bestHeight = rectangleHeight;
+                    }
+                }
+                for (int rr = r; rr < r + bestHeight; ++rr)
+                    for (int cc = c; cc < c + bestWidth; ++cc)
+                        consumed[rr * columns + cc] = 1;
+                obstacles.push_back({
+                    { -m_halfWidth + (c + bestWidth * 0.5f) * step,
+                      -m_halfDepth + (r + bestHeight * 0.5f) * step },
+                    0.0f, bestWidth * step, bestHeight * step
+                });
+            }
+        return obstacles;
+    }
+
 	bool isRestricted(TransportNavigation::Point position) const
 	{
 		if (m_cellWidth <= 0.0f || m_cellDepth <= 0.0f) return false;

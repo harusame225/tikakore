@@ -1,5 +1,7 @@
 ﻿#pragma once
 #include <vector>
+#include <algorithm>
+#include <cmath>
 #include "../system/FloorIntro.h"
 #include "../system/commontypes.h"
 
@@ -29,6 +31,16 @@ struct PlayableFloorArea
     Vector3 center{};
     float width{};
     float depth{};
+};
+
+// Raised land can only be reached by throwing followers onto its top.
+// Rendered/collision geometry is also included in the Stage's fixed wall slots.
+struct RaisedFloorArea
+{
+    Vector3 center{};
+    float width{};
+    float depth{};
+    float height{};
 };
 
 struct BridgePuzzleSettings
@@ -67,9 +79,24 @@ struct StageSettings
     std::vector<Vector3> chaseRespawnPositions{};
     std::vector<Vector3> breathEnemies{};
     std::vector<PlayableFloorArea> playableFloorAreas{};
+    std::vector<RaisedFloorArea> raisedFloorAreas{};
     std::vector<BridgePuzzleSettings> bridgePuzzles{};
     std::vector<PressureGateSettings> pressureGates{};
 };
+
+// Preserve elevation only while an object is actually on a raised top.
+// The flat field still supplies the ordinary ground height.
+inline float raisedStageSurfaceHeight(const StageSettings& settings,
+    const Vector3& position, float fieldHeight)
+{
+    if (settings.number == 0)
+        for (const auto& area : settings.raisedFloorAreas)
+            if (position.y >= area.height - 1.0f &&
+                std::abs(position.x - area.center.x) < area.width * 0.5f &&
+                std::abs(position.z - area.center.z) < area.depth * 0.5f)
+                return std::max(fieldHeight, area.height);
+    return fieldHeight;
+}
 
 class Stage
 {
@@ -122,6 +149,8 @@ inline StageSettings reflectStageSettings(StageSettings settings, StageReflectio
     reflectPositions(settings.breathEnemies);
     for (auto& route : settings.wanderRoutes) reflectPositions(route);
     for (auto& area : settings.playableFloorAreas)
+        area.center = reflectStagePosition(area.center, reflection);
+    for (auto& area : settings.raisedFloorAreas)
         area.center = reflectStagePosition(area.center, reflection);
     for (auto& bridge : settings.bridgePuzzles)
     {

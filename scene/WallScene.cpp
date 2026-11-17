@@ -712,8 +712,8 @@ namespace {
 			{
 				const auto& wall = hit.walldata;
 				const float verticalTravel = (stepIndex + 1) * stepMove.y;
-				return wall.breakableSlot < 0 ||
-					feetY + verticalTravel < wallTopY(wall.pos.y, wall.height) - 0.0001f;
+                return feetY + verticalTravel <
+                    wallTopY(wall.pos.y, wall.height) - 0.0001f;
 			});
 			if (collision != collisions.end())
 			{
@@ -2051,7 +2051,7 @@ void WallScene::update(uint64_t deltatime)
 				collectible->getAttachmentPosition(
 					followerIndex,
 					getCollectibleAttachmentRadius(*collectible));
-			followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+            followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos, m_field->GetHeight2(followerSrt.pos));
 			followerSrt.rot = collectible->getSRT().rot;
 			m_followerCars[followerIndex]->setSRT(followerSrt);
 			m_followerCars[followerIndex]->stopMove();
@@ -2246,12 +2246,19 @@ void WallScene::update(uint64_t deltatime)
 	// 必要台数が揃ったアイテムをリスポーン地点へ運び、到着した車を待機状態にする。
 	// 必要台数から最大台数まで、車が1台増えるごとに通常速度から満載速度へ段階的に上げる。
 	std::vector<TransportNavigation::Wall> transportWalls;
-	transportWalls.reserve(walldatas.size());
+    transportWalls.reserve(walldatas.size() + m_abyssTransportWalls.size());
 	for (const auto& wallData : walldatas)
 	{
+        // The dark/void cells are already represented by the merged abyss
+        // rectangles, avoiding duplicate obstacles and waypoint explosion.
+        if (m_stageNumber == 0 &&
+            m_stageFloor.isRestricted({ wallData.pos.x, wallData.pos.z })) continue;
 		transportWalls.push_back({ { wallData.pos.x, wallData.pos.z },
 			wallData.rot.y, wallData.width, wallData.depth });
 	}
+    if (m_stageNumber == 0)
+        transportWalls.insert(transportWalls.end(),
+            m_abyssTransportWalls.begin(), m_abyssTransportWalls.end());
 	m_collectibleTransportRoutes.resize(m_collectibleItems.size());
 	for (size_t collectibleIndex = 0;
 		collectibleIndex < m_collectibleItems.size();
@@ -2306,11 +2313,28 @@ void WallScene::update(uint64_t deltatime)
 			getCollectibleAttachmentRadius(*collectible) +
 				(m_carLocalSphere.radius + lengthXZ(m_carLocalSphere.center)) *
 				followerSettings.followerScale);
-		// 壁が壊れたり配置が変われば経路を再計算する。待機中には移動しない。
+        // A collectible picked up on a plateau can descend from its own
+        // raised top; don't classify that supporting platform as a wall
+        // trapping the object. All actual abysses remain impassable.
+        std::vector<TransportNavigation::Wall> itemWalls = transportWalls;
+        if (m_stageNumber == 0)
+            for (const auto& area : m_stageSettings.raisedFloorAreas)
+                if (transportSrt.pos.y >= area.height - 1.0f &&
+                    std::abs(transportSrt.pos.x - area.center.x) < area.width * 0.5f &&
+                    std::abs(transportSrt.pos.z - area.center.z) < area.depth * 0.5f)
+                    itemWalls.erase(std::remove_if(itemWalls.begin(), itemWalls.end(),
+                        [&area](const TransportNavigation::Wall& wall)
+                        {
+                            return std::abs(wall.center.x - area.center.x) < 0.01f &&
+                                std::abs(wall.center.z - area.center.z) < 0.01f &&
+                                std::abs(wall.width - area.width) < 0.01f &&
+                                std::abs(wall.depth - area.depth) < 0.01f;
+                        }), itemWalls.end());
+
 		const TransportNavigation::Point routeMove = route.nextMove(
 			{ transportSrt.pos.x, transportSrt.pos.z },
 			{ m_playerRespawnPosition.x, m_playerRespawnPosition.z },
-			transportRadius, collectibleTransportMoveDistance, transportWalls);
+            transportRadius, collectibleTransportMoveDistance, itemWalls);
 		const Vector3 resolvedTransportMove(routeMove.x, 0.0f, routeMove.z);
 
 		const bool delivered =
@@ -2319,8 +2343,7 @@ void WallScene::update(uint64_t deltatime)
 				resolvedTransportMove);
 
 		SRT collectibleSrt = collectible->getSRT();
-		collectibleSrt.pos.y =
-			m_field->GetHeight2(collectibleSrt.pos);
+        collectibleSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, collectibleSrt.pos, m_field->GetHeight2(collectibleSrt.pos));
 		collectible->setSRT(collectibleSrt);
 
 		if (!delivered)
@@ -2345,8 +2368,7 @@ void WallScene::update(uint64_t deltatime)
 				collectible->getAttachmentPosition(
 					followerIndex,
 					getCollectibleAttachmentRadius(*collectible));
-			followerSrt.pos.y =
-				m_field->GetHeight2(followerSrt.pos);
+            followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos, m_field->GetHeight2(followerSrt.pos));
 			followerSrt.rot = collectibleSrt.rot;
 			m_followerCars[followerIndex]->setSRT(followerSrt);
 			m_followerCars[followerIndex]->stopMove();
@@ -2445,8 +2467,7 @@ void WallScene::update(uint64_t deltatime)
 					collectible->getAttachmentPosition(
 						followerIndex,
 						getCollectibleAttachmentRadius(*collectible));
-				followerSrt.pos.y =
-					m_field->GetHeight2(followerSrt.pos);
+                followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos, m_field->GetHeight2(followerSrt.pos));
 				followerSrt.rot = collectible->getSRT().rot;
 				follower->setSRT(followerSrt);
 				follower->stopMove();
@@ -2610,17 +2631,40 @@ void WallScene::update(uint64_t deltatime)
 			const Vector3 flightMove = followerState.throwVelocity * frameScale;
 			const Vector3 horizontalMove(flightMove.x, 0.0f, flightMove.z);
 			const auto landing = findWallTopLanding(walldatas, followerSrt.pos, flightMove);
+
+            // A thrown car may land on a raised dark-green floor only when
+            // crossing its top while descending, not simply when its XZ
+            // moves under it. Limit the sweep to that exact crossing.
+            float raisedLandingFraction = 1.0f;
+            float raisedLandingHeight = -1.0f;
+            if (m_stageNumber == 0 && flightMove.y < -0.0001f)
+                for (const auto& raised : m_stageSettings.raisedFloorAreas)
+                {
+                    if (followerSrt.pos.y < raised.height ||
+                        followerSrt.pos.y + flightMove.y > raised.height) continue;
+                    const float fraction =
+                        (raised.height - followerSrt.pos.y) / flightMove.y;
+                    if (fraction < 0.0f || fraction > raisedLandingFraction) continue;
+                    const Vector3 crossing = followerSrt.pos + flightMove * fraction;
+                    if (std::abs(crossing.x - raised.center.x) >= raised.width * 0.5f ||
+                        std::abs(crossing.z - raised.center.z) >= raised.depth * 0.5f) continue;
+                    raisedLandingFraction = fraction;
+                    raisedLandingHeight = raised.height;
+                }
 			Vector3 resolvedMove(0, 0, 0);
 			WallCollision thrownWallCollision{};
 			const bool hitWall = calculateSweptWallMove(
 				walldatas,
 				followerSphere.radius,
 				followerSphere.center,
-				flightMove * landing.fraction,
+                flightMove * std::min(landing.fraction, raisedLandingFraction),
 				resolvedMove,
 				thrownWallCollision,
 				followerSrt.pos.y);
-			const bool onTop = !hitWall && landing.slot >= 0;
+            [[maybe_unused]] const bool landedRaised = !hitWall && raisedLandingHeight >= 0.0f &&
+                raisedLandingFraction <= landing.fraction;
+			const bool onTop = !hitWall && landing.slot >= 0 &&
+                landing.fraction < raisedLandingFraction;
 			const int wallSlot = onTop ? landing.slot : thrownWallCollision.walldata.breakableSlot;
 			if (wallSlot >= 0 && m_breakableWallHealth[wallSlot] > 0.0f &&
 				!followerState.hasDamagedBreakableWallThisThrow[wallSlot])
@@ -2698,9 +2742,21 @@ void WallScene::update(uint64_t deltatime)
 
 			followerSrt.pos.x += resolvedMove.x;
 			followerSrt.pos.z += resolvedMove.z;
-			followerSrt.pos.y += flightMove.y;
-			followerState.throwVelocity.y -=
-				throwSettings.throwGravity * frameScale;
+            followerSrt.pos.y = landedRaised ? raisedLandingHeight :
+                followerSrt.pos.y + flightMove.y;
+            if (landedRaised)
+            {
+                followerState.onRaisedFloor = true;
+                followerState.isThrown = false;
+                followerState.isWaitingForRecall = true;
+                followerState.throwVelocity = Vector3(0.0f, 0.0f, 0.0f);
+                followerState.throwTime = 0.0f;
+            }
+            else
+            {
+			    followerState.throwVelocity.y -=
+				    throwSettings.throwGravity * frameScale;
+            }
 			followerState.throwTime +=
 				static_cast<float>(deltatime) / 1000.0f;
 
@@ -2710,7 +2766,7 @@ void WallScene::update(uint64_t deltatime)
 			const float groundHeight =
 				m_field->GetHeight2(followerSrt.pos);
 
-			if (followerState.throwTime > 0.05f &&
+			if (!landedRaised && followerState.throwTime > 0.05f &&
 				followerSrt.pos.y <= groundHeight)
 			{
 				followerSrt.pos.y = groundHeight;
@@ -2873,8 +2929,11 @@ void WallScene::update(uint64_t deltatime)
 
 		if (followerState.isWaitingForRecall)
 		{
-			// 着地点のXZ座標を保ち、地面の高さだけに合わせてその場で待機する。
-			followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+            // A thrown car stays on the elevated top instead of sinking down.
+            if (followerState.onRaisedFloor)
+                followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos, m_field->GetHeight2(followerSrt.pos));
+            else
+                followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
 			follower->setSRT(followerSrt);
 			follower->stopMove();
 
@@ -3533,11 +3592,21 @@ void WallScene::draw(uint64_t deltatime)
                     return wallIndex == BOUNDARY_WALL_COUNT + gate.fixedWallSlot;
                 });
         const Color gateColor(0.47f, 0.26f, 0.14f, 1.0f);
-        const Color stage0BlackWallColor(0.06f, 0.06f, 0.06f, 1.0f);
+        const Color raisedLandColor(0.19f, 0.40f, 0.16f, 1.0f);
+        const bool raised = m_stageNumber == 0 &&
+            std::any_of(m_stageSettings.raisedFloorAreas.begin(),
+                m_stageSettings.raisedFloorAreas.end(),
+                [&wallData](const RaisedFloorArea& area)
+                {
+                    return std::abs(wallData.pos.x - area.center.x) < 0.01f &&
+                           std::abs(wallData.pos.z - area.center.z) < 0.01f &&
+                           std::abs(wallData.width - area.width) < 0.01f &&
+                           std::abs(wallData.depth - area.depth) < 0.01f;
+                });
 		const Color& color = breakable ? MAP_BREAKABLE_WALL_COLOR
             : isPressureGate ? gateColor
-            : (m_stageNumber == 0 ? stage0BlackWallColor
-               : (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR));
+            : raised ? raisedLandColor
+            : (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
 		drawSolidWall(wallData, color);
 	}
 	Renderer::DisableCulling(true);
@@ -4468,6 +4537,9 @@ void WallScene::removeFollower(size_t followerIndex)
 bool WallScene::removeFollowerOnBlackFloor(size_t followerIndex, const Vector3& position)
 {
 	if (!m_stageFloor.isRestricted({ position.x, position.z })) return false;
+    // Crossing the void in midair must not kill a thrown car. It disappears
+    // only when its body reaches the missing floor's height.
+    if (position.y > m_field->GetHeight2(position) + 0.05f) return false;
 	removeFollower(followerIndex);
 	return true;
 }
@@ -4820,6 +4892,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
                 std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
 	}
 	m_stageSettings = reflectStageSettings(m_stage->getSettings(), m_stageReflection);
+    m_abyssTransportWalls.clear();
     m_bridgeDeliveredBoards.assign(m_stageSettings.bridgePuzzles.size(), 0);
     m_bridgeReservedBoards.assign(m_stageSettings.bridgePuzzles.size(), 0);
     m_pressureGateCounts.assign(m_stageSettings.pressureGates.size(), 0);
@@ -4979,8 +5052,12 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		// Stage 0 keeps only explicitly configured gate walls.
         if (m_stageNumber == 0 &&
             (wcnt < BOUNDARY_WALL_COUNT ||
-             wcnt >= BOUNDARY_WALL_COUNT + static_cast<int>(stageSettings.fixedWalls.size())))
+             (wcnt >= BOUNDARY_WALL_COUNT + static_cast<int>(stageSettings.fixedWalls.size()) &&
+              wcnt < BREAKABLE_WALL_FIRST_INDEX) ||
+             wcnt >= BREAKABLE_WALL_FIRST_INDEX +
+                static_cast<int>(stageSettings.breakableWalls.size())))
         {
+            // Keep both actual grey destructible walls active on Stage 0.
             wallHeight = 0.0f;
             m_walls[wcnt]->setwidth(0.0f);
         }
@@ -5090,7 +5167,8 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		++collectibleIndex)
 	{
 		Vector3 spawnPosition = stageSettings.collectibles[collectibleIndex];
-		spawnPosition.y = m_field->GetHeight2(spawnPosition);
+        // Stage 0 uses a meaningful authored Y for elevated collectibles.
+        spawnPosition.y = std::max(spawnPosition.y, m_field->GetHeight2(spawnPosition));
 		auto collectible =
 			std::make_unique<CollectibleItem>(this);
 		collectible->init();
@@ -5176,11 +5254,13 @@ void WallScene::rebuildStageFloor()
             }
         }
         m_stageFloor.rebuildFromAreas(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z, safeAreas);
+        m_abyssTransportWalls = m_stageFloor.restrictedNavigationWalls(25.0f);
     }
     else
     {
         m_stageFloor.rebuild(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z,
             { m_playerRespawnPosition.x, m_playerRespawnPosition.z }, fixedWalls);
+        m_abyssTransportWalls.clear();
     }
 	if (!m_field->setSealedFloorMask(m_stageFloor.texels(), StageFloorMask::RESOLUTION, StageFloorMask::RESOLUTION))
 		m_stageFloor.clearInteriorMask();
