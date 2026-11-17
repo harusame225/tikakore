@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include "Stage.h"
 
-// 障害物のないテスト用マップ。中央の自陣・20台・ブレスエネミーを配置する。
+// ステージ0のギミック確認マップ。板橋、奈落、重さスイッチを配置する。
 class Stage0 final : public Stage
 {
 public:
