@@ -1528,6 +1528,12 @@ void WallScene::update(uint64_t deltatime)
 	SRT resolvedPlayerSrt = afterPlayerSrt;
 	resolvedPlayerSrt.pos.x = beforePlayerSrt.pos.x + playerSlidingMove.x;
 	resolvedPlayerSrt.pos.z = beforePlayerSrt.pos.z + playerSlidingMove.z;
+    // A bridge gap is a real abyss: the player cannot cross unbuilt floor.
+    if (m_stageNumber == 0 && m_stageFloor.isRestricted(
+        { resolvedPlayerSrt.pos.x, resolvedPlayerSrt.pos.z }))
+    {
+        resolvedPlayerSrt.pos = beforePlayerSrt.pos;
+    }
 	resolvedPlayerSrt.pos.y = m_field->GetHeight2(resolvedPlayerSrt.pos);
 	m_player->setSRT(resolvedPlayerSrt);
 
@@ -1563,6 +1569,7 @@ void WallScene::update(uint64_t deltatime)
 			const auto& state = m_followerCarStates[followerIndex];
 			if (state.isThrown || state.isLaunchingReward()) continue;
 			const bool attached = state.attachedCollectibleIndex >= 0 ||
+                state.carryingBoardPuzzleIndex >= 0 ||
 				state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0;
 			if (!attached && !state.isWaitingForRecall) continue;
 			chaseFollowers.push_back({ followerIndex,
@@ -2051,6 +2058,37 @@ void WallScene::update(uint64_t deltatime)
 			m_followerCars[followerIndex]->setWallHit(false);
 		}
 	}
+    // A waiting car next to a numbered board pile picks up one board.
+    // Reserved cargo cannot be duplicated by multiple followers.
+    const float boardPickupRadius = collectibleConnectionRadius;
+    for (size_t puzzleIndex = 0; puzzleIndex < m_stageSettings.bridgePuzzles.size(); ++puzzleIndex)
+    {
+        const auto& puzzle = m_stageSettings.bridgePuzzles[puzzleIndex];
+        const int capacity = static_cast<int>(puzzle.bridgeTiles.size()) * 4;
+        for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+        {
+            if (m_bridgeDeliveredBoards[puzzleIndex] +
+                m_bridgeReservedBoards[puzzleIndex] >= capacity) break;
+            if (!m_followerCars[followerIndex]) continue;
+            auto& state = m_followerCarStates[followerIndex];
+            if (!state.isWaitingForRecall || state.isThrown || state.isFleeing ||
+                state.isLaunchingReward() || state.attachedCollectibleIndex >= 0 ||
+                state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0 ||
+                state.carryingBoardPuzzleIndex >= 0) continue;
+            const auto position = m_followerCars[followerIndex]->getSRT().pos;
+            if (lengthXZ(position - puzzle.boardPilePosition) > boardPickupRadius) continue;
+            if (!TransportNavigation::isClear(
+                { position.x, position.z },
+                { puzzle.boardPilePosition.x, puzzle.boardPilePosition.z },
+                0.0f, enemyNavigationWalls)) continue;
+            state.isWaitingForRecall = false;
+            state.disbandRecall = FollowerCarState::DisbandRecall::None;
+            state.carryingBoardPuzzleIndex = static_cast<int>(puzzleIndex);
+            ++m_bridgeReservedBoards[puzzleIndex];
+            if (followerIndex < m_boardRoutes.size()) m_boardRoutes[followerIndex].reset();
+            m_followerCars[followerIndex]->stopMove();
+        }
+    }
 	attachWaitingFollowersToCombatTargets(walldatas, enemyNavigationWalls);
 
 	// 指定した中心と範囲内で待機している車をまとめて追従状態へ戻す。
@@ -2333,7 +2371,7 @@ void WallScene::update(uint64_t deltatime)
 			(m_gameTimer.getRemainingMilliseconds() - timerBeforeReward) / 1000);
 	}
 
-	// 投擲中・待機中・収集アイテムへ接続中の車を隊列から除外する。
+	// 投擲中・待機中・収集アイテムへ接続中・板運搬中の車を隊列から除外する。
 	// 待機車は自動または遠距離呼び戻し後、次のフレームから隊列へ加わる。
 	size_t nextFollowerFormationIndex = 0;
 	for (size_t followerIndex = 0;
@@ -2458,6 +2496,60 @@ void WallScene::update(uint64_t deltatime)
 				transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls);
 			continue;
 		}
+
+        // Carry one plank to the bridge construction bank (never to the base).
+        if (followerState.carryingBoardPuzzleIndex >= 0)
+        {
+            const size_t puzzleIndex =
+                static_cast<size_t>(followerState.carryingBoardPuzzleIndex);
+            if (puzzleIndex >= m_stageSettings.bridgePuzzles.size())
+            {
+                followerState.carryingBoardPuzzleIndex = -1;
+                followerState.isWaitingForRecall = true;
+                continue;
+            }
+            const auto& bridge = m_stageSettings.bridgePuzzles[puzzleIndex];
+            const Vector3 destination = bridge.deliveryPosition;
+            const float radius = (m_carLocalSphere.radius +
+                lengthXZ(m_carLocalSphere.center)) * followerSettings.followerScale;
+            const float speed = followerSettings.followMaxSpeed * 0.65f * frameScale;
+            m_boardRoutes.resize(m_followerCars.size());
+            const auto step = m_boardRoutes[followerIndex].nextMove(
+                { followerSrt.pos.x, followerSrt.pos.z },
+                { destination.x, destination.z }, radius, speed, transportWalls);
+            const Vector3 plannedMove(step.x, 0.0f, step.z);
+            const Vector3 resolvedMove = calculateWallSlidingMove(
+                walldatas, followerSphere.radius, followerSphere.center, plannedMove);
+            if (lengthXZ(resolvedMove) > 0.001f)
+            {
+                const float angle = std::atan2(-resolvedMove.x, -resolvedMove.z);
+                followerSrt.rot.y = angle;
+                followerSrt.pos.x += resolvedMove.x;
+                followerSrt.pos.z += resolvedMove.z;
+            }
+            followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+            follower->setSRT(followerSrt);
+            follower->setMove(resolvedMove);
+            follower->setWallHit(false);
+            if (removeFollowerOnBlackFloor(followerIndex, followerSrt.pos)) continue;
+            if (removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+                transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls)) continue;
+            if (lengthXZ(followerSrt.pos - destination) <=
+                std::max(10.0f, speed + 1.0f))
+            {
+                // Complete exactly one quarter; this board is consumed here.
+                ++m_bridgeDeliveredBoards[puzzleIndex];
+                --m_bridgeReservedBoards[puzzleIndex];
+                followerState.carryingBoardPuzzleIndex = -1;
+                followerState.isWaitingForRecall = true;
+                followerState.throwVelocity = Vector3(0, 0, 0);
+                followerState.throwTime = 0.0f;
+                m_boardRoutes[followerIndex].reset();
+                follower->stopMove();
+                rebuildStageFloor();
+            }
+            continue;
+        }
 
 		if (followerState.isThrown)
 		{
@@ -2858,6 +2950,8 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	removeFollowersOnBlackFloor();
+
+    updatePressureGates();
 
 	// 被弾直後は敵ごとに減少分を赤く保ち、少し待ってから現在体力まで縮める。
 	const float bossDeltaSeconds =
@@ -3379,11 +3473,20 @@ void WallScene::draw(uint64_t deltatime)
 		wallData.depth = getWallDepth(wallIndex, m_stageSettings);
 		const bool highlight = m_playerWallCollisionStates[wallIndex] &&
 			m_debugOverlays.fixedWalls.forIndex(wallIndex).wallContact;
+        const bool isPressureGate = m_stageNumber == 0 &&
+            std::any_of(m_stageSettings.pressureGates.begin(), m_stageSettings.pressureGates.end(),
+                [wallIndex](const PressureGateSettings& gate)
+                {
+                    return wallIndex == BOUNDARY_WALL_COUNT + gate.fixedWallSlot;
+                });
+        const Color gateColor(0.47f, 0.26f, 0.14f, 1.0f);
 		const Color& color = breakable ? MAP_BREAKABLE_WALL_COLOR
+            : isPressureGate ? gateColor
 			: (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
 		drawSolidWall(wallData, color);
 	}
 	Renderer::DisableCulling(true);
+    drawStagePuzzles();
 
 	drawDebugOverlays();
 	// 半透明の当たり判定表示や壁より後に描き、火花を見えやすくする。
@@ -3463,6 +3566,45 @@ void WallScene::draw(uint64_t deltatime)
 				D2D1_DRAW_TEXT_OPTIONS_NONE,
 				true);
 		}
+
+        // Share the collectible count font/projection with the board pile
+        // and the pressure switch. Both show achieved / required.
+        const auto drawPuzzleLabel = [&](Vector3 world, const std::string& value)
+        {
+            const DirectX::XMVECTOR projected = DirectX::XMVector3Project(
+                DirectX::XMLoadFloat3(&world), 0.0f, 0.0f,
+                screenWidth, screenHeight, 0.0f, 1.0f,
+                projectionMatrix, viewMatrix, worldMatrix);
+            Vector3 screen;
+            DirectX::XMStoreFloat3(&screen, projected);
+            if (screen.z < 0.0f || screen.z > 1.0f ||
+                screen.x < -100.0f || screen.x > screenWidth + 100.0f ||
+                screen.y < -50.0f || screen.y > screenHeight + 50.0f) return;
+            m_collectibleTextRenderer->DrawString(value,
+                D2D1::RectF(screen.x - 70.0f, screen.y - 18.0f,
+                    screen.x + 70.0f, screen.y + 30.0f),
+                D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+        };
+        for (size_t i = 0; i < m_stageSettings.bridgePuzzles.size(); ++i)
+        {
+            const auto& bridge = m_stageSettings.bridgePuzzles[i];
+            const int total = static_cast<int>(bridge.bridgeTiles.size()) * 4;
+            if (m_bridgeDeliveredBoards[i] >= total) continue;
+            Vector3 position = bridge.boardPilePosition;
+            position.y += std::max(3.0f,
+                (total - m_bridgeDeliveredBoards[i] - m_bridgeReservedBoards[i]) * 1.5f) + 14.0f;
+            drawPuzzleLabel(position, std::to_string(m_bridgeDeliveredBoards[i]) +
+                "/" + std::to_string(total));
+        }
+        for (size_t i = 0; i < m_stageSettings.pressureGates.size(); ++i)
+        {
+            const auto& plate = m_stageSettings.pressureGates[i];
+            Vector3 position = plate.switchPosition;
+            position.y += 35.0f;
+            drawPuzzleLabel(position,
+                std::to_string(std::min(m_pressureGateCounts[i], plate.requiredFollowers)) +
+                "/" + std::to_string(plate.requiredFollowers));
+        }
 	}
 	// ワールドとアイテムの文字より後に、タイマー・運搬進捗・フォロワー総数を描く。
 	drawTimer();
@@ -3790,6 +3932,7 @@ bool WallScene::canThrowFollower(int followerIndex) const
 		!m_followerCars[followerIndex]) return false;
 	const auto& state = m_followerCarStates[followerIndex];
 	return !state.isFleeing && !state.isThrown && !state.isWaitingForRecall && !state.isLaunchingReward() &&
+        state.carryingBoardPuzzleIndex < 0 &&
 		state.attachedCollectibleIndex < 0 && state.attachedEnemyIndex < 0 && state.attachedBreakableWallSlot < 0;
 }
 
@@ -3993,6 +4136,14 @@ void WallScene::startFollowerEscape(size_t followerIndex)
     if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
     auto& state = m_followerCarStates[followerIndex];
     if (state.isFleeing) return; // 再被水で消滅を延期しない。
+    if (state.carryingBoardPuzzleIndex >= 0)
+    {
+        const size_t puzzle = static_cast<size_t>(state.carryingBoardPuzzleIndex);
+        if (puzzle < m_bridgeReservedBoards.size() && m_bridgeReservedBoards[puzzle] > 0)
+            --m_bridgeReservedBoards[puzzle];
+        state.carryingBoardPuzzleIndex = -1;
+        if (followerIndex < m_boardRoutes.size()) m_boardRoutes[followerIndex].reset();
+    }
     if (static_cast<int>(followerIndex) == m_throwingFollowerIndex)
         m_followerCars[followerIndex]->setSRT(getFollowerContactSRT(followerIndex));
     if (state.attachedCollectibleIndex >= 0 &&
@@ -4219,6 +4370,10 @@ void WallScene::updateAttachedFollowerAttacks(uint64_t deltaMicroseconds)
 void WallScene::removeFollower(size_t followerIndex)
 {
 	if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
+    const int cargoPuzzle = m_followerCarStates[followerIndex].carryingBoardPuzzleIndex;
+    if (cargoPuzzle >= 0 && static_cast<size_t>(cargoPuzzle) < m_bridgeReservedBoards.size() &&
+        m_bridgeReservedBoards[cargoPuzzle] > 0) --m_bridgeReservedBoards[cargoPuzzle];
+    if (followerIndex < m_boardRoutes.size()) m_boardRoutes[followerIndex].reset();
 
 	// 接続中ならその1台だけ外す。残りが必要台数未満ならアイテム側で停止する。
 	for (size_t itemIndex = 0; itemIndex < m_collectibleItems.size(); ++itemIndex)
@@ -4600,10 +4755,16 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	// ポーズからのやり直しは、直前と同じマップの向きで再開する。
 	if (chooseReflection)
 	{
-		m_stageReflection = static_cast<StageReflection>(
-			std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
+		m_stageReflection = m_stage->getSettings().number == 0
+            ? StageReflection::Original
+            : static_cast<StageReflection>(
+                std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
 	}
 	m_stageSettings = reflectStageSettings(m_stage->getSettings(), m_stageReflection);
+    m_bridgeDeliveredBoards.assign(m_stageSettings.bridgePuzzles.size(), 0);
+    m_bridgeReservedBoards.assign(m_stageSettings.bridgePuzzles.size(), 0);
+    m_pressureGateCounts.assign(m_stageSettings.pressureGates.size(), 0);
+    m_boardRoutes.clear();
 	const StageSettings& stageSettings = m_stageSettings;
 	m_stageNumber = stageSettings.number;
 	m_stageExitPosition = stageSettings.exitPosition;
@@ -4756,12 +4917,14 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 			}
 		}
 
-		// テスト空間は外周壁も無効にし、床だけを残す。
-		if (m_stageNumber == 0)
-		{
-			wallHeight = 0.0f;
-			m_walls[wcnt]->setwidth(0.0f);
-		}
+		// Stage 0 keeps only explicitly configured gate walls.
+        if (m_stageNumber == 0 &&
+            (wcnt < BOUNDARY_WALL_COUNT ||
+             wcnt >= BOUNDARY_WALL_COUNT + static_cast<int>(stageSettings.fixedWalls.size())))
+        {
+            wallHeight = 0.0f;
+            m_walls[wcnt]->setwidth(0.0f);
+        }
 		m_walls[wcnt]->setheight(wallHeight);
 		m_walls[wcnt]->setSRT(wallSrt);
 		if (wallHeight > 0.0f && m_walls[wcnt]->getwidth() > 0.0f)
@@ -4911,6 +5074,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		initialBackDirection * followerSettings.followDistance;
 	spawnFollowerCars(m_stageNumber == 0 ? FOLLOWER_CAR_INITIAL_COUNT : m_stageStartingFollowerCount,
 		initialGroupCenter, initialPlayerSrt.rot, false);
+    m_boardRoutes.resize(m_followerCars.size());
 	// フォロワーの初期隊列も拠点を基準に反転し、反対側の壁へ埋まらないようにする。
 	for (auto& follower : m_followerCars)
 	{
@@ -4934,10 +5098,141 @@ void WallScene::rebuildStageFloor()
 		fixedWalls.push_back({ { pose.pos.x, pose.pos.z }, pose.rot.y, wall->getwidth(),
 			getWallDepth(i, m_stageSettings) });
 	}
-	m_stageFloor.rebuild(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z,
-		{ m_playerRespawnPosition.x, m_playerRespawnPosition.z }, fixedWalls);
+    if (m_stageNumber == 0 && !m_stageSettings.playableFloorAreas.empty())
+    {
+        std::vector<PlayableFloorArea> safeAreas = m_stageSettings.playableFloorAreas;
+        for (size_t i = 0; i < m_stageSettings.bridgePuzzles.size(); ++i)
+        {
+            const auto& bridge = m_stageSettings.bridgePuzzles[i];
+            // Each 50-unit tile is built with four 25x25 board quarters.
+            const int laid = std::min(m_bridgeDeliveredBoards[i],
+                static_cast<int>(bridge.bridgeTiles.size()) * 4);
+            for (int board = 0; board < laid; ++board)
+            {
+                const auto& tile = bridge.bridgeTiles[board / 4];
+                const int quarter = board % 4;
+                const float x = (quarter % 2 == 0) ? -12.5f : 12.5f;
+                const float z = (quarter < 2) ? 12.5f : -12.5f;
+                safeAreas.push_back({ tile + Vector3(x, 0.0f, z), 25.0f, 25.0f });
+            }
+        }
+        m_stageFloor.rebuildFromAreas(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z, safeAreas);
+    }
+    else
+    {
+        m_stageFloor.rebuild(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z,
+            { m_playerRespawnPosition.x, m_playerRespawnPosition.z }, fixedWalls);
+    }
 	if (!m_field->setSealedFloorMask(m_stageFloor.texels(), StageFloorMask::RESOLUTION, StageFloorMask::RESOLUTION))
 		m_stageFloor.clearInteriorMask();
+}
+
+void WallScene::updatePressureGates()
+{
+    if (m_stageNumber != 0) return;
+    for (size_t gateIndex = 0; gateIndex < m_stageSettings.pressureGates.size(); ++gateIndex)
+    {
+        const auto& settings = m_stageSettings.pressureGates[gateIndex];
+        int standing = 0;
+        const float half = settings.switchSize * 0.5f;
+        for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+        {
+            if (!m_followerCars[followerIndex]) continue;
+            const auto& state = m_followerCarStates[followerIndex];
+            if (state.isThrown || state.isFleeing || state.isLaunchingReward() ||
+                state.carryingBoardPuzzleIndex >= 0 || state.attachedCollectibleIndex >= 0 ||
+                state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0) continue;
+            const auto position = m_followerCars[followerIndex]->getSRT().pos;
+            if (std::abs(position.x - settings.switchPosition.x) > half ||
+                std::abs(position.z - settings.switchPosition.z) > half) continue;
+            ++standing;
+        }
+        m_pressureGateCounts[gateIndex] = standing;
+        const int wallIndex = BOUNDARY_WALL_COUNT + settings.fixedWallSlot;
+        if (settings.fixedWallSlot < 0 ||
+            static_cast<size_t>(settings.fixedWallSlot) >= m_stageSettings.fixedWalls.size() ||
+            wallIndex >= WALLNUM || !m_walls[wallIndex]) continue;
+        auto& target = *m_walls[wallIndex];
+        const auto& definition = m_stageSettings.fixedWalls[settings.fixedWallSlot];
+        const bool open = standing >= settings.requiredFollowers;
+        const float width = open ? 0.0f : definition.width;
+        const float height = open ? 0.0f : definition.height;
+        if (target.getwidth() == width && target.getheight() == height) continue;
+        target.setwidth(width);
+        target.setheight(height);
+        SRT pose = target.getSRT();
+        pose.pos.y = definition.height * 0.5f;
+        target.setSRT(pose);
+        if (!open) target.calcEqation();
+    }
+}
+
+void WallScene::drawStagePuzzles()
+{
+    if (m_stageNumber != 0) return;
+    const Color boardColor(0.57f, 0.33f, 0.15f, 1.0f);
+    const Color pressureColor(0.55f, 0.30f, 0.18f, 1.0f);
+    const Color activePressureColor(0.22f, 0.65f, 0.24f, 1.0f);
+
+    for (size_t index = 0; index < m_stageSettings.bridgePuzzles.size(); ++index)
+    {
+        const auto& bridge = m_stageSettings.bridgePuzzles[index];
+        const int total = static_cast<int>(bridge.bridgeTiles.size()) * 4;
+        const int remaining = std::max(0, total - m_bridgeDeliveredBoards[index] -
+            m_bridgeReservedBoards[index]);
+        // Each reserved board physically leaves the pile while in transit.
+        for (int plankIndex = 0; plankIndex < remaining; ++plankIndex)
+        {
+            WallData plank{};
+            plank.pos = bridge.boardPilePosition +
+                Vector3(0.0f, 0.75f + plankIndex * 1.5f, 0.0f);
+            plank.width = 28.0f;
+            plank.depth = 30.0f;
+            plank.height = 1.5f;
+            drawSolidWall(plank, boardColor);
+        }
+
+        const int built = std::min(total, m_bridgeDeliveredBoards[index]);
+        for (int board = 0; board < built; ++board)
+        {
+            const auto& tile = bridge.bridgeTiles[board / 4];
+            const int quarter = board % 4;
+            WallData plank{};
+            plank.pos = tile + Vector3(
+                (quarter % 2 == 0) ? -12.5f : 12.5f, 0.8f,
+                (quarter < 2) ? 12.5f : -12.5f);
+            plank.width = 24.8f;
+            plank.depth = 24.8f;
+            plank.height = 1.6f;
+            drawSolidWall(plank, boardColor);
+        }
+    }
+    for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+    {
+        if (!m_followerCars[followerIndex] ||
+            m_followerCarStates[followerIndex].carryingBoardPuzzleIndex < 0) continue;
+        const auto pose = m_followerCars[followerIndex]->getSRT();
+        WallData carried{};
+        carried.pos = pose.pos + Vector3(0.0f, 13.0f, 0.0f);
+        carried.rot.y = pose.rot.y;
+        carried.width = 13.0f;
+        carried.depth = 21.0f;
+        carried.height = 1.5f;
+        drawSolidWall(carried, boardColor);
+    }
+    for (size_t i = 0; i < m_stageSettings.pressureGates.size(); ++i)
+    {
+        const auto& plate = m_stageSettings.pressureGates[i];
+        WallData pad{};
+        pad.pos = plate.switchPosition;
+        pad.pos.y = 0.2f;
+        pad.width = plate.switchSize;
+        pad.depth = plate.switchSize;
+        pad.height = 0.4f;
+        drawSolidWall(pad,
+            m_pressureGateCounts[i] >= plate.requiredFollowers
+                ? activePressureColor : pressureColor);
+    }
 }
 
 void WallScene::spawnFollowerCars(int count, const Vector3& center,

@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 #include "../system/TransportNavigation.h"
+#include "Stage.h"
 
 // 自陣から固定壁を越えずに行ける範囲を調べ、描画と消滅判定で共有する。
 class StageFloorMask
@@ -50,6 +51,38 @@ public:
 		std::replace(m_texels.begin(), m_texels.end(), WALL, OPEN);
 		if (std::find(m_texels.begin(), m_texels.end(), SEALED) == m_texels.end()) m_texels.clear();
 	}
+
+    // Stage 0 uses a deliberately disconnected set of safe floor islands.
+    // The same mask drives rendering and follower abyss deaths.
+    void rebuildFromAreas(float width, float depth,
+        std::span<const PlayableFloorArea> areas)
+    {
+        m_halfWidth = width * 0.5f;
+        m_halfDepth = depth * 0.5f;
+        m_cellWidth = width / RESOLUTION;
+        m_cellDepth = depth / RESOLUTION;
+        m_texels.assign(RESOLUTION * RESOLUTION, SEALED);
+        for (const auto& area : areas)
+        {
+            if (area.width <= 0.0f || area.depth <= 0.0f) continue;
+            const float x0 = area.center.x - area.width * 0.5f;
+            const float x1 = area.center.x + area.width * 0.5f;
+            const float z0 = area.center.z - area.depth * 0.5f;
+            const float z1 = area.center.z + area.depth * 0.5f;
+            const int firstX = cellCoordinate(x0, m_halfWidth, m_cellWidth);
+            const int lastX = cellCoordinate(x1, m_halfWidth, m_cellWidth);
+            const int firstZ = cellCoordinate(z0, m_halfDepth, m_cellDepth);
+            const int lastZ = cellCoordinate(z1, m_halfDepth, m_cellDepth);
+            for (int z = firstZ; z <= lastZ; ++z)
+                for (int x = firstX; x <= lastX; ++x)
+                {
+                    const auto center = cellCenter(x, z);
+                    if (center.x >= x0 && center.x < x1 &&
+                        center.z >= z0 && center.z < z1)
+                        m_texels[z * RESOLUTION + x] = OPEN;
+                }
+        }
+    }
 
 	bool isRestricted(TransportNavigation::Point position) const
 	{
