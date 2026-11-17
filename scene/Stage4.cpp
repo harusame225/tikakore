@@ -15,7 +15,6 @@ namespace
 		0.35f  // backgroundOpacity: 背景の暗さ（0〜1）
 	};
 
-	// map_2(4).png: Xは右、Zは上。通常敵の調整値と配置はenemy.cppを使う。
 	const std::vector<FixedWallSettings> FIXED_INTERIOR_WALL_SETTINGS
 	{
 		// X: -200 .. -150, Z: -500 .. -400

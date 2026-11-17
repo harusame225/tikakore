@@ -12,7 +12,6 @@ namespace
 		0.35f  // backgroundOpacity: 背景の暗さ（0〜1）
 	};
 
-	// map_1(4).png: Xは右、Zは下。壁・星・通常敵はこのクラスで配置する。
 	const std::vector<FixedWallSettings> STAGE1_FIXED_WALL_SETTINGS
 	{
 		// X: 50 .. 250, Z: -350 .. -300

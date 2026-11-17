@@ -5,7 +5,6 @@ namespace
     // 地下5階の開始演出。秒数・文字サイズ・背景の暗さをここで調整する。
     const FloorIntroSettings STAGE5_INTRO_SETTINGS{0.6f, 1.0f, 0.6f, 72.0f, 0.35f};
 
-    // map_5.png: Xは右、Zは下、1マス50。未着色の白いマスも固定壁にする。
     // 隣り合う黒・白マスを矩形にまとめ、見た目と当たり判定を合わせる。
     const std::vector<FixedWallSettings> STAGE5_FIXED_WALL_SETTINGS
     {

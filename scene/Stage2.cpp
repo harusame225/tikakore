@@ -5,7 +5,6 @@ namespace
     // 地下2階の開始演出。秒数・文字サイズ・背景の暗さを調整する。
     const FloorIntroSettings STAGE2_INTRO_SETTINGS{0.6f, 1.0f, 0.6f, 72.0f, 0.35f};
 
-    // map_5.2.png。Xは右、Zは下、1マス50。壊せる壁だけ厚さ25。
     const std::vector<FixedWallSettings> STAGE2_FIXED_WALL_SETTINGS
     {
         // X: -400 .. -50, Z: -400 .. -350
