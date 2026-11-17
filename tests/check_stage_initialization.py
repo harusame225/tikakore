@@ -433,11 +433,14 @@ void checkSealedFloorAndCasualties() {
     scene.m_isAimingThrow = true;
 
     scene.removeFollowersOnBlackFloor();
-    assert(scene.getLivingFollowerCount() == 18 && !scene.m_followerCars[0] && !scene.m_followerCars[1]);
+    // Airborne followers survive over the void; the grounded sealed-room car dies.
+    assert(scene.getLivingFollowerCount() == 19 && !scene.m_followerCars[0] && scene.m_followerCars[1]);
     assert(scene.m_followerCars[2] && scene.m_collectibleItems[0]->getAttachedFollowerCount() == 0);
     assert(scene.m_aimedFollowerIndex == -1 && !scene.m_isAimingThrow);
-    assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers() == 2);
+    assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers() == 1);
+    placeFollower(1, {510, 0, 0}); // The thrown car finally touches the void.
     scene.removeFollowersOnBlackFloor();
+    assert(scene.getLivingFollowerCount() == 18 && !scene.m_followerCars[1]);
     assert(scene.m_deliveryRewardNotice.followers() == 2);
 
     assert(scene.startStage(0));
