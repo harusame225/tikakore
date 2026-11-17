@@ -2071,9 +2071,13 @@ void WallScene::update(uint64_t deltatime)
                 m_bridgeReservedBoards[puzzleIndex] >= capacity) break;
             if (!m_followerCars[followerIndex]) continue;
             auto& state = m_followerCarStates[followerIndex];
-            if (!state.isWaitingForRecall || state.isThrown || state.isFleeing ||
-                state.isLaunchingReward() || state.attachedCollectibleIndex >= 0 ||
-                state.attachedEnemyIndex >= 0 || state.attachedBreakableWallSlot >= 0 ||
+            const bool returningHere =
+                state.returningBoardPuzzleIndex == static_cast<int>(puzzleIndex);
+            if ((!state.isWaitingForRecall && !returningHere) ||
+                (state.returningBoardPuzzleIndex >= 0 && !returningHere) ||
+                state.isThrown || state.isFleeing || state.isLaunchingReward() ||
+                state.attachedCollectibleIndex >= 0 || state.attachedEnemyIndex >= 0 ||
+                state.attachedBreakableWallSlot >= 0 || state.attachedPressureGateIndex >= 0 ||
                 state.carryingBoardPuzzleIndex >= 0) continue;
             const auto position = m_followerCars[followerIndex]->getSRT().pos;
             if (lengthXZ(position - puzzle.boardPilePosition) > boardPickupRadius) continue;
@@ -2083,6 +2087,7 @@ void WallScene::update(uint64_t deltatime)
                 0.0f, enemyNavigationWalls)) continue;
             state.isWaitingForRecall = false;
             state.disbandRecall = FollowerCarState::DisbandRecall::None;
+            state.returningBoardPuzzleIndex = -1;
             state.carryingBoardPuzzleIndex = static_cast<int>(puzzleIndex);
             ++m_bridgeReservedBoards[puzzleIndex];
             if (followerIndex < m_boardRoutes.size()) m_boardRoutes[followerIndex].reset();
@@ -2455,6 +2460,19 @@ void WallScene::update(uint64_t deltatime)
 			followerState.isWaitingForRecall = true;
 		}
 
+        // Connected pressure-switch cars remain in place until blue-circle recall
+        // or until they are removed. They never rejoin the normal formation.
+        if (followerState.attachedPressureGateIndex >= 0)
+        {
+            followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+            follower->setSRT(followerSrt);
+            follower->stopMove();
+            follower->setWallHit(false);
+            removeFollowerTouchingChaseEnemy(followerIndex, followerSphere,
+                transformBSphere(m_carLocalSphere, followerSrt), enemyNavigationWalls);
+            continue;
+        }
+
 		if (followerState.attachedEnemyIndex >= 0 || followerState.attachedBreakableWallSlot >= 0)
 		{
 			if (followerState.attachedEnemyIndex >= 0)
@@ -2499,19 +2517,40 @@ void WallScene::update(uint64_t deltatime)
 			continue;
 		}
 
-        // Carry one plank to the bridge construction bank (never to the base).
-        if (followerState.carryingBoardPuzzleIndex >= 0)
+        // One board at a time: numbered pile -> bridge -> same pile. Keep
+        // automatically repeating until the whole bridge has been built.
+        if (followerState.carryingBoardPuzzleIndex >= 0 ||
+            followerState.returningBoardPuzzleIndex >= 0)
         {
-            const size_t puzzleIndex =
-                static_cast<size_t>(followerState.carryingBoardPuzzleIndex);
+            const bool carryingBoard = followerState.carryingBoardPuzzleIndex >= 0;
+            const int puzzleNumber = carryingBoard
+                ? followerState.carryingBoardPuzzleIndex
+                : followerState.returningBoardPuzzleIndex;
+            const size_t puzzleIndex = static_cast<size_t>(puzzleNumber);
             if (puzzleIndex >= m_stageSettings.bridgePuzzles.size())
             {
                 followerState.carryingBoardPuzzleIndex = -1;
+                followerState.returningBoardPuzzleIndex = -1;
                 followerState.isWaitingForRecall = true;
                 continue;
             }
+
             const auto& bridge = m_stageSettings.bridgePuzzles[puzzleIndex];
-            const Vector3 destination = bridge.deliveryPosition;
+            const int total = static_cast<int>(bridge.bridgeTiles.size()) *
+                bridge.boardsPerTile;
+            // When the final board is placed, workers who were heading back
+            // no longer need to travel to the pile.
+            if (!carryingBoard && m_bridgeDeliveredBoards[puzzleIndex] >= total)
+            {
+                followerState.returningBoardPuzzleIndex = -1;
+                followerState.isWaitingForRecall = true;
+                m_boardRoutes[followerIndex].reset();
+                follower->stopMove();
+                continue;
+            }
+
+            const Vector3 destination = carryingBoard
+                ? bridge.deliveryPosition : bridge.boardPilePosition;
             const float radius = (m_carLocalSphere.radius +
                 lengthXZ(m_carLocalSphere.center)) * followerSettings.followerScale;
             const float speed = followerSettings.followMaxSpeed * 0.65f * frameScale;
@@ -2524,8 +2563,7 @@ void WallScene::update(uint64_t deltatime)
                 walldatas, followerSphere.radius, followerSphere.center, plannedMove);
             if (lengthXZ(resolvedMove) > 0.001f)
             {
-                const float angle = std::atan2(-resolvedMove.x, -resolvedMove.z);
-                followerSrt.rot.y = angle;
+                followerSrt.rot.y = std::atan2(-resolvedMove.x, -resolvedMove.z);
                 followerSrt.pos.x += resolvedMove.x;
                 followerSrt.pos.z += resolvedMove.z;
             }
@@ -2539,16 +2577,29 @@ void WallScene::update(uint64_t deltatime)
             if (lengthXZ(followerSrt.pos - destination) <=
                 std::max(10.0f, speed + 1.0f))
             {
-                // Complete exactly one quarter; this board is consumed here.
-                ++m_bridgeDeliveredBoards[puzzleIndex];
-                --m_bridgeReservedBoards[puzzleIndex];
-                followerState.carryingBoardPuzzleIndex = -1;
-                followerState.isWaitingForRecall = true;
-                followerState.throwVelocity = Vector3(0, 0, 0);
-                followerState.throwTime = 0.0f;
-                m_boardRoutes[followerIndex].reset();
-                follower->stopMove();
-                rebuildStageFloor();
+                if (carryingBoard)
+                {
+                    // A delivered board fills precisely one quarter of a tile.
+                    ++m_bridgeDeliveredBoards[puzzleIndex];
+                    --m_bridgeReservedBoards[puzzleIndex];
+                    followerState.carryingBoardPuzzleIndex = -1;
+                    if (m_bridgeDeliveredBoards[puzzleIndex] < total)
+                        followerState.returningBoardPuzzleIndex = puzzleNumber;
+                    else
+                        followerState.isWaitingForRecall = true;
+                    followerState.throwVelocity = Vector3(0, 0, 0);
+                    followerState.throwTime = 0.0f;
+                    m_boardRoutes[followerIndex].reset();
+                    follower->stopMove();
+                    rebuildStageFloor();
+                }
+                else
+                {
+                    // The pickup loop above takes another board on the next
+                    // update. If all boards are temporarily reserved by other
+                    // workers, wait here without abandoning this puzzle.
+                    follower->stopMove();
+                }
             }
             continue;
         }
