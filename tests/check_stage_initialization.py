@@ -276,7 +276,19 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         checkPositions(original.wanderRoutes[i],config.wanderRoutes[i]);
     std::vector<TransportNavigation::Wall> fixedWalls;
     for(int i=0;i<WallScene::BOUNDARY_WALL_COUNT;++i) {
-        const auto& object=*scene.m_walls[i];const auto pose=object.getSRT();
+        const auto& boundary=scene.m_walls[i];
+        if (config.number==1 || config.number==5) {
+            assert(!boundary);
+            continue;
+        }
+        assert(boundary);
+        const auto& object=*boundary;
+        if (config.number==0) {
+            assert(object.getwidth()==0 && object.getheight()==0);
+            continue;
+        }
+        assert(object.getwidth()>0 && object.getheight()>0);
+        const auto pose=object.getSRT();
         fixedWalls.push_back({{pose.pos.x,pose.pos.z},pose.rot.y,object.getwidth(),getWallDepth(i,config)});
     }
     const auto checkWalls=[&](const auto& before,const auto& after,int first,bool fixed) {
@@ -766,9 +778,10 @@ int main() {
         assert(scene.startStage(1));
         Camera::settings.startTopDown=true;
         auto& camera=scene.m_camera;
-        const size_t expected=WallScene::BOUNDARY_WALL_COUNT+scene.m_stageSettings.fixedWalls.size()+1;
+        const size_t expected=scene.m_stageSettings.fixedWalls.size()+1;
         assert(camera.snap && camera.delta==0 && camera.walls.size()==expected);
-        assert(camera.walls.front().height==100 && camera.walls.front().depth==WALL_COLLISION_DEPTH);
+        const auto& firstWall=scene.m_stageSettings.fixedWalls.front();
+        assert(camera.walls.front().height==firstWall.height && camera.walls.front().depth==firstWall.depth);
         const auto initialGate=camera.walls.back();
         assert(initialGate.depth==scene.m_stageSettings.breakableWalls[0].depth);
         scene.damageBreakableWall(0,10);
@@ -826,7 +839,7 @@ int main() {
         for(const auto& w:test.m_walls) assert(w->getwidth()==0 && w->getheight()==0);
         assert(test.startStage(previous));
         assert(test.getLivingFollowerCount()==20 && test.m_floorIntro.isActive());
-        assert(test.m_walls[0]->getwidth()>0 && test.m_walls[0]->getheight()>0);
+        assert(static_cast<bool>(test.m_walls[0])==(previous!=1 && previous!=5));
     }
     checkDefeatTransportDelay();
     checkFutureLayout();

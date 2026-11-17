@@ -79,7 +79,7 @@ fixture = "\n".join([
 
 # Stage 1 uses its own wall and spawn data with the same planner.
 fixture += "\n".join([
-    "\nconst std::vector<Wall> stage1FixedWalls{ " + ",\n".join(perimeter + walls("STAGE1_FIXED_WALL_SETTINGS")) + " };",
+    "\nconst std::vector<Wall> stage1FixedWalls{ " + ",\n".join(walls("STAGE1_FIXED_WALL_SETTINGS")) + " };",
     "const std::vector<Wall> stage1BreakableWalls{ " + ",".join(walls("STAGE1_BREAKABLE_WALL_SETTINGS")) + " };",
     "const std::vector<Point> stage1Items{ " + ",".join(positions("STAGE1_COLLECTIBLE_START_POSITIONS")) + " };",
     "const std::vector<Point> stage1Enemies{ " + ",".join(positions("STAGE1_ENEMY_START_POSITIONS")) + " };",

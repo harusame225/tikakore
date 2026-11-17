@@ -96,7 +96,7 @@ int main()
         walk(goal,stage3Base,stage3Exit,12,0.5f,stage3FixedWalls);
     }
     {
-        assert(stage1FixedWalls.size() == 16 && stage1BreakableWalls.size() == 1);
+        assert(stage1FixedWalls.size() == 12 && stage1BreakableWalls.size() == 1);
         assert(stage1Items.size() == 1 && stage1Enemies.size() == 1);
         assert(stage1BreakableWalls[0].depth == 25);
         auto closed = stage1FixedWalls;

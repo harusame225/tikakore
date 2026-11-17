@@ -1396,17 +1396,17 @@ void WallScene::update(uint64_t deltatime)
 			continue;
 		}
 
-		if (m_walls[wcnt]->getwidth() <= 0.0f ||
-			m_walls[wcnt]->getheight() <= 0.0f) continue;
+		const auto& wall = m_walls[wcnt];
+		if (!wall || wall->getwidth() <= 0.0f || wall->getheight() <= 0.0f) continue;
 
 		WallData wd;
 		wd.depth = getWallDepth(wcnt, m_stageSettings);
-		wd.height = m_walls[wcnt]->getheight();
-		wd.width = m_walls[wcnt]->getwidth();
-		wd.plane = m_walls[wcnt]->getEquation();
-		wd.pos = m_walls[wcnt]->getSRT().pos;
-		wd.rot = m_walls[wcnt]->getSRT().rot;
-		wd.pwallobj = m_walls[wcnt].get();
+		wd.height = wall->getheight();
+		wd.width = wall->getwidth();
+		wd.plane = wall->getEquation();
+		wd.pos = wall->getSRT().pos;
+		wd.rot = wall->getSRT().rot;
+		wd.pwallobj = wall.get();
 		walldatas.push_back(wd);
 		wallJumpable.push_back(breakableWallSlot >= 0);
 	}
@@ -4409,8 +4409,15 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	playerStartSrt.pos = m_playerRespawnPosition;
 	m_player->setSRT(playerStartSrt);
 
+	const bool useBoundaryWalls = m_stageNumber != 1 && m_stageNumber != 5;
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
+		if (wcnt < BOUNDARY_WALL_COUNT && !useBoundaryWalls)
+		{
+			m_walls[wcnt].reset();
+			continue;
+		}
+
 		m_walls[wcnt] = std::make_unique<wall>(this);
 		m_walls[wcnt]->init();
 
