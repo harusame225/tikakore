@@ -1312,6 +1312,20 @@ void WallScene::update(uint64_t deltatime)
 		FollowerCar::getSettings();
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
+    // Raised surfaces are solid platforms: landing cars and carried items
+    // stay on top while their feet are on the elevated polygon.
+    const auto stageSurfaceHeight = [&](const Vector3& position)
+    {
+        const float ground = m_field->GetHeight2(position);
+        if (m_stageNumber == 0)
+            for (const auto& area : m_stageSettings.raisedFloorAreas)
+                if (position.y >= area.height - 1.0f &&
+                    std::abs(position.x - area.center.x) < area.width * 0.5f &&
+                    std::abs(position.z - area.center.z) < area.depth * 0.5f)
+                    return std::max(ground, area.height);
+        return ground;
+    };
+
 	const float collectibleAttachmentRadius =
 		m_carLocalSphere.radius *
 		collectibleSettings.attachmentRadiusMultiplier;
@@ -2051,7 +2065,7 @@ void WallScene::update(uint64_t deltatime)
 				collectible->getAttachmentPosition(
 					followerIndex,
 					getCollectibleAttachmentRadius(*collectible));
-			followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+            followerSrt.pos.y = stageSurfaceHeight(followerSrt.pos);
 			followerSrt.rot = collectible->getSRT().rot;
 			m_followerCars[followerIndex]->setSRT(followerSrt);
 			m_followerCars[followerIndex]->stopMove();
@@ -2246,12 +2260,19 @@ void WallScene::update(uint64_t deltatime)
 	// 必要台数が揃ったアイテムをリスポーン地点へ運び、到着した車を待機状態にする。
 	// 必要台数から最大台数まで、車が1台増えるごとに通常速度から満載速度へ段階的に上げる。
 	std::vector<TransportNavigation::Wall> transportWalls;
-	transportWalls.reserve(walldatas.size());
+    transportWalls.reserve(walldatas.size() + m_abyssTransportWalls.size());
 	for (const auto& wallData : walldatas)
 	{
+        // The dark/void cells are already represented by the merged abyss
+        // rectangles, avoiding duplicate obstacles and waypoint explosion.
+        if (m_stageNumber == 0 &&
+            m_stageFloor.isRestricted({ wallData.pos.x, wallData.pos.z })) continue;
 		transportWalls.push_back({ { wallData.pos.x, wallData.pos.z },
 			wallData.rot.y, wallData.width, wallData.depth });
 	}
+    if (m_stageNumber == 0)
+        transportWalls.insert(transportWalls.end(),
+            m_abyssTransportWalls.begin(), m_abyssTransportWalls.end());
 	m_collectibleTransportRoutes.resize(m_collectibleItems.size());
 	for (size_t collectibleIndex = 0;
 		collectibleIndex < m_collectibleItems.size();
@@ -2306,11 +2327,28 @@ void WallScene::update(uint64_t deltatime)
 			getCollectibleAttachmentRadius(*collectible) +
 				(m_carLocalSphere.radius + lengthXZ(m_carLocalSphere.center)) *
 				followerSettings.followerScale);
-		// 壁が壊れたり配置が変われば経路を再計算する。待機中には移動しない。
+        // A collectible picked up on a plateau can descend from its own
+        // raised top; don't classify that supporting platform as a wall
+        // trapping the object. All actual abysses remain impassable.
+        std::vector<TransportNavigation::Wall> itemWalls = transportWalls;
+        if (m_stageNumber == 0)
+            for (const auto& area : m_stageSettings.raisedFloorAreas)
+                if (transportSrt.pos.y >= area.height - 1.0f &&
+                    std::abs(transportSrt.pos.x - area.center.x) < area.width * 0.5f &&
+                    std::abs(transportSrt.pos.z - area.center.z) < area.depth * 0.5f)
+                    itemWalls.erase(std::remove_if(itemWalls.begin(), itemWalls.end(),
+                        [&area](const TransportNavigation::Wall& wall)
+                        {
+                            return std::abs(wall.center.x - area.center.x) < 0.01f &&
+                                std::abs(wall.center.z - area.center.z) < 0.01f &&
+                                std::abs(wall.width - area.width) < 0.01f &&
+                                std::abs(wall.depth - area.depth) < 0.01f;
+                        }), itemWalls.end());
+
 		const TransportNavigation::Point routeMove = route.nextMove(
 			{ transportSrt.pos.x, transportSrt.pos.z },
 			{ m_playerRespawnPosition.x, m_playerRespawnPosition.z },
-			transportRadius, collectibleTransportMoveDistance, transportWalls);
+            transportRadius, collectibleTransportMoveDistance, itemWalls);
 		const Vector3 resolvedTransportMove(routeMove.x, 0.0f, routeMove.z);
 
 		const bool delivered =
@@ -2319,8 +2357,7 @@ void WallScene::update(uint64_t deltatime)
 				resolvedTransportMove);
 
 		SRT collectibleSrt = collectible->getSRT();
-		collectibleSrt.pos.y =
-			m_field->GetHeight2(collectibleSrt.pos);
+        collectibleSrt.pos.y = stageSurfaceHeight(collectibleSrt.pos);
 		collectible->setSRT(collectibleSrt);
 
 		if (!delivered)
@@ -2345,8 +2382,7 @@ void WallScene::update(uint64_t deltatime)
 				collectible->getAttachmentPosition(
 					followerIndex,
 					getCollectibleAttachmentRadius(*collectible));
-			followerSrt.pos.y =
-				m_field->GetHeight2(followerSrt.pos);
+            followerSrt.pos.y = stageSurfaceHeight(followerSrt.pos);
 			followerSrt.rot = collectibleSrt.rot;
 			m_followerCars[followerIndex]->setSRT(followerSrt);
 			m_followerCars[followerIndex]->stopMove();
@@ -2445,8 +2481,7 @@ void WallScene::update(uint64_t deltatime)
 					collectible->getAttachmentPosition(
 						followerIndex,
 						getCollectibleAttachmentRadius(*collectible));
-				followerSrt.pos.y =
-					m_field->GetHeight2(followerSrt.pos);
+                followerSrt.pos.y = stageSurfaceHeight(followerSrt.pos);
 				followerSrt.rot = collectible->getSRT().rot;
 				follower->setSRT(followerSrt);
 				follower->stopMove();
@@ -2873,8 +2908,11 @@ void WallScene::update(uint64_t deltatime)
 
 		if (followerState.isWaitingForRecall)
 		{
-			// 着地点のXZ座標を保ち、地面の高さだけに合わせてその場で待機する。
-			followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+            // A thrown car stays on the elevated top instead of sinking down.
+            if (followerState.onRaisedFloor)
+                followerSrt.pos.y = stageSurfaceHeight(followerSrt.pos);
+            else
+                followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
 			follower->setSRT(followerSrt);
 			follower->stopMove();
 
