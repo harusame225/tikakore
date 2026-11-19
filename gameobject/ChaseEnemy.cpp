@@ -11,9 +11,6 @@ namespace
 
 	constexpr float CHASE_ENEMY_SPEED_MULTIPLIER = 0.9f;
 
-    // 壁際で中心に届かない車にも確実に接触するための重なり幅。
-    constexpr float CHASE_ENEMY_CONTACT_OVERLAP = 0.5f;
-
     // 壁際で体が届かないフォロワーにも使う範囲攻撃。
     const EnemyAttackSettings CHASE_ENEMY_ATTACK_SETTINGS
     {
@@ -63,7 +60,6 @@ void ChaseEnemy::enterPhase(Phase phase)
     updateFollowerAttack(0, {}, {}, {});
     m_phaseElapsedMicroseconds = 0;
     m_chaseRoute.reset();
-    m_targetFollowerIndex = PLAYER_TARGET;
     stopMove();
     switch (phase)
     {
@@ -157,54 +153,23 @@ void ChaseEnemy::init()
 
 void ChaseEnemy::update(uint64_t delta)
 {
-	// 壁・境界球・フォロワー状態が必要なので、WallSceneからchaseTargetsを呼ぶ。
+	// 壁・境界球・フォロワー状態が必要なので、WallSceneからchasePlayerを呼ぶ。
 	// 基底の旧移動処理を呼ばず、二重移動と壁のすり抜けを防ぐ。
 	(void)delta;
 }
 
-void ChaseEnemy::chaseTargets(uint64_t delta,
+void ChaseEnemy::chasePlayer(uint64_t delta,
 	const GM31::GE::Collision::BoundingSphere& ownSphere,
 	const GM31::GE::Collision::BoundingSphere& playerSphere,
-	const std::vector<FollowerTarget>& followers,
 	const std::vector<TransportNavigation::Wall>& walls)
 {
     if (!canTouchFollowers()) { stopMove(); return; }
-    // 視野・距離制限なし。同順位ではXZ中心間距離が近い車を毎回選び直す。
-    const FollowerTarget* nearest = nullptr;
-    float nearestDistanceSquared = (std::numeric_limits<float>::max)();
-    for (const auto& follower : followers)
-    {
-        const Vector3 offset = follower.sphere.center - ownSphere.center;
-        const float distanceSquared = offset.x * offset.x + offset.z * offset.z;
-        if (!nearest || follower.priority < nearest->priority ||
-            (follower.priority == nearest->priority &&
-                (distanceSquared < nearestDistanceSquared ||
-                    (distanceSquared == nearestDistanceSquared && follower.index < nearest->index))))
-        {
-            nearest = &follower;
-            nearestDistanceSquared = distanceSquared;
-        }
-    }
-    const size_t targetIndex = nearest ? nearest->index : PLAYER_TARGET;
-    if (targetIndex != m_targetFollowerIndex)
-    {
-        // 別の車へ切り替えた瞬間は、以前の標的用の壁角へ進み続けない。
-        m_chaseRoute.reset();
-        m_targetFollowerIndex = targetIndex;
-    }
-    const auto& targetSphere = nearest ? nearest->sphere : playerSphere;
-    // 壁際の代替到着点を、実際の接触球より少し内側に取る。
-    // 実際の敵の半径と壁判定は縮めない。
-    const float navigationTargetRadius = nearest
-        ? std::max(targetSphere.radius - CHASE_ENEMY_CONTACT_OVERLAP, 0.0f)
-        : targetSphere.radius;
+    // 視野・距離制限なし。待機車や接続車の位置にかかわらずプレイヤーを追う。
 	const auto move = m_chaseRoute.nextMove(
 		{ ownSphere.center.x, ownSphere.center.z },
-		{ targetSphere.center.x, targetSphere.center.z },
-		ownSphere.radius, navigationTargetRadius,
-		enemy::getChaseMoveDistance(delta)* CHASE_ENEMY_SPEED_MULTIPLIER, walls,
-        // 車は境界で停止せず中心へ進み、接触判定を確実に通す。
-        nearest ? 0.0f : -1.0f);
+		{ playerSphere.center.x, playerSphere.center.z },
+		ownSphere.radius, playerSphere.radius,
+		enemy::getChaseMoveDistance(delta) * CHASE_ENEMY_SPEED_MULTIPLIER, walls);
 	setMove(Vector3(move.x, 0.0f, move.z));
 	m_srt.pos.x += move.x;
 	m_srt.pos.z += move.z;
