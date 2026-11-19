@@ -11,6 +11,10 @@ header = (root / 'scene/WallScene.h').read_text(encoding='utf-8-sig')
 stage_header = (root / 'scene/Stage.h').read_text(encoding='utf-8-sig')
 draw = block(scene, 'void WallScene::draw(')
 assert 'drawDebugOverlays();' in draw
+assert 'drawChaseLandingWarnings();' in draw
+warning_draw = block(scene, 'void WallScene::drawChaseLandingWarnings(')
+assert 'm_debugOverlays' not in warning_draw and '->isVisible()' not in warning_draw
+assert 'warningFont.Color = D2D1::ColorF(D2D1::ColorF::Red);' in block(scene, 'void WallScene::init(')
 assert 'drawDebugOverlaySettings();' in block(scene, 'void WallScene::drawDebugUI(')
 assert 'm_debugOverlays' not in block(scene, 'void WallScene::update(')
 assert 'drawStageExit();' in draw and 'player::getThrowSelectionRadius() * BASE_CIRCLE_RADIUS_MULTIPLIER' in draw
@@ -37,13 +41,44 @@ struct Vector3 {
 };
 struct Color { float r{}, g{}, b{}, a{}; };
 struct Matrix4x4 { static constexpr int Identity = 0; };
-struct SRT { Vector3 pos{}, rot{}; };
+struct SRT { Vector3 pos{}, rot{}, scale{1,1,1}; };
+struct Application {
+    static int GetWidth() { return 1280; }
+    static int GetHeight() { return 720; }
+};
+struct Camera {
+    Matrix4x4 GetViewMatrix() const { return {}; }
+    Matrix4x4 GetProjMatrix() const { return {}; }
+};
+namespace DirectX {
+    Vector3 XMLoadFloat3(const Vector3* point) { return *point; }
+    void XMStoreFloat3(Vector3* target, const Vector3& point) { *target=point; }
+    Vector3 XMVector3Project(const Vector3& point, float, float, float width, float height,
+        float, float, const Matrix4x4&, const Matrix4x4&, int) {
+        return {point.x+width*0.5f,height*0.5f-point.y,0.5f};
+    }
+}
+namespace D2D1 {
+    struct Rect { float left, top, right, bottom; };
+    Rect RectF(float left,float top,float right,float bottom) { return {left,top,right,bottom}; }
+}
+constexpr int D2D1_DRAW_TEXT_OPTIONS_NONE=0;
+struct TextRenderer {
+    struct Draw { std::string text; D2D1::Rect bounds; };
+    std::vector<Draw> draws;
+    void DrawString(const char* text,const D2D1::Rect& bounds,int,bool) {
+        draws.push_back({text,bounds});
+    }
+};
 namespace GM31::GE::Collision {
     struct BoundingSphere { Vector3 center; float radius; };
     struct BoundingCapsule { Vector3 startpoint, endpoint; float radius; };
 }
 using Sphere = GM31::GE::Collision::BoundingSphere;
-Sphere transformBSphere(Sphere local, SRT pose) { return {local.center + pose.pos, local.radius}; }
+Sphere transformBSphere(Sphere local, SRT pose) {
+    return {local.center*pose.scale.x+pose.pos,
+        local.radius*std::max({pose.scale.x,pose.scale.y,pose.scale.z})};
+}
 
 struct Segment {
     struct Draw { Vector3 from, to; Color color; };
@@ -78,7 +113,11 @@ struct CInputManager {
     static CInputManager GetInstance() { return {}; }
     uint32_t GetMouseHoldTime(int) const { return 150; }
 };
-struct FollowerCar : Object { bool isWallHit() const { return false; } };
+struct FollowerCar : Object {
+    bool isWallHit() const { return false; }
+    struct Settings { float followerScale{0.4f}; };
+    static Settings getSettings() { return {}; }
+};
 struct enemy : Object {
     virtual ~enemy() = default;
     struct Settings {
@@ -94,8 +133,12 @@ struct enemy : Object {
 struct WanderEnemy : enemy {};
 struct BreathEnemy : enemy { Attack attackSettings() const override { return {120.0f}; } };
 struct ChaseEnemy : enemy {
-    bool onGround{true};
+    bool onGround{true}, visible{true}, warningVisible{};
+    Vector3 warningPosition{};
     bool canTouchFollowers() const { return onGround; }
+    bool isVisible() const { return visible; }
+    bool isLandingWarningVisible() const { return warningVisible; }
+    Vector3 getLandingWarningPosition() const { return warningPosition; }
     Attack attackSettings() const override { return {60.0f}; }
 };
 struct CollectibleItem : Object {
@@ -170,6 +213,8 @@ struct WallScene {
     DebugOverlaySettings m_debugOverlays;
     std::unique_ptr<player> m_player = std::make_unique<player>();
     std::unique_ptr<field> m_field = std::make_unique<field>();
+    Camera m_camera;
+    std::unique_ptr<TextRenderer> m_chaseWarningTextRenderer = std::make_unique<TextRenderer>();
     std::vector<std::unique_ptr<FollowerCar>> m_followerCars;
     struct FollowerState { bool launching{}; bool isLaunchingReward() const { return launching; } };
     std::vector<FollowerState> m_followerCarStates;
@@ -192,6 +237,7 @@ struct WallScene {
         return {pos, pos + Vector3(0, 20.0f * scale, 0), 5.0f * scale};
     }
     void drawDebugOverlays();
+    void drawChaseLandingWarnings();
     void drawDebugOverlaySettings();
     void drawWallModels();
 };
@@ -217,7 +263,50 @@ std::unique_ptr<T> at(float x) {
     value->pose.pos = {x, 0, 0};
     return value;
 }
+void checkLandingWarningDrawing() {
+    WallScene scene;
+    scene.m_debugOverlays.throwAim=false;
+    scene.m_debugOverlays.recallRange=false;
+    scene.m_chaseEnemies.push_back(at<ChaseEnemy>(450));
+    auto& chase=*scene.m_chaseEnemies[0];
+    chase.visible=false;
+    chase.onGround=false;
+    chase.warningVisible=true;
+    chase.warningPosition={120,0,-80};
+    chase.pose.scale={3.4f,3.4f,3.4f};
+    scene.m_stageSettings.raisedFloorAreas.push_back({{120,0,-80},200,200,28});
+    for(int stage=0;stage<=6;++stage) {
+        scene.m_stageNumber=stage;
+        Segment::draws.clear();
+        scene.m_chaseWarningTextRenderer->draws.clear();
+        scene.drawChaseLandingWarnings();
+        assert(Segment::draws.size()==48);
+        const float radius=10.0f*3.4f+10.0f*FollowerCar::getSettings().followerScale;
+        const auto& first=Segment::draws.front();
+        assert(near(first.from.x,chase.warningPosition.x+radius));
+        assert(near(first.from.y,30) && near(first.from.z,chase.warningPosition.z));
+        for(const auto& line:Segment::draws)
+            assert(line.color.r==1 && near(line.color.g,.05f) && near(line.color.b,.05f));
+        const auto& labels=scene.m_chaseWarningTextRenderer->draws;
+        assert(labels.size()==1 && labels[0].text=="!");
+        const auto& box=labels[0].bounds;
+        assert(near((box.left+box.right)*.5f,120+1280*.5f));
+        assert(near((box.top+box.bottom)*.5f,720*.5f-28-8));
+    }
+    chase.warningVisible=false;
+    Segment::draws.clear();
+    scene.m_chaseWarningTextRenderer->draws.clear();
+    scene.drawChaseLandingWarnings();
+    assert(Segment::draws.empty() && scene.m_chaseWarningTextRenderer->draws.empty());
+    chase.warningVisible=true;
+    scene.m_chaseWarningTextRenderer.reset();
+    scene.drawChaseLandingWarnings();
+    assert(Segment::draws.size()==48); // The circle remains usable if text initialization failed.
+    std::cout<<"Chase warning drawing passed: hidden phase, blink, predicted point, elevation, danger radius and all floors.\n";
+}
+
 int main() {
+    checkLandingWarningDrawing();
     WallScene scene;
     scene.m_followerCars.push_back(at<FollowerCar>(10));
     scene.m_followerCars.emplace_back(); // A removed follower leaves its slot vacant.
@@ -339,6 +428,7 @@ methods = '\n'.join(block(scene, signature) for signature in (
     'TransportNavigation::Wall wallFootprint(', 'float calculateExpandingRecallRadius(',
     'const GM31::GE::Collision::BoundingSphere& getCollectibleLocalSphere(',
     'void drawGroundCircle(', 'void drawCollisionSphere(',
+    'void WallScene::drawChaseLandingWarnings(',
     'void WallScene::drawDebugOverlays(', 'void WallScene::drawDebugOverlaySettings('))
 params = []
 for name in ('LONG_RECALL_EXPAND_TIME_MS', 'LONG_RECALL_MIN_RADIUS_MULTIPLIER', 'LONG_RECALL_RADIUS_MULTIPLIER', 'WALL_TOP_CONNECTION_HEIGHT',

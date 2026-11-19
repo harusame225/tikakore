@@ -32,6 +32,9 @@ public:
     void advanceCycle(uint64_t deltaMicroseconds);
     // 出現から「暗い→通常」を2回。0を指定すると点滅しない。
     bool isAppearanceLightDim(uint64_t intervalMicroseconds) const;
+    bool hasLandingWarning() const { return m_hasLandingWarning; }
+    bool isLandingWarningVisible() const;
+    const Vector3& getLandingWarningPosition() const { return m_landingWarningPosition; }
     Phase getPhase() const { return m_phase; }
     bool isVisible() const { return m_phase != Phase::Hidden; }
     bool canTouchFollowers() const { return m_phase == Phase::Chasing; }
@@ -57,6 +60,7 @@ public:
 
 private:
     void enterPhase(Phase phase);
+    void beginLandingWarning();
     std::mt19937 m_random;
     std::vector<Vector3> m_respawnPositions;
     Phase m_phase{Phase::Chasing};
@@ -64,5 +68,8 @@ private:
     uint64_t m_phaseDurationMicroseconds{};
     float m_flightOffset{};
     uint64_t m_appearanceElapsedMicroseconds{};
+    bool m_hasLandingWarning{};
+    uint64_t m_landingWarningElapsedMicroseconds{};
+    Vector3 m_landingWarningPosition{};
 	EnemyNavigation::ChaseRoute m_chaseRoute;
 };

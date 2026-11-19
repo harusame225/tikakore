@@ -450,6 +450,73 @@ void appearanceLighting() {
     applySceneLighting(false);assert(Renderer::light.Diffuse.R()==SCENE_LIGHTING_SETTINGS.diffuseColor.R());
 }
 
+
+void landingWarning() {
+    using Phase=ChaseEnemy::Phase;
+    const auto& settings=ChaseEnemy::getCycleSettings();
+    const std::vector<Vector3> marks{{-100,0,0},{100,0,0},{0,0,100}};
+    for(uint32_t seed:{42U,123U}) {
+        // Match the seeded phase durations to exercise exact microsecond boundaries.
+        std::mt19937 expected(seed);
+        const uint64_t chaseDuration=std::clamp<uint64_t>(
+            settings.chaseSeconds[std::uniform_int_distribution<size_t>(
+                0,settings.chaseSeconds.size()-1)(expected)],1,86400)*1000000;
+        const uint64_t hiddenDuration=std::uniform_int_distribution<uint64_t>(
+            settings.hiddenMinMilliseconds*1000,settings.hiddenMaxMilliseconds*1000)(expected);
+        const uint64_t beforeWarning=chaseDuration+settings.ascendMilliseconds*1000+
+            hiddenDuration-3000000;
+        ChaseEnemy chase(nullptr,seed);chase.init();chase.setRespawnPositions(marks);
+        assert(!chase.hasLandingWarning() && !chase.isLandingWarningVisible());
+        chase.advanceCycle(beforeWarning-1);
+        assert(chase.getPhase()==Phase::Hidden && !chase.hasLandingWarning());
+        chase.advanceCycle(1);
+        assert(chase.hasLandingWarning() && chase.isLandingWarningVisible());
+        assert(!chase.isVisible() && !chase.canTouchFollowers());
+        const Vector3 announced=chase.getLandingWarningPosition();
+        assert(std::any_of(marks.begin(),marks.end(),[&](const Vector3& mark) {
+            return mark.x==announced.x && mark.y==announced.y && mark.z==announced.z;
+        }));
+        chase.advanceCycle(0);
+        assert(chase.isLandingWarningVisible());
+        // Once announced, changing candidate positions cannot redirect this fall.
+        chase.setRespawnPositions({{900,0,900}});
+        for(int halfSecond=0;halfSecond<6;++halfSecond) {
+            const bool visible=halfSecond%2==0;
+            chase.advanceCycle(499999);
+            assert(chase.hasLandingWarning() && chase.isLandingWarningVisible()==visible);
+            assert(chase.getPhase()==Phase::Hidden);
+            chase.advanceCycle(1);
+            assert(chase.isLandingWarningVisible()!=visible);
+        }
+        assert(chase.getPhase()==Phase::Descending && chase.hasLandingWarning());
+        assert(chase.getSRT().pos.x==announced.x && chase.getSRT().pos.z==announced.z);
+        const auto descent=settings.descendMilliseconds*1000;
+        chase.advanceCycle(descent-1);
+        assert(chase.hasLandingWarning() && !chase.canTouchFollowers());
+        chase.advanceCycle(1);
+        assert(chase.getPhase()==Phase::Chasing && !chase.hasLandingWarning());
+        assert(!chase.isLandingWarningVisible());
+
+        // A large frame crossing the warning boundary matches many small frames.
+        ChaseEnemy large(nullptr,seed),small(nullptr,seed);large.init();small.init();
+        large.setRespawnPositions(marks);small.setRespawnPositions(marks);
+        const uint64_t elapsed=beforeWarning+1234567;
+        large.advanceCycle(elapsed);
+        uint64_t remaining=elapsed;
+        while(remaining>0) {
+            const uint64_t step=std::min<uint64_t>(remaining,16667);
+            small.advanceCycle(step);remaining-=step;
+        }
+        assert(large.hasLandingWarning() && small.hasLandingWarning());
+        assert(large.isLandingWarningVisible()==small.isLandingWarningVisible());
+        assert(large.getLandingWarningPosition().x==small.getLandingWarningPosition().x &&
+            large.getLandingWarningPosition().z==small.getLandingWarningPosition().z);
+        small.init();
+        assert(!small.hasLandingWarning() && !small.isLandingWarningVisible());
+    }
+    std::cout<<"Chase landing warning passed: 3-second lead, half-second blink, fixed destination, descent, reset and frame partitioning.\n";
+}
+
 void appearanceCycle() {
     using Phase=ChaseEnemy::Phase;
     const auto& settings=ChaseEnemy::getCycleSettings();
@@ -504,6 +571,8 @@ void appearanceCycle() {
     small.advanceCycle(6789);
     assert(large.getPhase()==small.getPhase() && near(large.groundOffset(),small.groundOffset()));
     assert(large.getSRT().pos.x==small.getSRT().pos.x && large.getSRT().pos.z==small.getSRT().pos.z);
+    assert(large.hasLandingWarning()==small.hasLandingWarning());
+    assert(large.isLandingWarningVisible()==small.isLandingWarningVisible());
     // The real scene must not consume followers during flight or across a teleport.
     WallScene scene;scene.resetFollowers();scene.resetChaseEnemies();
     auto& enemy=*scene.m_chaseEnemies[0];enemy.init();enemy.setRespawnPositions({{200,0,0}});
@@ -518,7 +587,7 @@ void appearanceCycle() {
 }
 
 int main() {
-    pursuit(); playerPriority(); contacts(); rangedAttacks(); casualties(); appearanceCycle(); appearanceLighting();
+    pursuit(); playerPriority(); contacts(); rangedAttacks(); casualties(); landingWarning(); appearanceCycle(); appearanceLighting();
     std::cout << "ChaseEnemy checks passed: inheritance, size/speed, global player pursuit, map routes, "
         "swept contacts, casualties, transport stop/resume, stable IDs, growth, reset, timed reappearance and two lighting blinks\n";
 }

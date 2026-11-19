@@ -122,6 +122,7 @@ void applySceneLighting(bool) {}
 #include "scene/Stage3.h"
 #include "scene/Stage4.h"
 #include "scene/Stage5.h"
+#include "scene/Stage6.h"
 #include "scene/StageFloorMask.h"
 float lengthXZ(Vector3 v) { return std::hypot(v.x, v.z); }
 Sphere transformBSphere(const Sphere& local,const SRT& srt) {
@@ -222,6 +223,7 @@ COLLECTIBLE_TIMER_UPDATE
     bool canThrowFollower(int) const;
     void disbandFollowers(float recallRadius);
     std::vector<WallData> getActiveWalls() const;
+    std::vector<TransportNavigation::Wall> transportWallsForTest() const;
     void attachWaitingFollowersToCombatTargets(std::vector<WallData>&,
         const std::vector<TransportNavigation::Wall>&);
     void attachFollowerToBreakableWall(size_t, int, SRT, bool);
@@ -244,6 +246,7 @@ COLLECTIBLE_TIMER_UPDATE
     void initializeStage3();
     void initializeStage4();
     void initializeStage5();
+    void initializeStage6();
     void initializeStage(std::unique_ptr<Stage>, bool chooseReflection=true);
     void rebuildStageFloor();
     void updatePressureGates();
@@ -355,9 +358,8 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         }
         assert(TransportNavigation::distance(current,goal)<.001f);
     };
-    // Stage 0's new puzzle deliberately blocks routes until bridge / gate
-    // construction; other stages still require all routes open at initialization.
-    if(config.number!=0) for(float radius:{25.0f,40.0f}) {
+    // Authored puzzle floors block routes until their bridges and gates open.
+    if(config.playableFloorAreas.empty()) for(float radius:{25.0f,40.0f}) {
         for(const auto& item:scene.m_collectibleItems)
             checkRoute(item->getSRT().pos,config.playerStartPosition,radius);
         for(const auto& enemy:scene.m_enemies)
@@ -705,11 +707,144 @@ void checkStage5Map() {
     assert(config.fixedWalls.size()<=WallScene::FIXED_INTERIOR_WALL_COUNT);
     assert(config.breakableWalls.size()<=WallScene::BREAKABLE_WALL_COUNT);
 }
+void checkRespawnMarks(WallScene&,std::vector<Vector3>);
+void checkStage6Map() {
+    const std::array<const char*,20> expected{{
+        "###########GGGGGHGGG",
+        "GGGGGGGGGG#GGGGPHGGG",
+        "G########G#BB#####GG",
+        "G##GPHHH#G#GG#...#GG",
+        "G##GGHHH#G#TG#...#GG",
+        "G##BB#HH#G#GG#...#GG",
+        "G##GG#HH#G#SS#####TT",
+        "G##GGGGGGGGGGGGGGGGG",
+        "GGGGGGGGGGGGGGGGGGGG",
+        "G##SS####GG##G####GG",
+        "G#GGGG###SS##G####GG",
+        "G#GGGG##GGGG#GGGGGGG",
+        "G#GGGG##GGGG######GG",
+        "G#GGGG##GGGG##HH##GG",
+        "G##BB###GGGG##HH##GG",
+        "G##BB####TT###GG##GG",
+        "G#GGGG##GGGG#GGGG#GG",
+        "GGGGGGGGGGGGGGGGGGGG",
+        "##GGGGGGGGGGGGGGGGGG",
+        ".#PGGG##GGGT#GGGG###"
+    }};
+    for(int pattern=0;pattern<4;++pattern) {
+        WallScene scene;chooseNextReflection(scene,pattern);
+        assert(scene.startStage(6) && dynamic_cast<Stage6*>(scene.m_stage.get()));
+        checkMirroredInitialization(scene,pattern);
+        const auto& config=scene.m_stageSettings;
+        assert(config.fixedWalls.size()==37 && config.breakableWalls.size()==3);
+        assert(config.raisedFloorAreas.size()==4 && config.bridgePuzzles.size()==3);
+        assert(config.pressureGates.size()==2 && config.collectibles.size()==5);
+        assert(scene.m_totalCollectibleItemCount==5 && scene.m_chaseEnemies.size()==1);
+        assert(scene.m_enemies.empty() && scene.m_floorIntro.isActive());
+        checkPosition(scene,scene.m_playerRespawnPosition,{250,0,400});
+        checkPosition(scene,scene.m_stageExitPosition,{250,0,400});
+        checkPosition(scene,scene.m_chaseEnemies[0]->getSRT().pos,{0,0,-100});
+        checkRespawnMarks(scene,{{0,0,-100},{450,0,-50},{-300,0,400}});
+
+        for(int row=0;row<20;++row) for(int col=0;col<20;++col) {
+            const Vector3 point=expectedPosition(scene,{-475.0f+col*50,0,-475.0f+row*50});
+            const char material=expected[row][col];
+            const bool abyss=material=='#' || material=='.' || material=='B';
+            assert(scene.m_stageFloor.isRestricted({point.x,point.z})==abyss);
+            int covering=0;
+            for(size_t i=2;i<config.fixedWalls.size();++i) {
+                const auto& wall=config.fixedWalls[i];
+                if(std::abs(point.x-wall.position.x)<wall.width*.5f &&
+                    std::abs(point.z-wall.position.z)<wall.depth*.5f) ++covering;
+            }
+            assert(covering==((material=='#' || material=='H')?1:0));
+        }
+        for(const auto& wall:config.breakableWalls)
+            assert(wall.depth==25 && wall.durability==15);
+
+        const auto checkRoute=[&](Vector3 from,Vector3 to,float radius,
+            const std::vector<TransportNavigation::Wall>& walls) {
+            auto current=TransportNavigation::Point{from.x,from.z};
+            const auto goal=TransportNavigation::Point{to.x,to.z};
+            const auto route=TransportNavigation::Route::plan(current,goal,radius,walls);
+            if(route.empty()) std::cerr<<"Stage 6 route blocked: "<<from.x<<","<<from.z
+                <<" -> "<<to.x<<","<<to.z<<", radius "<<radius<<"\n";
+            assert(!route.empty());
+            for(const auto next:route) {
+                assert(std::abs(current.x)+radius<=500 && std::abs(current.z)+radius<=500);
+                assert(std::abs(next.x)+radius<=500 && std::abs(next.z)+radius<=500);
+                assert(TransportNavigation::isClear(current,next,radius,walls));
+                current=next;
+            }
+            assert(TransportNavigation::distance(current,goal)<.001f);
+        };
+        const auto initialWalls=scene.transportWallsForTest();
+        for(const auto& bridge:config.bridgePuzzles) {
+            checkRoute(bridge.boardPilePosition,bridge.deliveryPosition,10.0f,initialWalls);
+            checkRoute(bridge.deliveryPosition,bridge.boardPilePosition,10.0f,initialWalls);
+        }
+        // The north island is isolated by bridge 3, including at the map perimeter.
+        const auto northItem=expectedPosition(scene,{100,0,-450});
+        assert(TransportNavigation::Route::plan({northItem.x,northItem.z},
+            {config.playerStartPosition.x,config.playerStartPosition.z},25.0f,initialWalls).empty());
+
+        // Each numbered pile independently supplies exactly its bridge's quarters.
+        std::array<bool,4> ids{};
+        for(size_t i=0;i<config.bridgePuzzles.size();++i) {
+            const auto& bridge=config.bridgePuzzles[i];
+            assert(bridge.id>=1 && bridge.id<=3 && !ids[bridge.id]);
+            ids[bridge.id]=true;
+            const int boards=static_cast<int>(bridge.bridgeTiles.size())*bridge.boardsPerTile;
+            assert(boards==(bridge.id==1?16:8));
+            const auto center=bridge.bridgeTiles.back();
+            assert(scene.m_stageFloor.isRestricted({center.x,center.z}));
+            scene.m_bridgeDeliveredBoards[i]=boards;
+            scene.rebuildStageFloor();
+            assert(!scene.m_stageFloor.isRestricted({center.x,center.z}));
+        }
+
+        // Filling one switch opens only its own wall. The second remains closed.
+        for(size_t gateIndex=0;gateIndex<config.pressureGates.size();++gateIndex) {
+            const auto& gate=config.pressureGates[gateIndex];
+            assert(gate.requiredFollowers==5);
+            const auto wallIndex=WallScene::BOUNDARY_WALL_COUNT+gate.fixedWallSlot;
+            assert(scene.m_walls[wallIndex]->getheight()>0);
+            for(size_t car=0;car<5;++car) {
+                const size_t followerIndex=gateIndex*5+car;
+                auto pose=scene.m_followerCars[followerIndex]->getSRT();
+                pose.pos=gate.switchPosition;
+                scene.m_followerCars[followerIndex]->setSRT(pose);
+                scene.m_followerCarStates[followerIndex].isWaitingForRecall=true;
+            }
+            scene.updatePressureGates();
+            assert(scene.m_pressureGateCounts[gateIndex]==5);
+            assert(scene.m_walls[wallIndex]->getheight()==0);
+            if(gateIndex==0) {
+                const int other=config.pressureGates[1].fixedWallSlot;
+                assert(scene.m_walls[WallScene::BOUNDARY_WALL_COUNT+other]->getheight()>0);
+            }
+        }
+        for(size_t slot=0;slot<config.breakableWalls.size();++slot)
+            scene.damageBreakableWall(slot,1000.0f);
+        for(const auto& collectible:config.collectibles) for(float radius:{25.0f,40.0f}) {
+            const auto& transportSrtPosition=collectible;
+            auto itemWalls=scene.transportWallsForTest();
+            for(const auto& area:config.raisedFloorAreas)
+                if(transportSrtPosition.y>=area.height-1.0f && area.contains(transportSrtPosition))
+                    std::erase_if(itemWalls,[&](const TransportNavigation::Wall& wall) {
+                        return area.matchesFootprint(wall.center.x,wall.center.z,wall.width,wall.depth);
+                    });
+            checkRoute(collectible,config.playerStartPosition,radius,itemWalls);
+        }
+    }
+    std::cout<<"Stage 6 passed: exact map, reflections, five collectibles, three independent bridges, two gates and Chase marks.\n";
+}
+
 void checkFutureLayout() {
-    struct Stage6 : Stage {
+    struct Stage7 : Stage {
         StageSettings settings{};
-        Stage6() {
-            settings.number=6;settings.playerStartPosition={10,4,20};settings.exitPosition={-30,7,40};
+        Stage7() {
+            settings.number=7;settings.playerStartPosition={10,4,20};settings.exitPosition={-30,7,40};
             settings.exitRadius=19;
             settings.fixedWalls.push_back({{140,2,130},.37f,50,70,20});
             settings.breakableWalls.push_back({{-110,5,180},-.81f,80,90,25,30,10});
@@ -722,7 +857,7 @@ void checkFutureLayout() {
         const StageSettings& getSettings() const override {return settings;}
     };
     for(int pattern=0;pattern<4;++pattern) {
-        WallScene scene;chooseNextReflection(scene,pattern);scene.initializeStage(std::make_unique<Stage6>());
+        WallScene scene;chooseNextReflection(scene,pattern);scene.initializeStage(std::make_unique<Stage7>());
         checkMirroredInitialization(scene,pattern);
         const auto& original=scene.m_stage->getSettings();
         assert(original.playerStartPosition.x==10 && original.playerStartPosition.z==20);
@@ -1219,7 +1354,7 @@ int main() {
     }
 
     // Retry the real initializer on every floor and reflection, retaining the floor-entry checkpoint.
-    for(int floor=0;floor<=5;++floor) for(int pattern=0;pattern<4;++pattern) {
+    for(int floor=0;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) for(int pattern=0;pattern<4;++pattern) {
         WallScene retry;chooseNextReflection(retry,pattern);assert(retry.startStage(floor));
         retry.m_stageStartingFollowerCount=31;retry.m_stageStartingFollowersAdded=11;
         retry.m_totalFollowersAdded=18;retry.m_isPaused=true;
@@ -1274,6 +1409,7 @@ int main() {
     checkDefeatTransportDelay();
     checkFutureLayout();
     checkStage5Map();
+    checkStage6Map();
     checkPlayerHealth();
     checkDefeatParticles();
     WallScene scene;
@@ -1367,7 +1503,9 @@ int main() {
         checkPosition(scene,scene.m_stageExitPosition,{450,0,-450});
         assert(scene.m_gameTimer.getRemainingMilliseconds()==300000);
         for (int i=WallScene::BOUNDARY_WALL_COUNT;i<WallScene::WALLNUM;++i) {
-            assert(scene.m_walls[i]->getheight()>0 && scene.m_walls[i]->getwidth()>0);
+            const bool active=static_cast<size_t>(i)<WallScene::BOUNDARY_WALL_COUNT+scene.m_stageSettings.fixedWalls.size() ||
+                i>=WallScene::BREAKABLE_WALL_FIRST_INDEX;
+            assert((scene.m_walls[i]->getheight()>0 && scene.m_walls[i]->getwidth()>0)==active);
         }
         scene.m_followerCars[1].reset();
         chooseNextReflection(scene,cycle);assert(scene.startStage(5,true));
@@ -1507,7 +1645,7 @@ int main() {
     assert(FollowerAttack::damageForElapsed(0,remainder,.25f,2,.25f,&hits)==0 && hits==0);
     assert(FollowerAttack::damageForElapsed(1000000,remainder,.25f,0,.25f,&hits)==0 && hits==0);
     std::cout << "Attached attack integration passed.\n";
-    std::cout << "Stage initializers passed: all 20 reflected floor layouts, geometry, routes, spawns, carry-over, future stage and restart.\n";
+    std::cout << "Stage initializers passed: all 24 reflected floor layouts, geometry, routes, spawns, carry-over, future stage and restart.\n";
 }
 '''
 names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COUNT",
@@ -1536,7 +1674,7 @@ declarations += "\nusing StageInitializer = void (WallScene::*)();\n" + declarat
 configuration = scene[scene.index("namespace {"):scene.index("\n\t// 底面")] + "\n}\n"
 configuration += enemy_logic() + "\n" + player_health_logic()
 configuration += "void enemy::update(uint64_t) {}\nvoid enemy::draw(uint64_t) {}\nvoid enemy::dispose() {}\n"
-configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (0,1,2,3,4,5))
+configuration += "\n" + "\n".join(re.sub(r"^#include[^\n]*", "", read(f"scene/Stage{n}.cpp"), flags=re.M) for n in (0,1,2,3,4,5,6))
 configuration += "\n" + block(scene, "bool intersectStageAimSurface(")
 configuration += "\n" + block(scene, "void updateBreakableWallHeight")
 configuration += "\n" + block(read("gameobject/player.cpp"), "namespace")
@@ -1585,7 +1723,7 @@ configuration += "\n".join(block(scene, marker) for marker in (
     "Vector3 normalizeXZ(", "Vector3 calculateWallDepenetrationMove(", "Vector3 calculateWallSlidingMove(",
     "Vector3 calculatePlayerWallMove(", "bool touchesPlayerCapsule(", "bool calculateSweptWallMove("))
 methods = "\n".join(block(scene, marker) for marker in
-    ("void WallScene::updatePlayerContactDamage", "void WallScene::onEnter()", "void WallScene::startFloorIntroAndTimer()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()",
+    ("void WallScene::updatePlayerContactDamage", "void WallScene::onEnter()", "void WallScene::startFloorIntroAndTimer()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()", "void WallScene::initializeStage6()",
      "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "SRT WallScene::getFollowerContactSRT(", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower(",
@@ -1593,6 +1731,13 @@ methods = "\n".join(block(scene, marker) for marker in
      "bool WallScene::canThrowFollower(", "void WallScene::disbandFollowers(", "std::vector<WallData> WallScene::getActiveWalls(",
      "void WallScene::attachWaitingFollowersToCombatTargets(", "void WallScene::attachFollowerToBreakableWall(",
      "bool WallScene::removeFollowerTouchingChaseEnemy("))
+methods += r'''
+std::vector<TransportNavigation::Wall> WallScene::transportWallsForTest() const {
+    const auto walldatas=getActiveWalls();
+''' + update[
+    update.index("std::vector<TransportNavigation::Wall> transportWalls;"):
+    update.index("m_collectibleTransportRoutes.resize(m_collectibleItems.size());")
+] + "\nreturn transportWalls;\n}\n"
 methods += r'''
 void WallScene::connectWaitingFollowers(std::vector<WallData>& walldatas,
     const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
@@ -1639,7 +1784,7 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
     for name in ("DeliveryRewardNotice.h","Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FollowerEscape.h","FloorIntro.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())
-    for name in ("Stage.h","Stage0.h","Stage1.h","Stage2.h","Stage3.h","Stage4.h","Stage5.h","StageFloorMask.h"):
+    for name in ("Stage.h","Stage0.h","Stage1.h","Stage2.h","Stage3.h","Stage4.h","Stage5.h","Stage6.h","StageFloorMask.h"):
         (directory/"scene"/name).write_bytes((root/"scene"/name).read_bytes())
     (directory/"check.cpp").write_text(stubs)
     executable=directory/"check"
