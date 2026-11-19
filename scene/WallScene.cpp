@@ -17,6 +17,7 @@
 #include "Stage3.h"
 #include "Stage4.h"
 #include "Stage5.h"
+#include "Stage6.h"
 #include "../gameobject/WanderEnemy.h"
 #include	"../system/CShader.h"
 #include	"../system/MeshManager.h"
@@ -1451,7 +1452,7 @@ void WallScene::update(uint64_t deltatime)
 	resolvedPlayerSrt.pos.x = beforePlayerSrt.pos.x + playerSlidingMove.x;
 	resolvedPlayerSrt.pos.z = beforePlayerSrt.pos.z + playerSlidingMove.z;
     // A bridge gap is a real abyss: the player cannot cross unbuilt floor.
-    if (m_stageNumber == 0 && m_stageFloor.isRestricted(
+    if (!m_stageSettings.playableFloorAreas.empty() && m_stageFloor.isRestricted(
         { resolvedPlayerSrt.pos.x, resolvedPlayerSrt.pos.z }))
     {
         resolvedPlayerSrt.pos = beforePlayerSrt.pos;
@@ -2118,14 +2119,16 @@ void WallScene::update(uint64_t deltatime)
     transportWalls.reserve(walldatas.size() + m_abyssTransportWalls.size());
 	for (const auto& wallData : walldatas)
 	{
-        // The dark/void cells are already represented by the merged abyss
-        // rectangles, avoiding duplicate obstacles and waypoint explosion.
-        if (m_stageNumber == 0 &&
+        // In-map abyss cells already include the interior black walls.
+        // Keep the perimeter, including sides whose midpoint is not playable.
+        const bool boundary = std::any_of(m_walls.begin(), m_walls.begin() + BOUNDARY_WALL_COUNT,
+            [&wallData](const auto& wall) { return wall.get() == wallData.pwallobj; });
+        if (!m_stageSettings.playableFloorAreas.empty() && !boundary &&
             m_stageFloor.isRestricted({ wallData.pos.x, wallData.pos.z })) continue;
 		transportWalls.push_back({ { wallData.pos.x, wallData.pos.z },
 			wallData.rot.y, wallData.width, wallData.depth });
 	}
-    if (m_stageNumber == 0)
+    if (!m_stageSettings.playableFloorAreas.empty())
         transportWalls.insert(transportWalls.end(),
             m_abyssTransportWalls.begin(), m_abyssTransportWalls.end());
 	m_collectibleTransportRoutes.resize(m_collectibleItems.size());
@@ -2186,7 +2189,7 @@ void WallScene::update(uint64_t deltatime)
         // raised top; don't classify that supporting platform as a wall
         // trapping the object. All actual abysses remain impassable.
         std::vector<TransportNavigation::Wall> itemWalls = transportWalls;
-        if (m_stageNumber == 0)
+        if (!m_stageSettings.raisedFloorAreas.empty())
             for (const auto& area : m_stageSettings.raisedFloorAreas)
                 if (transportSrt.pos.y >= area.height - 1.0f &&
                     area.contains(transportSrt.pos))
@@ -2500,7 +2503,7 @@ void WallScene::update(uint64_t deltatime)
             // Sweep to the exact point where the descending car crosses a raised top.
             float raisedLandingFraction = 1.0f;
             float raisedLandingHeight = -1.0f;
-            if (m_stageNumber == 0 && flightMove.y < -0.0001f)
+            if (flightMove.y < -0.0001f)
                 for (const auto& raised : m_stageSettings.raisedFloorAreas)
                 {
                     if (followerSrt.pos.y < raised.height ||
@@ -3470,14 +3473,14 @@ void WallScene::draw(uint64_t deltatime)
 		wallData.depth = getWallDepth(wallIndex, m_stageSettings);
 		const bool highlight = m_playerWallCollisionStates[wallIndex] &&
 			m_debugOverlays.fixedWalls.forIndex(wallIndex).wallContact;
-        const bool isPressureGate = m_stageNumber == 0 &&
+        const bool isPressureGate =
             std::any_of(m_stageSettings.pressureGates.begin(), m_stageSettings.pressureGates.end(),
                 [wallIndex](const PressureGateSettings& gate)
                 {
                     return wallIndex == BOUNDARY_WALL_COUNT + gate.fixedWallSlot;
                 });
         const Color gateColor(0.47f, 0.26f, 0.14f, 1.0f);
-        const bool raised = m_stageNumber == 0 &&
+        const bool raised =
             std::any_of(m_stageSettings.raisedFloorAreas.begin(),
                 m_stageSettings.raisedFloorAreas.end(),
                 [&wallData](const RaisedFloorArea& area)
@@ -3611,6 +3614,7 @@ void WallScene::draw(uint64_t deltatime)
                 "/" + std::to_string(plate.requiredFollowers));
         }
 	}
+	drawChaseLandingWarnings();
 	// ワールドとアイテムの文字より後に、タイマー・運搬進捗・フォロワー総数を描く。
 	drawTimer();
 	drawCollectionProgress();
@@ -3620,6 +3624,36 @@ void WallScene::draw(uint64_t deltatime)
 	if (m_isPaused) drawPauseMenu();
 	else if (m_exitConfirmationOpen) drawStageExitConfirmation();
 	else drawFloorIntro();
+}
+
+void WallScene::drawChaseLandingWarnings()
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    const Matrix4x4 view = m_camera.GetViewMatrix();
+    const Matrix4x4 projection = m_camera.GetProjMatrix();
+    for (const auto& chase : m_chaseEnemies)
+    {
+        if (!chase->isLandingWarningVisible()) continue;
+        Vector3 position = chase->getLandingWarningPosition();
+        position.y = stageAimSurfaceHeight(m_stageSettings, position, m_field->GetHeight2(position));
+        const auto body = transformBSphere(m_carLocalSphere, chase->getSRT());
+        const float radius = body.radius + m_carLocalSphere.radius * FollowerCar::getSettings().followerScale;
+        drawGroundCircle(*m_field, m_stageSettings, position, radius,
+            Color(1.0f, 0.05f, 0.05f, 1.0f), 48, 6.0f, 2.0f);
+
+        if (!m_chaseWarningTextRenderer) continue;
+        position.y += 8.0f;
+        const auto projected = DirectX::XMVector3Project(
+            DirectX::XMLoadFloat3(&position), 0.0f, 0.0f, screenWidth, screenHeight,
+            0.0f, 1.0f, projection, view, Matrix4x4::Identity);
+        Vector3 screen;
+        DirectX::XMStoreFloat3(&screen, projected);
+        if (screen.z < 0.0f || screen.z > 1.0f) continue;
+        m_chaseWarningTextRenderer->DrawString("!",
+            D2D1::RectF(screen.x - 40.0f, screen.y - 44.0f, screen.x + 40.0f, screen.y + 44.0f),
+            D2D1_DRAW_TEXT_OPTIONS_NONE, true);
+    }
 }
 
 void WallScene::drawDebugOverlays()
@@ -4570,6 +4604,14 @@ void WallScene::init()
 		m_collectibleTextRenderer.reset();
 	}
 
+    FontData warningFont = collectibleFont;
+    warningFont.fontSize = 64.0f;
+    warningFont.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
+    warningFont.Color = D2D1::ColorF(D2D1::ColorF::Red);
+    m_chaseWarningTextRenderer = std::make_unique<DirectWrite>(warningFont);
+    if (FAILED(m_chaseWarningTextRenderer->Init(Renderer::GetSwapChain())))
+        m_chaseWarningTextRenderer.reset();
+
 	// タイマーは中央上の白文字。大きさ・余白・時間はsystem/Timer.cppで調整する。
 	FontData timerFont = collectibleFont;
 	timerFont.fontSize = std::max(Timer::getSettings().fontSize, 1.0f);
@@ -4755,6 +4797,11 @@ void WallScene::initializeStage4()
 void WallScene::initializeStage5()
 {
 	initializeStage(std::make_unique<Stage5>());
+}
+
+void WallScene::initializeStage6()
+{
+	initializeStage(std::make_unique<Stage6>());
 }
 
 // 配置はステージ別、タイマー・運搬・戦闘・隊列の初期化は共通。
@@ -5114,7 +5161,7 @@ void WallScene::rebuildStageFloor()
 		fixedWalls.push_back({ { pose.pos.x, pose.pos.z }, pose.rot.y, wall->getwidth(),
 			getWallDepth(i, m_stageSettings) });
 	}
-    if (m_stageNumber == 0 && !m_stageSettings.playableFloorAreas.empty())
+    if (!m_stageSettings.playableFloorAreas.empty())
     {
         std::vector<PlayableFloorArea> safeAreas = m_stageSettings.playableFloorAreas;
         for (size_t i = 0; i < m_stageSettings.bridgePuzzles.size(); ++i)
@@ -5147,7 +5194,6 @@ void WallScene::rebuildStageFloor()
 
 void WallScene::updatePressureGates()
 {
-    if (m_stageNumber != 0) return;
     for (size_t gateIndex = 0; gateIndex < m_stageSettings.pressureGates.size(); ++gateIndex)
     {
         const auto& settings = m_stageSettings.pressureGates[gateIndex];
@@ -5202,7 +5248,6 @@ void WallScene::updatePressureGates()
 
 void WallScene::drawStagePuzzles()
 {
-    if (m_stageNumber != 0) return;
     const Color boardColor(0.57f, 0.33f, 0.15f, 1.0f);
     const Color pressureColor(0.55f, 0.30f, 0.18f, 1.0f);
     const Color activePressureColor(0.22f, 0.65f, 0.24f, 1.0f);
@@ -5335,6 +5380,11 @@ void WallScene::dispose()
 {
 	m_floorIntro.reset();
 	m_deliveryRewardNotice.reset();
+    if (m_chaseWarningTextRenderer)
+    {
+        m_chaseWarningTextRenderer->Shutdown();
+        m_chaseWarningTextRenderer.reset();
+    }
 	m_timerRewardTextRenderer.reset();
 	m_followerRewardTextRenderer.reset();
 	m_floorIntroTextRenderer.reset();

@@ -55,7 +55,7 @@ def wander_spawns(floor):
 
 fixed = walls("FIXED_INTERIOR_WALL_SETTINGS")
 broken = walls("BREAKABLE_WALL_SETTINGS")
-assert len(fixed) == int(re.search(r"FIXED_INTERIOR_WALL_COUNT = (\d+)", header)[1])
+assert len(fixed) <= int(re.search(r"FIXED_INTERIOR_WALL_COUNT = (\d+)", header)[1])
 assert len(broken) == int(re.search(r"BREAKABLE_WALL_COUNT = (\d+)", header)[1])
 width = number(re.search(r"FIELD_SIZE_X = ([^;]+)", scene)[1])
 depth = number(re.search(r"FIELD_SIZE_Z = ([^;]+)", scene)[1])

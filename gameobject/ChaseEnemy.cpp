@@ -11,6 +11,9 @@ namespace
 
 	constexpr float CHASE_ENEMY_SPEED_MULTIPLIER = 0.9f;
 
+    constexpr uint64_t LANDING_WARNING_LEAD_MICROSECONDS = 3000000;
+    constexpr uint64_t LANDING_WARNING_BLINK_MICROSECONDS = 500000;
+
     // 壁際で体が届かないフォロワーにも使う範囲攻撃。
     const EnemyAttackSettings CHASE_ENEMY_ATTACK_SETTINGS
     {
@@ -52,6 +55,21 @@ void ChaseEnemy::setRespawnPositions(const std::vector<Vector3>& positions)
     m_respawnPositions = positions.empty() ? std::vector<Vector3>{m_srt.pos} : positions;
 }
 
+void ChaseEnemy::beginLandingWarning()
+{
+    m_hasLandingWarning = true;
+    m_landingWarningElapsedMicroseconds = 0;
+    m_landingWarningPosition = m_respawnPositions.empty() ? m_srt.pos
+        : m_respawnPositions[std::uniform_int_distribution<size_t>(
+            0, m_respawnPositions.size() - 1)(m_random)];
+}
+
+bool ChaseEnemy::isLandingWarningVisible() const
+{
+    return m_hasLandingWarning &&
+        (m_landingWarningElapsedMicroseconds / LANDING_WARNING_BLINK_MICROSECONDS) % 2 == 0;
+}
+
 void ChaseEnemy::enterPhase(Phase phase)
 {
     const auto& settings = getCycleSettings();
@@ -64,6 +82,8 @@ void ChaseEnemy::enterPhase(Phase phase)
     switch (phase)
     {
     case Phase::Chasing:
+        m_hasLandingWarning = false;
+        m_landingWarningElapsedMicroseconds = 0;
         m_flightOffset = 0.0f;
         m_phaseDurationMicroseconds = std::clamp<uint64_t>(settings.chaseSeconds[
             std::uniform_int_distribution<size_t>(0, settings.chaseSeconds.size() - 1)(m_random)], 1, 86400) * 1000000;
@@ -77,11 +97,12 @@ void ChaseEnemy::enterPhase(Phase phase)
         m_phaseDurationMicroseconds = std::uniform_int_distribution<uint64_t>(
             millisecondsToMicroseconds(std::min(settings.hiddenMinMilliseconds, settings.hiddenMaxMilliseconds)),
             millisecondsToMicroseconds(std::max(settings.hiddenMinMilliseconds, settings.hiddenMaxMilliseconds)))(m_random);
+        if (m_phaseDurationMicroseconds <= LANDING_WARNING_LEAD_MICROSECONDS)
+            beginLandingWarning();
         break;
     case Phase::Descending:
         m_appearanceElapsedMicroseconds = 0;
-        if (!m_respawnPositions.empty())
-            m_srt.pos = m_respawnPositions[std::uniform_int_distribution<size_t>(0, m_respawnPositions.size() - 1)(m_random)];
+        m_srt.pos = m_landingWarningPosition;
         m_flightOffset = std::max(settings.flightHeight, 0.0f);
         m_phaseDurationMicroseconds = millisecondsToMicroseconds(settings.descendMilliseconds);
         break;
@@ -94,13 +115,22 @@ void ChaseEnemy::advanceCycle(uint64_t deltaMicroseconds)
     // 端数を次の状態へ渡し、フレームレートで追跡・待機時間を変えない。
     while (deltaMicroseconds > 0)
     {
-        const uint64_t elapsed = std::min(deltaMicroseconds,
+        uint64_t elapsed = std::min(deltaMicroseconds,
             m_phaseDurationMicroseconds - m_phaseElapsedMicroseconds);
+        const uint64_t warningStart = m_phaseDurationMicroseconds -
+            std::min(m_phaseDurationMicroseconds, LANDING_WARNING_LEAD_MICROSECONDS);
+        if (m_phase == Phase::Hidden && !m_hasLandingWarning)
+            elapsed = std::min(elapsed, warningStart - m_phaseElapsedMicroseconds);
+        if (m_hasLandingWarning)
+            m_landingWarningElapsedMicroseconds += elapsed;
         // 状態をまたぐフレームでも、実際の出現時点から点滅時間を計る。
         m_appearanceElapsedMicroseconds += std::min(elapsed,
             (std::numeric_limits<uint64_t>::max)() - m_appearanceElapsedMicroseconds);
         m_phaseElapsedMicroseconds += elapsed;
         deltaMicroseconds -= elapsed;
+        if (m_phase == Phase::Hidden && !m_hasLandingWarning &&
+            m_phaseElapsedMicroseconds == warningStart)
+            beginLandingWarning();
         const float progress = static_cast<float>(m_phaseElapsedMicroseconds) /
             static_cast<float>(m_phaseDurationMicroseconds);
         const float height = std::max(getCycleSettings().flightHeight, 0.0f);
@@ -148,6 +178,7 @@ void ChaseEnemy::init()
 	setJumpAvoidEnemy(false);
     m_respawnPositions.clear();
     m_appearanceElapsedMicroseconds = 0;
+    m_landingWarningPosition = Vector3(0.0f, 0.0f, 0.0f);
     enterPhase(Phase::Chasing);
 }
 

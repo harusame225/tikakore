@@ -32,7 +32,7 @@ struct BreakableWallSettings
     int hitsPerHeightStage{};
 };
 
-// Stage 0 layout primitives. A board fills one quarter of a 50x50 bridge tile.
+// Layout primitives for authored floors. A board fills one quarter of a 50x50 bridge tile.
 struct PlayableFloorArea
 {
     Vector3 center{};
@@ -120,10 +120,9 @@ inline float stageAimSurfaceHeight(const StageSettings& settings,
 inline float raisedStageSurfaceHeight(const StageSettings& settings,
     const Vector3& position, float fieldHeight, float edgeClearance = 0.0f)
 {
-    if (settings.number == 0)
-        for (const auto& area : settings.raisedFloorAreas)
-            if (position.y >= area.height - 1.0f && area.contains(position, edgeClearance))
-                return std::max(fieldHeight, area.height);
+    for (const auto& area : settings.raisedFloorAreas)
+        if (position.y >= area.height - 1.0f && area.contains(position, edgeClearance))
+            return std::max(fieldHeight, area.height);
     return fieldHeight;
 }
 

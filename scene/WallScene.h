@@ -35,7 +35,7 @@ class WallScene : public IScene
 {
 public:
 	static constexpr int BOUNDARY_WALL_COUNT = 4;
-	static constexpr int FIXED_INTERIOR_WALL_COUNT = 31;
+	static constexpr int FIXED_INTERIOR_WALL_COUNT = 37;
 	static constexpr int BREAKABLE_WALL_COUNT = 12;
 	static constexpr int BREAKABLE_WALL_FIRST_INDEX =
 		BOUNDARY_WALL_COUNT + FIXED_INTERIOR_WALL_COUNT;
@@ -115,6 +115,7 @@ private:
 	DebugOverlaySettings m_debugOverlays;
 
 	void drawDebugOverlays();
+	void drawChaseLandingWarnings();
 	void drawDebugOverlaySettings();
 	void drawPlayerSettings();
 	GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3& feet, float scale) const;
@@ -165,6 +166,7 @@ private:
 	void initializeStage3();
 	void initializeStage4();
 	void initializeStage5();
+	void initializeStage6();
 	void initializeStage(std::unique_ptr<Stage> stage, bool chooseReflection = true);
 	void rebuildStageFloor();
     void updatePressureGates();
@@ -177,9 +179,9 @@ private:
 	void updateGameplayCamera(uint64_t deltaMicroseconds, bool snap = false);
 	void drawFloorIntro();
 	void respondToStageExitConfirmation(bool proceed);
-	// 地下1階→2階→3階→4階→5階の順に進む。
+	// 地下1階から6階の順に進む。
 	static constexpr int START_STAGE_NUMBER = 1;
-	static constexpr int FINAL_STAGE_NUMBER = 5;
+	static constexpr int FINAL_STAGE_NUMBER = 6;
 	using StageInitializer = void (WallScene::*)();
 	std::array<StageInitializer, FINAL_STAGE_NUMBER + 1> m_stageInitializers
 	{
@@ -188,7 +190,8 @@ private:
 		&WallScene::initializeStage2,
 		&WallScene::initializeStage3,
 		&WallScene::initializeStage4,
-		&WallScene::initializeStage5
+		&WallScene::initializeStage5,
+		&WallScene::initializeStage6
 	};
 	std::unique_ptr<Stage> m_stage;
 	// Stageは元の配置。描画・当たり判定・経路探索には反転済みの配置を使う。
@@ -231,6 +234,7 @@ private:
 	std::unique_ptr<DirectWrite> m_pauseMenuTextRenderer;
 	std::unique_ptr<DirectWrite> m_floorIntroTextRenderer;
 	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;
+	std::unique_ptr<DirectWrite> m_chaseWarningTextRenderer;
 
 	Camera m_camera;									// プレイヤー追従カメラ
 	bool m_isTopDownCamera{};				// Cキーで切り替える見下ろし視点

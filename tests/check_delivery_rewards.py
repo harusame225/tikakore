@@ -159,13 +159,14 @@ struct CInputManager {
     static CInputManager& GetInstance() { static CInputManager input; return input; }
     void setEnter(bool pressed) { triggered = pressed && !down; down = pressed; }
     void setG(bool pressed) { gTriggered=pressed && !gDown;gDown=pressed; }
-    bool IsKeyTriggered(int key) const { return (key==DIK_ESCAPE && escape) || (key==DIK_W && up) || (key==DIK_S && next) || (key == DIK_RETURN && triggered) || (key == DIK_N && cancel) || (key == DIK_G && gTriggered) || (digitTriggered>=0 && digitTriggered<=5 && key==(digitTriggered==0 ? DIK_0 : DIK_1+digitTriggered-1)); }
+    bool IsKeyTriggered(int key) const { return (key==DIK_ESCAPE && escape) || (key==DIK_W && up) || (key==DIK_S && next) || (key == DIK_RETURN && triggered) || (key == DIK_N && cancel) || (key == DIK_G && gTriggered) || (digitTriggered>=0 && digitTriggered<=6 && key==(digitTriggered==0 ? DIK_0 : DIK_1+digitTriggered-1)); }
 };
 const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
 const Vector3 STAGE2_EXIT_POSITION(0,0,-450);
 const Vector3 STAGE3_EXIT_POSITION(-50,0,-450);
 const Vector3 STAGE4_EXIT_POSITION(450,0,-450);
 const Vector3 STAGE5_EXIT_POSITION(-350,0,-450);
+const Vector3 STAGE6_EXIT_POSITION(250,0,400);
 #include "scene/Stage.h"
 struct TestStage : Stage {
     StageSettings settings{};
@@ -225,11 +226,12 @@ DECLARATIONS
     void restartCurrentStage();
     void initializeStage(std::unique_ptr<Stage> stage,bool chooseReflection=true) {
         const int number=stage->getSettings().number;
-        const size_t items[]{0,1,4,6,7,4}, enemies[]{1,1,0,6,5,6};
+        const size_t items[]{0,1,4,6,7,4,5}, enemies[]{1,1,0,6,5,6,0};
         resetProgress(items[number],enemies[number],number,chooseReflection);
     }
     void initializeStage4() { resetProgress(7, 5, 4); }
     void initializeStage5() { resetProgress(4, 6, 5); }
+    void initializeStage6() { resetProgress(5, 0, 6); }
     // Rendering is stubbed; actual lifecycle methods and per-stage object counts are exercised.
     void initializeStage0() { resetProgress(0, 1, 0); }
     void initializeStage1() { resetProgress(1, 1, 1); }
@@ -264,8 +266,10 @@ GAME_INPUT
     void checkAfterGameplay() {
         finishIfReady();
     }
-    void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = 5,bool chooseReflection=true) {
-        auto stage = std::make_unique<TestStage>(stageNumber, stageNumber == 1 ? STAGE1_EXIT_POSITION : (stageNumber == 2 ? STAGE2_EXIT_POSITION : (stageNumber == 3 ? STAGE3_EXIT_POSITION : (stageNumber == 4 ? STAGE4_EXIT_POSITION : STAGE5_EXIT_POSITION))));
+    void resetProgress(size_t normalCount, size_t enemyCount, int stageNumber = FINAL_STAGE_NUMBER,bool chooseReflection=true) {
+        const Vector3 exits[]{Vector3{},STAGE1_EXIT_POSITION,STAGE2_EXIT_POSITION,
+            STAGE3_EXIT_POSITION,STAGE4_EXIT_POSITION,STAGE5_EXIT_POSITION,STAGE6_EXIT_POSITION};
+        auto stage = std::make_unique<TestStage>(stageNumber,exits[stageNumber]);
 RESET_PROGRESS
         screen = Screen::Gameplay;
         result = {};
@@ -760,11 +764,11 @@ int main() {
     const auto resultCount = scene.result.collectedItems;
     assert(scene.finishIfReady() && scene.result.collectedItems == resultCount);
 
-    // All five floors: collection unlocks the goal; only floor 5 finishes the run.
+    // Collection unlocks each floor's goal; only the final floor finishes the run.
     WallScene nextStage;
-    assert(!nextStage.startStage(-1) && !nextStage.startStage(6));
+    assert(!nextStage.startStage(-1) && !nextStage.startStage(WallScene::FINAL_STAGE_NUMBER+1));
     auto& controls=CInputManager::GetInstance();
-    const size_t itemCounts[]{1,4,6,7,4}, enemyCounts[]{1,0,6,5,6};
+    const size_t itemCounts[]{1,4,6,7,4,5}, enemyCounts[]{1,0,6,5,6,0};
     for(const int casualties:{0,2}) {
         nextStage.onEnter();
         size_t living=20, addedTotal=0;
@@ -884,7 +888,7 @@ int main() {
     // Explicit Enter still opens the result; a restart returns to normal floor 1.
     controls.setEnter(true);nextStage.updateControls(0);assert(nextStage.isResult());
     controls.setEnter(false);nextStage.onEnter();
-    for(int digit:{5,4,2,3,1,2}) {
+    for(int digit:{6,5,4,2,3,1,2}) {
         nextStage.m_exitConfirmationOpen=true;
         nextStage.m_followerCars[0].reset();nextStage.m_gameTimer.updateMicroseconds(10000000);
         controls.setDigit(digit);nextStage.updateControls(0);
@@ -897,7 +901,7 @@ int main() {
     }
     ImGui::GetIO().WantCaptureKeyboard=true;controls.setDigit(5);nextStage.updateControls(0);
     assert(nextStage.m_stageNumber==2);
-    ImGui::GetIO().WantCaptureKeyboard=false;controls.setDigit(-1);controls.setDigit(6);nextStage.updateControls(0);
+    ImGui::GetIO().WantCaptureKeyboard=false;controls.setDigit(-1);controls.setDigit(7);nextStage.updateControls(0);
     assert(nextStage.m_stageNumber==2);
     controls.setDigit(-1);assert(nextStage.finishIfReady(true));
     controls.setDigit(1);nextStage.updateControls(0);
