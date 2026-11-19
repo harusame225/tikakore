@@ -145,11 +145,11 @@ void pursuit() {
     assert(!EnemyNavigation::touchesVision({}, enemy::getVisionRange(), {1000,0}, player.radius));
     for (uint64_t dt : {0, 1, 16, 33, 1000}) {
         const auto before = chase.getSRT();
-        chase.chaseTargets(dt, transformBSphere(local, before), player, {}, {});
+        chase.chasePlayer(dt, transformBSphere(local, before), player, {});
         assert(near(chase.getSRT().pos.x - before.pos.x, enemy::getChaseMoveDistance(dt) * CHASE_SPEED_MULTIPLIER));
     }
     const float before = chase.getSRT().pos.x;
-    chase.chaseTargets(16, transformBSphere(local, chase.getSRT()), {{-1000,0,0},11}, {}, {});
+    chase.chasePlayer(16, transformBSphere(local, chase.getSRT()), {{-1000,0,0},11}, {});
     assert(chase.getSRT().pos.x < before); // Always follows the current player position.
     chase.init();
     assert(near(chase.getSRT().pos.x, 0) && near(chase.getVel().x, 0));
@@ -162,7 +162,7 @@ void pursuit() {
         for (int frame = 0; frame < 30000; ++frame) {
             const auto sphere = transformBSphere(local, chase.getSRT());
             if (EnemyNavigation::distance({sphere.center.x,sphere.center.z}, mapBase) <= sphere.radius + 11.18f) break;
-            chase.chaseTargets(1000, sphere, {{mapBase.x,0,mapBase.z},11.1733f}, {}, walls);
+            chase.chasePlayer(1000, sphere, {{mapBase.x,0,mapBase.z},11.1733f}, walls);
             const auto next = transformBSphere(local, chase.getSRT());
             const bool clear = TransportNavigation::isClear({sphere.center.x,sphere.center.z},
                 {next.center.x,next.center.z}, sphere.radius, walls);
@@ -175,126 +175,98 @@ void pursuit() {
 }
 
 
-void priorityTargets() {
-    using Priority=ChaseEnemy::FollowerPriority;
-    // Large Chase bodies cannot reach a small car center next to a wall, but must
-    // still reach a genuinely overlapping contact point without crossing the wall.
-    for(float rotation : {0.0f,0.37f,1.5707963f})
-    for(float depth : {25.0f,50.0f})
-    for(float gap : {3.0f,10.0f}) {
-        const TransportNavigation::Wall wall{{100,0},rotation,300,depth};
-        const std::vector<TransportNavigation::Wall> walls{wall};
-        const auto target=TransportNavigation::toWorld({20,-depth*0.5f-gap},wall);
-        const auto start=TransportNavigation::toWorld({-40,-depth*0.5f-150},wall);
-        ChaseEnemy edge(nullptr,42);edge.init();auto pose=edge.getSRT();
-        pose.pos={start.x,0,start.z};edge.setSRT(pose);
-        const Sphere local{{},11.1733f},car{{target.x,0,target.z},10};
-        bool touched=false;
-        for(int frame=0;frame<2000 && !touched;++frame) {
-            const auto before=transformBSphere(local,edge.getSRT());
-            edge.chaseTargets(16,before,{{1000,0,1000},11},{{0,car,Priority::Waiting}},walls);
-            const auto after=transformBSphere(local,edge.getSRT());
-            assert(TransportNavigation::isClear({before.center.x,before.center.z},
-                {after.center.x,after.center.z},before.radius,walls));
-            touched=ChaseEnemy::touchesFollower(before,after,car,walls);
-        }
-        assert(touched);
+void playerPriority() {
+    WallScene scene;scene.resetFollowers();scene.resetChaseEnemies();
+    auto& chase=*scene.m_chaseEnemies[0];chase.init();
+    const auto place=[&](size_t i,Vector3 position) {
+        auto pose=scene.m_followerCars[i]->getSRT();
+        pose.pos=position;scene.m_followerCars[i]->setSRT(pose);
+    };
+    auto playerPose=scene.m_player->getSRT();
+    playerPose.pos={1000,0,0};scene.m_player->setSRT(playerPose);
+    for(size_t i=0;i<scene.m_followerCars.size();++i)
+        place(i,{-200,0,static_cast<float>(i)*20.0f});
+    scene.m_followerCarStates[1].isWaitingForRecall=true;
+    scene.m_followerCarStates[2].attachedCollectibleIndex=0;
+    scene.m_followerCarStates[3].attachedEnemyIndex=0;
+    scene.m_followerCarStates[4].attachedBreakableWallSlot=0;
+    scene.m_followerCarStates[5].carryingBoardPuzzleIndex=0;
+
+    // A distant player outranks nearby waiting, attached and board-carrying cars.
+    for(int frame=0;frame<5;++frame) {
+        const auto before=chase.getSRT().pos;
+        scene.advanceChase(16,{});
+        assert(chase.getSRT().pos.x>before.x && near(chase.getSRT().pos.z,0));
     }
-    // Pursue through the old sphere-boundary stop point, all the way to the car center.
-    for (const auto priority : {Priority::Waiting, Priority::Attached}) {
-        ChaseEnemy centered(nullptr,42);centered.init();
-        const Sphere own{{},11.1733f};
-        const std::vector<ChaseEnemy::FollowerTarget> targets{{0,{{100,0,0},11.1733f},priority}};
-        for(int frame=0;frame<2000;++frame)
-            centered.chaseTargets(16,transformBSphere(own,centered.getSRT()),{{1000,0,0},11},targets,{});
-        assert(near(centered.getSRT().pos.x,100) && near(centered.getSRT().pos.z,0));
+    // Changes to follower states and positions cannot redirect pursuit.
+    scene.m_followerCarStates[1].isWaitingForRecall=false;
+    scene.m_followerCarStates[2].attachedCollectibleIndex=-1;
+    scene.m_followerCarStates[2].isWaitingForRecall=true;
+    scene.m_followerCarStates[3].isThrown=true;
+    scene.m_followerCarStates[4].rewardLaunchRemainingMicroseconds=1000000;
+    place(6,{0,0,-150});scene.m_followerCarStates[6].isWaitingForRecall=true;
+    scene.removeFollower(7);
+    const auto before=chase.getSRT().pos;
+    scene.advanceChase(16,{});
+    assert(chase.getSRT().pos.x>before.x && near(chase.getSRT().pos.z,0));
+    playerPose.pos={-1000,0,0};scene.m_player->setSRT(playerPose);
+    const auto beforeTurn=chase.getSRT().pos;
+    scene.advanceChase(16,{});
+    assert(chase.getSRT().pos.x<beforeTurn.x && near(chase.getSRT().pos.z,0));
+
+    // A wall-blocked player remains the destination despite an unobstructed waiting car.
+    WallScene blocked;blocked.resetFollowers();blocked.resetChaseEnemies();
+    auto& routed=*blocked.m_chaseEnemies[0];routed.init();
+    playerPose=blocked.m_player->getSRT();playerPose.pos={300,0,0};
+    blocked.m_player->setSRT(playerPose);
+    for(auto& follower:blocked.m_followerCars) {
+        auto pose=follower->getSRT();pose.pos={-200,0,0};follower->setSRT(pose);
     }
-    // Real scene contact removal must occur after approaching waiting and cargo cars.
-    for (const bool attached : {false,true})
-    for (const bool nearWall : {false,true}) {
+    blocked.m_followerCarStates[0].isWaitingForRecall=true;
+    const std::vector<TransportNavigation::Wall> barrier{{{100,0},0,30,300}};
+    const Sphere local{{},11.1733f};
+    for(int frame=0;frame<100;++frame) {
+        const auto own=transformBSphere(local,routed.getSRT());
+        blocked.advanceChase(16,barrier);
+        const auto after=transformBSphere(local,routed.getSRT());
+        assert(TransportNavigation::isClear({own.center.x,own.center.z},
+            {after.center.x,after.center.z},own.radius,barrier));
+    }
+    assert(routed.getSRT().pos.x>0);
+    assert(blocked.m_followerCars[0]);
+
+    // Cars on the route to the player are still removed on incidental contact.
+    for(const bool attached:{false,true})
+    for(const bool nearWall:{false,true}) {
         WallScene contactScene;contactScene.resetFollowers();contactScene.resetChaseEnemies();
-        contactScene.m_chaseEnemies[0]->init();
+        auto& contactChase=*contactScene.m_chaseEnemies[0];contactChase.init();
+        playerPose=contactScene.m_player->getSRT();playerPose.pos={300,0,0};
+        contactScene.m_player->setSRT(playerPose);
         for(size_t i=0;i<contactScene.m_followerCars.size();++i) {
             auto pose=contactScene.m_followerCars[i]->getSRT();
-            pose.pos=i==0?Vector3{100,0,nearWall?70.0f:0.0f}:Vector3{1000,0,1000};
+            pose.pos=i==0?Vector3{100,0,0}:Vector3{1000,0,1000};
             contactScene.m_followerCars[i]->setSRT(pose);
         }
-        auto& state=contactScene.m_followerCarStates[0];
-        if(attached)state.attachedCollectibleIndex=0;
-        else state.isWaitingForRecall=true;
+        if(attached)contactScene.m_followerCarStates[0].attachedCollectibleIndex=0;
+        else contactScene.m_followerCarStates[0].isWaitingForRecall=true;
         const std::vector<TransportNavigation::Wall> walls=nearWall
-            ? std::vector<TransportNavigation::Wall>{{{100,100},0,300,50}}
+            ? std::vector<TransportNavigation::Wall>{{{100,75},0,300,25}}
             : std::vector<TransportNavigation::Wall>{};
         for(int frame=0;frame<2000 && contactScene.m_followerCars[0];++frame)
             contactScene.advanceChase(16,walls);
         assert(!contactScene.m_followerCars[0]);
+        assert(contactChase.getSRT().pos.x>0 && contactChase.getSRT().pos.x<100);
     }
-    WallScene scene;scene.resetFollowers();scene.resetChaseEnemies();
-    auto& chase=*scene.m_chaseEnemies[0];chase.init();
-    auto playerPose=scene.m_player->getSRT();playerPose.pos={1000,0,0};scene.m_player->setSRT(playerPose);
-    for(size_t i=0;i<scene.m_followerCars.size();++i) {
-        auto pose=scene.m_followerCars[i]->getSRT();pose.pos={1000,0,1000};scene.m_followerCars[i]->setSRT(pose);
-    }
-    const auto place=[&](size_t i,Vector3 pos) {
-        auto pose=scene.m_followerCars[i]->getSRT();pose.pos=pos;scene.m_followerCars[i]->setSRT(pose);
-    };
-    place(0,{100,0,0}); // A nearby following car must not outrank the player.
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==ChaseEnemy::PLAYER_TARGET);
-    place(1,{-300,0,0});scene.m_followerCarStates[1].isWaitingForRecall=true;
-    place(2,{0,0,100});scene.m_followerCarStates[2].attachedCollectibleIndex=0;
-    place(3,{-500,0,0});scene.m_followerCarStates[3].isWaitingForRecall=true;
-    const auto before=chase.getSRT().pos;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==1 && chase.getSRT().pos.x<before.x);
-    scene.m_followerCarStates[1].isWaitingForRecall=false;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==3); // Far waiting car outranks nearer cargo worker.
-    scene.m_followerCarStates[3].isWaitingForRecall=false;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==2);
-    place(4,{0,0,-90});scene.m_followerCarStates[4].attachedEnemyIndex=0;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==4);
-    place(5,{80,0,0});scene.m_followerCarStates[5].attachedBreakableWallSlot=0;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==5); // Cargo, enemy and wall attachments share one rank.
-    place(6,{-900,0,0});scene.m_followerCarStates[6].isWaitingForRecall=true;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==6); // No vision/distance limit.
-    scene.m_followerCarStates[6].isThrown=true;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==5);
-    scene.m_followerCarStates[5].isThrown=true;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==4);
-    scene.removeFollower(4);
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==2); // Dead targets are never reused.
-    scene.m_followerCarStates[2].attachedCollectibleIndex=-1;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==ChaseEnemy::PLAYER_TARGET);
-    // Cargo dropped by recall becomes a waiting car and immediately takes first priority.
-    scene.m_followerCarStates[2].isWaitingForRecall=true;
-    scene.m_followerCarStates[5].isThrown=false;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==2);
-    // Same-rank distances are reevaluated when cars move, with stable ties by follower ID.
-    chase.init();scene.m_followerCarStates[5]={};scene.m_followerCarStates[2]={};
-    place(7,{-400,0,0});scene.m_followerCarStates[7].isWaitingForRecall=true;
-    place(8,{400,0,0});scene.m_followerCarStates[8].isWaitingForRecall=true;
-    scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==7);
-    place(8,{60,0,0});scene.advanceChase(16,{});assert(chase.getTargetFollowerIndex()==8);
-    chase.init();assert(chase.getTargetFollowerIndex()==ChaseEnemy::PLAYER_TARGET);
 
-    // Switching identities resets the old wall corner, matching a freshly planned route.
-    const std::vector<TransportNavigation::Wall> walls{{{100,0},0,30,300}};
-    ChaseEnemy routed(nullptr,42);routed.init();
-    const Sphere local{{},11.1733f},player{{-500,0,0},11};
-    routed.chaseTargets(1000,transformBSphere(local,routed.getSRT()),player,
-        {{1,{{240,0,200},4},Priority::Waiting}},walls);
-    const auto start=routed.getSRT();
-    ChaseEnemy fresh(nullptr,42);fresh.init();fresh.setSRT(start);
-    const std::vector<ChaseEnemy::FollowerTarget> replacement{{2,{{240,0,-200},4},Priority::Waiting}};
-    routed.chaseTargets(1000,transformBSphere(local,start),player,replacement,walls);
-    fresh.chaseTargets(1000,transformBSphere(local,start),player,replacement,walls);
-    assert(near(routed.getSRT().pos.x,fresh.getSRT().pos.x) && near(routed.getSRT().pos.z,fresh.getSRT().pos.z));
-
-    // Multiple Chases in one update cannot select a follower consumed by an earlier Chase.
-    WallScene multiple;multiple.resetFollowers();multiple.resetChaseEnemies();multiple.m_chaseEnemies[0]->init();
+    // Multiple chases retain safe follower removal while each pursues the player.
+    WallScene multiple;multiple.resetFollowers();multiple.resetChaseEnemies();
+    multiple.m_chaseEnemies[0]->init();
+    playerPose=multiple.m_player->getSRT();playerPose.pos={1000,0,0};
+    multiple.m_player->setSRT(playerPose);
     for(size_t i=0;i<multiple.m_followerCars.size();++i) {
-        auto pose=multiple.m_followerCars[i]->getSRT();pose.pos={1000,0,1000};multiple.m_followerCars[i]->setSRT(pose);
-    }
-    for(size_t i=0;i<2;++i) {
-        auto pose=multiple.m_followerCars[i]->getSRT();pose.pos={400.0f*i,0,0};multiple.m_followerCars[i]->setSRT(pose);
+        auto pose=multiple.m_followerCars[i]->getSRT();
+        pose.pos=i==0?Vector3{}:Vector3{1000,0,1000};
+        multiple.m_followerCars[i]->setSRT(pose);
         multiple.m_followerCarStates[i].isWaitingForRecall=true;
     }
     auto second=std::make_unique<ChaseEnemy>(&multiple,42);second->init();
@@ -302,8 +274,8 @@ void priorityTargets() {
     multiple.m_chaseEnemies.push_back(std::move(second));
     multiple.advanceChase(16,{});
     assert(!multiple.m_followerCars[0] && multiple.m_followerCars[1]);
-    assert(multiple.m_chaseEnemies[1]->getTargetFollowerIndex()==1);
-    std::cout<<"Chase target priority passed: waiting > all attachments > player, distance/ties, recall, deaths, thrown exclusion and route reset.\n";
+    assert(multiple.m_chaseEnemies[1]->getSRT().pos.x>200);
+    std::cout<<"Chase player priority passed: follower states, distant and moving player, walls and incidental contacts.\n";
 }
 
 void contacts() {
@@ -497,7 +469,7 @@ void appearanceCycle() {
         assert(chase.getPhase()==Phase::Ascending && !chase.canTouchFollowers() && chase.isVisible());
         assert(!chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
         const auto pose=chase.getSRT();
-        chase.chaseTargets(16667,transformBSphere({{},11.1733f},pose),{{500,0,500},11},{},{});
+        chase.chasePlayer(16667,transformBSphere({{},11.1733f},pose),{{500,0,500},11},{});
         assert(chase.getSRT().pos.x==pose.pos.x && chase.getSRT().pos.z==pose.pos.z);
         const auto rise=settings.ascendMilliseconds*1000;
         chase.advanceCycle(rise/2);
@@ -546,8 +518,8 @@ void appearanceCycle() {
 }
 
 int main() {
-    pursuit(); priorityTargets(); contacts(); rangedAttacks(); casualties(); appearanceCycle(); appearanceLighting();
-    std::cout << "ChaseEnemy checks passed: inheritance, size/speed, global priority pursuit, map routes, "
+    pursuit(); playerPriority(); contacts(); rangedAttacks(); casualties(); appearanceCycle(); appearanceLighting();
+    std::cout << "ChaseEnemy checks passed: inheritance, size/speed, global player pursuit, map routes, "
         "swept contacts, casualties, transport stop/resume, stable IDs, growth, reset, timed reappearance and two lighting blinks\n";
 }
 '''
