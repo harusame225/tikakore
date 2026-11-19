@@ -103,7 +103,7 @@ Stage6::Stage6()
     using stage6_layout::tileCenter;
     m_settings.number = 6;
     m_settings.playerStartPosition = Vector3(250.0f, 0.0f, 400.0f);
-    m_settings.exitPosition = m_settings.playerStartPosition;
+    m_settings.exitPosition = Vector3(440.0f, 0.0f, -445.0f);
     m_settings.exitRadius = 32.0f;
     m_settings.collectibles = {
         Vector3(-300.0f, 0.0f, 100.0f),

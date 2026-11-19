@@ -365,8 +365,8 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         for(const auto& enemy:scene.m_enemies)
             checkRoute(enemy->getSRT().pos,config.playerStartPosition,radius);
     }
-    checkRoute(config.playerStartPosition,config.exitPosition,
-        scene.getPlayerFootprint().radius);
+    if(config.playableFloorAreas.empty())
+        checkRoute(config.playerStartPosition,config.exitPosition,scene.getPlayerFootprint().radius);
     // Compare followers by ID with an unmirrored initialization; randomization never moves them into walls.
     struct SourceStage : Stage {
         StageSettings settings;
@@ -742,7 +742,7 @@ void checkStage6Map() {
         assert(scene.m_totalCollectibleItemCount==5 && scene.m_chaseEnemies.size()==1);
         assert(scene.m_enemies.empty() && scene.m_floorIntro.isActive());
         checkPosition(scene,scene.m_playerRespawnPosition,{250,0,400});
-        checkPosition(scene,scene.m_stageExitPosition,{250,0,400});
+        checkPosition(scene,scene.m_stageExitPosition,{440,0,-445});
         checkPosition(scene,scene.m_chaseEnemies[0]->getSRT().pos,{0,0,-100});
         checkRespawnMarks(scene,{{0,0,-100},{450,0,-50},{-300,0,400}});
 
@@ -826,6 +826,14 @@ void checkStage6Map() {
         }
         for(size_t slot=0;slot<config.breakableWalls.size();++slot)
             scene.damageBreakableWall(slot,1000.0f);
+        // The player can follow the east corridor to the goal once gate 2 opens.
+        const auto exitWallGeometry=scene.transportWallsForTest();
+        const auto eastTurn=expectedPosition(scene,{440,0,400});
+        const auto& base=config.playerStartPosition;
+        const auto& exit=config.exitPosition;
+        const auto playerRadius=scene.getPlayerFootprint().radius;
+        assert(TransportNavigation::isClear({base.x,base.z},{eastTurn.x,eastTurn.z},playerRadius,exitWallGeometry));
+        assert(TransportNavigation::isClear({eastTurn.x,eastTurn.z},{exit.x,exit.z},playerRadius,exitWallGeometry));
         for(const auto& collectible:config.collectibles) for(float radius:{25.0f,40.0f}) {
             const auto& transportSrtPosition=collectible;
             auto itemWalls=scene.transportWallsForTest();

@@ -166,7 +166,7 @@ const Vector3 STAGE2_EXIT_POSITION(0,0,-450);
 const Vector3 STAGE3_EXIT_POSITION(-50,0,-450);
 const Vector3 STAGE4_EXIT_POSITION(450,0,-450);
 const Vector3 STAGE5_EXIT_POSITION(-350,0,-450);
-const Vector3 STAGE6_EXIT_POSITION(250,0,400);
+const Vector3 STAGE6_EXIT_POSITION(440,0,-445);
 #include "scene/Stage.h"
 struct TestStage : Stage {
     StageSettings settings{};
