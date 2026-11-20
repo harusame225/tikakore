@@ -31,6 +31,7 @@ public:
     uint64_t attackSpinDurationMicroseconds() const override { return 0; }
     void init() override;
     void onDefeated() override;
+    void setPatrolDestinations(const std::vector<Vector3>& destinations);
     int selectFollowerTarget(int current, const Vector3& center,
         const std::vector<EnemyFollowerTarget>& followers) const;
     std::vector<int> updateBreath(uint64_t deltaMicroseconds,
@@ -59,6 +60,11 @@ private:
     void advanceWater(float seconds, const std::vector<EnemyFollowerTarget>& followers,
         const std::vector<TransportNavigation::Wall>& walls, std::vector<int>& hit);
     void emitWater(const GM31::GE::Collision::BoundingSphere& ownSphere);
+    std::vector<Vector3> m_patrolDestinations;
+    TransportNavigation::Route m_patrolRoute;
+    size_t m_nextPatrolDestination{};
+    bool m_patrolHeadingHome{};
+    bool m_pursuingFollower{};
     Phase m_phase{Phase::Seeking};
     double m_phaseSeconds{};
     double m_emissionRemainder{};

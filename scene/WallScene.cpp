@@ -1510,7 +1510,7 @@ void WallScene::update(uint64_t deltatime)
         if (attackedFollower >= 0) removeFollower(static_cast<size_t>(attackedFollower));
 	}
 
-	// 通常敵は待機、WanderEnemyは巡回し、全方向の視界へ入った対象を追跡する。
+	// 通常敵は待機し、WanderEnemyとブレスエネミーは設定した経路を巡回する。
 	const size_t bossCount = m_enemies.size();
 	for (size_t bossIndex = 0; bossIndex < bossCount; ++bossIndex)
 	{
@@ -4997,7 +4997,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	rebuildStageFloor();
 	updateGameplayCamera(0, true);
 
-	// 通常敵とWanderEnemyを共通の戦闘・運搬用配列へ配置する。
+	// 通常敵・WanderEnemy・ブレスエネミーを共通の戦闘・運搬用配列へ配置する。
 	const auto& enemyStartPositions = stageSettings.enemies;
 	const auto& wanderRoutes = stageSettings.wanderRoutes;
 	const size_t enemyCount = enemyStartPositions.size() + wanderRoutes.size() + stageSettings.breathEnemies.size();
@@ -5023,9 +5023,13 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		}
         else if (bossIndex >= enemyStartPositions.size() + wanderRoutes.size())
         {
-            bossEnemy = std::make_unique<BreathEnemy>(this);
-            bossEnemy->init();
-            spawnPosition = stageSettings.breathEnemies[bossIndex - enemyStartPositions.size() - wanderRoutes.size()];
+            const auto& placement =
+                stageSettings.breathEnemies[bossIndex - enemyStartPositions.size() - wanderRoutes.size()];
+            auto breath = std::make_unique<BreathEnemy>(this);
+            breath->init();
+            breath->setPatrolDestinations(placement.patrolDestinations);
+            spawnPosition = placement.spawnPosition;
+            bossEnemy = std::move(breath);
         }
 		else
 		{
