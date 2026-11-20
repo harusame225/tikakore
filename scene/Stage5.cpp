@@ -72,13 +72,13 @@ namespace
         Vector3(350.0f, 0.0f, 150.0f),
     };
 
-    // 水色のひし形。ブレスエネミー4体。
-    const std::vector<Vector3> STAGE5_BREATH_ENEMY_START_POSITIONS
+    // 水色のひし形が出現位置。白い矢印へ順に往復する。
+    const std::vector<BreathEnemyPlacement> STAGE5_BREATH_ENEMIES
     {
-        Vector3(200.0f, 0.0f, -200.0f),
-        Vector3(-200.0f, 0.0f, -50.0f),
-        Vector3(350.0f, 0.0f, 50.0f),
-        Vector3(-100.0f, 0.0f, 350.0f),
+        { {200, 0, -200}, {{100, 0, -200}, {200, 0, -100}} },
+        { {-200, 0, -50}, {{-200, 0, -150}} },
+        { {350, 0, 50}, {{350, 0, -50}} },
+        { {-100, 0, 350}, {{-200, 0, 350}, {0, 0, 350}} },
     };
 
     // ChaseEnemyは初回1体。青い六角形からランダムに再出現する。
@@ -107,5 +107,5 @@ Stage5::Stage5()
 {
     m_settings.intro = STAGE5_INTRO_SETTINGS;
     m_settings.chaseRespawnPositions = STAGE5_CHASE_RESPAWN_POSITIONS;
-    m_settings.breathEnemies = STAGE5_BREATH_ENEMY_START_POSITIONS;
+    m_settings.breathEnemies = STAGE5_BREATH_ENEMIES;
 }

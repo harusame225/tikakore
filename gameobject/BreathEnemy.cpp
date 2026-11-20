@@ -10,6 +10,7 @@ namespace
     constexpr int BREATH_HEALTH = 0; // 0なら通常敵と同じ体力。1以上で個別指定
     constexpr int BREATH_REQUIRED_FOLLOWERS = 7;
     constexpr float BREATH_SPEED_MULTIPLIER = 1.0f;
+    constexpr float PATROL_ARRIVAL_DISTANCE = 0.01f;
     const BreathAttackSettings BREATH_ATTACK
     {
         120.0f, // range: 水の到達距離・攻撃を開始する半径
@@ -56,11 +57,20 @@ float BreathEnemy::movementDistance(uint64_t delta) const
 void BreathEnemy::init()
 {
     enemy::init();
+    setPatrolDestinations({});
     m_phase = Phase::Seeking;
     m_phaseSeconds = m_emissionRemainder = 0;
     m_direction = Vector3(0, 0, -1);
     m_water = {};
     m_nextWater = 0;
+}
+void BreathEnemy::setPatrolDestinations(const std::vector<Vector3>& destinations)
+{
+    m_patrolDestinations = destinations;
+    m_patrolRoute.reset();
+    m_nextPatrolDestination = 0;
+    m_patrolHeadingHome = false;
+    m_pursuingFollower = false;
 }
 void BreathEnemy::onDefeated()
 {
@@ -88,7 +98,38 @@ TransportNavigation::Point BreathEnemy::navigate(uint64_t delta,
         stopMove();
         return {};
     }
-    return enemy::navigate(delta, ownSphere, target, walls, route);
+    if (m_patrolDestinations.empty())
+        return enemy::navigate(delta, ownSphere, target, walls, route);
+    if (target)
+    {
+        m_pursuingFollower = true;
+        return enemy::navigate(delta, ownSphere, target, walls, route);
+    }
+    if (m_pursuingFollower)
+    {
+        m_pursuingFollower = false;
+        m_patrolRoute.reset();
+        beginReturnHome();
+    }
+    if (isReturningHome()) return getReturnHomeMove(delta, ownSphere, walls);
+
+    // 矢印を1つ訪れるたび、出現位置を経由して次の矢印へ向かう。
+    for (size_t leg = 0; leg < m_patrolDestinations.size() * 2; ++leg)
+    {
+        const Vector3& goal = m_patrolHeadingHome
+            ? homePosition() : m_patrolDestinations[m_nextPatrolDestination];
+        const Vector3 offset = goal - m_srt.pos;
+        if (lengthXZ(offset) > PATROL_ARRIVAL_DISTANCE)
+        {
+            const TransportNavigation::Point start{ownSphere.center.x, ownSphere.center.z};
+            return m_patrolRoute.nextMove(start, {start.x + offset.x, start.z + offset.z},
+                ownSphere.radius, movementDistance(delta), walls);
+        }
+        if (m_patrolHeadingHome)
+            m_nextPatrolDestination = (m_nextPatrolDestination + 1) % m_patrolDestinations.size();
+        m_patrolHeadingHome = !m_patrolHeadingHome;
+    }
+    return {};
 }
 void BreathEnemy::emitWater(const GM31::GE::Collision::BoundingSphere& ownSphere)
 {

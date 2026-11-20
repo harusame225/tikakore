@@ -298,7 +298,11 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
     checkPositions(original.enemies,config.enemies);
     checkPositions(original.chaseEnemies,config.chaseEnemies);
     checkPositions(original.chaseRespawnPositions,config.chaseRespawnPositions);
-    checkPositions(original.breathEnemies,config.breathEnemies);
+    assert(original.breathEnemies.size()==config.breathEnemies.size());
+    for(size_t i=0;i<original.breathEnemies.size();++i) {
+        checkPosition(scene,config.breathEnemies[i].spawnPosition,original.breathEnemies[i].spawnPosition);
+        checkPositions(original.breathEnemies[i].patrolDestinations,config.breathEnemies[i].patrolDestinations);
+    }
     assert(original.wanderRoutes.size()==config.wanderRoutes.size());
     for(size_t i=0;i<original.wanderRoutes.size();++i)
         checkPositions(original.wanderRoutes[i],config.wanderRoutes[i]);
@@ -345,7 +349,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
     for(size_t i=0;i<scene.m_enemies.size();++i)
         sameXZ(scene.m_enemies[i]->getSRT().pos,i<config.enemies.size()?config.enemies[i]:
             (i<config.enemies.size()+config.wanderRoutes.size()?config.wanderRoutes[i-config.enemies.size()].front():
-                config.breathEnemies[i-config.enemies.size()-config.wanderRoutes.size()]));
+                config.breathEnemies[i-config.enemies.size()-config.wanderRoutes.size()].spawnPosition));
     for(size_t i=0;i<scene.m_chaseEnemies.size();++i)
         sameXZ(scene.m_chaseEnemies[i]->getSRT().pos,config.chaseEnemies[i]);
     // Routes must reach home/exit without crossing fixed walls after gates are broken.
@@ -860,7 +864,7 @@ void checkFutureLayout() {
             settings.enemies.push_back({15,9,-75});settings.chaseEnemies.push_back({90,3,40});
             settings.chaseRespawnPositions={{-70,6,100},{120,2,-90}};
             settings.wanderRoutes={{{-130,0,-170},{-100,0,-190}}};
-            settings.breathEnemies={{60,0,-120}};
+            settings.breathEnemies={{{60,0,-120}}};
         }
         const StageSettings& getSettings() const override {return settings;}
     };
@@ -1231,7 +1235,7 @@ void startBreathTestStage(WallScene& scene) {
             settings.number=0;
             settings.playerStartPosition={0,0,0};
             settings.exitPosition={0,0,0};
-            settings.breathEnemies={{120,0,0}};
+            settings.breathEnemies={{{120,0,0}}};
         }
         const StageSettings& getSettings() const override {return settings;}
     };
@@ -1528,6 +1532,11 @@ int main() {
         checkRespawnMarks(scene,{{-100,0,-350},{350,0,-250},{-350,0,250}});
         for(const auto& wall:scene.m_stageSettings.breakableWalls) assert(wall.depth==25 && wall.durability==30);
         const std::vector<Vector3> breathSpawns{{200,0,-200},{-200,0,-50},{350,0,50},{-100,0,350}};
+        const std::vector<std::vector<Vector3>> arrows{
+            {{100,0,-200},{200,0,-100}}, {{-200,0,-150}}, {{350,0,-50}}, {{-200,0,350},{0,0,350}}
+        };
+        std::vector<TransportNavigation::Wall> patrolWalls;
+        for(const auto& wall:scene.getActiveWalls()) patrolWalls.push_back(wallFootprint(wall));
         for(size_t i=0;i<scene.m_enemies.size();++i) {
             const auto* breath=dynamic_cast<BreathEnemy*>(scene.m_enemies[i].get());
             assert((breath!=nullptr)==(i>=2));
@@ -1535,6 +1544,24 @@ int main() {
             if(breath) {
                 checkPosition(scene,breath->getSRT().pos,breathSpawns[i-2]);
                 assert(breath->settings().defeatedCollectibleRequiredFollowerCount==7);
+                const auto reach = [&](Vector3 originalGoal) {
+                    const Vector3 goal = expectedPosition(scene, originalGoal);
+                    for(int frame=0;frame<200;++frame) {
+                        const auto before = transformBSphere(scene.m_carLocalSphere,breath->getSRT());
+                        scene.moveEnemy(i,16667,patrolWalls);
+                        const auto after = transformBSphere(scene.m_carLocalSphere,breath->getSRT());
+                        assert(TransportNavigation::isClear({before.center.x,before.center.z},
+                            {after.center.x,after.center.z},before.radius,patrolWalls));
+                        if(lengthXZ(breath->getSRT().pos-goal)<.02f) return;
+                    }
+                    assert(false && "BreathEnemy did not reach its patrol waypoint");
+                };
+                for(int lap=0;lap<2;++lap) {
+                    for(const auto& arrow:arrows[i-2]) {
+                        reach(arrow);
+                        reach(breathSpawns[i-2]);
+                    }
+                }
             }
         }
         // Defeating all six enemies adds six cargo items without changing the 10-item denominator.

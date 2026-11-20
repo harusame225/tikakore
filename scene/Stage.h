@@ -82,6 +82,12 @@ struct PressureGateSettings
     int fixedWallSlot{};              // Gate is a normal fixed wall while closed.
 };
 
+struct BreathEnemyPlacement
+{
+    Vector3 spawnPosition{};
+    std::vector<Vector3> patrolDestinations{};
+};
+
 // 各ステージの配置。ゲーム進行・運搬・戦闘の状態はWallSceneが管理する。
 struct StageSettings
 {
@@ -98,7 +104,7 @@ struct StageSettings
     std::vector<std::vector<Vector3>> wanderRoutes{};
     // 青い六角形。敵の数とは別に、再出現先の候補を指定する。
     std::vector<Vector3> chaseRespawnPositions{};
-    std::vector<Vector3> breathEnemies{};
+    std::vector<BreathEnemyPlacement> breathEnemies{};
     std::vector<PlayableFloorArea> playableFloorAreas{};
     std::vector<RaisedFloorArea> raisedFloorAreas{};
     std::vector<BridgePuzzleSettings> bridgePuzzles{};
@@ -175,7 +181,11 @@ inline StageSettings reflectStageSettings(StageSettings settings, StageReflectio
     reflectPositions(settings.enemies);
     reflectPositions(settings.chaseEnemies);
     reflectPositions(settings.chaseRespawnPositions);
-    reflectPositions(settings.breathEnemies);
+    for (auto& breath : settings.breathEnemies)
+    {
+        breath.spawnPosition = reflectStagePosition(breath.spawnPosition, reflection);
+        reflectPositions(breath.patrolDestinations);
+    }
     for (auto& route : settings.wanderRoutes) reflectPositions(route);
     for (auto& area : settings.playableFloorAreas)
         area.center = reflectStagePosition(area.center, reflection);

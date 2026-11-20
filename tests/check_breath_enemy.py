@@ -138,6 +138,29 @@ void horizontalWater() {
         assert(touched);
     }
 }
+void patrolBetweenAttacks() {
+    BreathEnemy e(nullptr);e.init();
+    e.setPatrolDestinations({{0,0,-100}});
+    EnemyNavigation::ChaseRoute route;
+    const Sphere own{{0,9,0},10};
+    const std::vector<EnemyFollowerTarget> followers{{7,{{60,3,0},4}}};
+    assert(e.navigate(16667,own,nullptr,{},route).z<0);
+    e.updateBreath(0,own,followers,{});
+    assert(e.phase()==Phase::Windup && e.navigate(16667,own,nullptr,{},route)==Point{});
+    e.updateBreath(1000000,own,followers,{});
+    assert(e.phase()==Phase::Spraying && e.navigate(16667,own,&followers[0].sphere,{},route)==Point{});
+    e.updateBreath(1200000,own,followers,{});
+    assert(e.phase()==Phase::Cooldown && e.navigate(16667,own,nullptr,{},route).z<0);
+    const auto chase = e.navigate(16667,own,&followers[0].sphere,{},route);
+    assert(chase.x>0);
+    auto pose=e.getSRT();pose.pos.x+=chase.x;e.setSRT(pose);
+    const Sphere displaced{{chase.x,9,0},10};
+    const auto returnMove = e.navigate(16667,displaced,nullptr,{},route);
+    assert(e.isReturningHome() && near(returnMove.x,-chase.x));
+    pose.pos.x+=returnMove.x;e.setSRT(pose);
+    e.navigate(16667,own,nullptr,{},route);
+    assert(!e.isReturningHome() && e.navigate(16667,own,nullptr,{},route).z<0);
+}
 void groundedFollowerWater() {
     MODEL_SPHERE
     const float followerScale=FollowerCar::getSettings().followerScale;
@@ -207,7 +230,7 @@ void fleeing() {
     assert(move.bounced && TransportNavigation::isClear(move.position,move.position,2,diagonal));
     assert(TransportNavigation::distance({-70,0},move.position)<=100.01f);
 }
-int main() { water();horizontalWater();groundedFollowerWater();fleeing();std::cout<<"BreathEnemy: low horizontal water, real mesh/scales, terrain heights, delay, swept hits, walls, lifetime, resets and straight/random-reflection fleeing passed.\n"; }
+int main() { water();horizontalWater();patrolBetweenAttacks();groundedFollowerWater();fleeing();std::cout<<"BreathEnemy: water, patrol and combat transitions, terrain, walls, resets and fleeing passed.\n"; }
 '''.replace('ENEMY_CODE',enemy_logic()).replace('MODEL_SPHERE',model_sphere)
 for project in root.glob('*.vcxproj*'):
     entries=[n.attrib.get('Include') for n in ET.parse(project).iter()]
