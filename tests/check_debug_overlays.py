@@ -200,6 +200,7 @@ void drawStageModel(StageModel model, const WallData& data, CMaterial* material 
 }
 void drawSolidWall(const WallData& data, const Color& color) {
     if (color.a < 1.0f) wallShapes.push_back(data);
+    else wallsDrawn.push_back(color);
 }
 float getWallDepth(int index, const StageSettings&) { return index == 2 ? 25.0f : 2.0f; }
 
@@ -435,22 +436,24 @@ int main() {
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.75f));
     assert(near(wallsDrawn[2].r, 0.55f));
-    assert(stageModels.size() == 3 && stageModels[2].first == ROCK_WALL_MODEL);
+    assert(stageModels.size() == 1 && stageModels[0].first == ROCK_WALL_MODEL);
     stageModels.clear();
-    scene.m_walls[0]->width = 200.0f;
+    scene.m_walls[2]->width = 200.0f;
     scene.m_stageFloor.restrictPositiveZ = true;
     scene.m_stageSettings.pressureGates.push_back({1});
     scene.drawWallModels();
-    assert(stageModels.size() == 4 && stageModels[2].first == SHUTTER_MODEL);
-    assert(near(stageModels[0].second.width, 100.0f) && near(stageModels[0].second.rot.y, PI));
-    assert(near(stageModels[1].second.pos.x - stageModels[0].second.pos.x, 100.0f));
+    assert(stageModels.size() == 3 && stageModels[0].first == SHUTTER_MODEL);
+    assert(stageModels[1].first == ROCK_WALL_MODEL && stageModels[2].first == ROCK_WALL_MODEL);
+    assert(near(stageModels[1].second.width, 100.0f) && near(stageModels[1].second.rot.y, PI));
+    assert(near(stageModels[2].second.pos.x - stageModels[1].second.pos.x, 100.0f));
     stageModels.clear();
     scene.m_walls[1]->height = 0;
     scene.drawWallModels();
-    assert(stageModels.size() == 3);
+    assert(stageModels.size() == 2);
     assert(std::none_of(stageModels.begin(), stageModels.end(), [](const auto& draw) {
         return draw.first == SHUTTER_MODEL;
     }));
+    scene.m_walls[2]->width = 100.0f;
     scene.m_walls[2]->pose.pos.y = 50.0f;
     scene.m_walls[2]->pose.rot.y = PI * 0.5f;
     click(scene, "壊せる壁/0/object/接続範囲");
@@ -462,6 +465,9 @@ int main() {
     wallShapes.clear();
     drawOverlays(scene);
     assert(wallShapes.empty());
+    stageModels.clear();
+    scene.drawWallModels();
+    assert(stageModels.empty());
     std::cout << "Debug overlays passed: default aiming guides, per-object and group controls, active ranges and wall coloring.\n";
 }
 '''

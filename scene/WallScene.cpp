@@ -383,7 +383,7 @@ namespace {
 		}
 	}
 
-	// 接続範囲のデバッグ表示には判定と同じ六面体を使う。
+	// 固定壁と接続範囲のデバッグ表示には判定と同じ六面体を使う。
 	void drawSolidWall(const WallData& wallData, const Color& color)
 	{
 		const float yaw = wallData.rot.y;
@@ -3519,9 +3519,11 @@ void WallScene::draw(uint64_t deltatime)
 		player::getThrowSelectionRadius() * BASE_CIRCLE_RADIUS_MULTIPLIER,
 		Color(1.0f, 1.0f, 1.0f, 0.95f));
 
-	Renderer::DisableCulling(true);
+	Renderer::DisableCulling(false);
 	for (int wallIndex = 0; wallIndex < WALLNUM; ++wallIndex)
 	{
+		// 固定壁の平面とシャッターは両面、岩壁モデルは表面だけを描画する。
+		if (wallIndex == BREAKABLE_WALL_FIRST_INDEX) Renderer::DisableCulling(true);
 		const auto& wall = m_walls[wallIndex];
 		if (!wall || wall->getwidth() <= 0.0f || wall->getheight() <= 0.0f) continue;
 		const int breakableWallSlot = getBreakableWallSlot(wallIndex);
@@ -3554,15 +3556,14 @@ void WallScene::draw(uint64_t deltatime)
 		if (isPressureGate)
 		{
 			ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
-			Renderer::DisableCulling(false); // The source shutter is a single sheet.
 			drawStageModel(SHUTTER_MODEL, wallData);
-			Renderer::DisableCulling(true);
 			continue;
 		}
-		const Color& color = breakable ? MAP_BREAKABLE_WALL_COLOR
-			: (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
-		const auto roomCenter = wallIndex < BOUNDARY_WALL_COUNT ? Vector3{} : m_playerRespawnPosition;
-		drawRockWall(wallData, color, m_stageFloor, roomCenter, m_wallModelMaterial);
+		if (breakable)
+			drawRockWall(wallData, MAP_BREAKABLE_WALL_COLOR, m_stageFloor, m_playerRespawnPosition,
+				m_wallModelMaterial);
+		else
+			drawSolidWall(wallData, highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
 	}
     drawStagePuzzles();
 
