@@ -46,6 +46,8 @@ throw_step = block(update, "if (followerState.isThrown)")
 assert throw_step.index("removeFollowerOnBlackFloor(followerIndex, followerSrt.pos)") < throw_step.index("tryAttachFollower(followerIndex)")
 assert throw_step.index("findWallTopLanding(") < throw_step.index("const float groundHeight")
 throw_wall_step = throw_step[throw_step.index("{") + 1:throw_step.index("\n\t\t\tif (hitWall)")]
+throw_surface_step = throw_step[throw_step.index("followerSrt.pos.x += resolvedMove.x;"):
+    throw_step.index("follower->setMove(followerState.throwVelocity);") + len("follower->setMove(followerState.throwVelocity);")]
 enemy_source, enemy_header = read("gameobject/enemy.cpp"), read("gameobject/enemy.h")
 chase_source = read("gameobject/ChaseEnemy.cpp")
 def declaration(name):
@@ -228,7 +230,7 @@ COLLECTIBLE_TIMER_UPDATE
         const std::vector<TransportNavigation::Wall>&);
     void attachFollowerToBreakableWall(size_t, int, SRT, bool);
     void connectWaitingFollowers(std::vector<WallData>&, const std::vector<TransportNavigation::Wall>&);
-    void stepThrownWallContact(size_t followerIndex, const Vector3& move, std::vector<WallData>& walldatas,
+    void stepThrowLanding(size_t followerIndex, const Vector3& move, std::vector<WallData>& walldatas,
         const std::vector<TransportNavigation::Wall>& enemyNavigationWalls);
     void removeFollower(size_t);
     bool removeFollowerOnBlackFloor(size_t, const Vector3&);
@@ -249,6 +251,8 @@ COLLECTIBLE_TIMER_UPDATE
     void initializeStage6();
     void initializeStage(std::unique_ptr<Stage>, bool chooseReflection=true);
     void rebuildStageFloor();
+    RaisedFloorArea getPressureSwitchSurface(size_t) const;
+    float getFollowerSupportHeight(const Vector3&) const;
     void updatePressureGates();
     void restartCurrentStage();
     void updateGameplayCamera(uint64_t, bool snap=false);
@@ -644,7 +648,7 @@ void checkBreakableWallConnections() {
     const auto from = world(0, top + 10, depth);
     const auto to = world(0, top - 10, -depth);
     place(6, from, false);
-    scene.stepThrownWallContact(6, to - from, walls, navigationWalls);
+    scene.stepThrowLanding(6, to - from, walls, navigationWalls);
     assert(states[6].attachedBreakableWallSlot == 0 && states[6].attachedOnWallTop && !states[6].isThrown);
     assert(scene.m_breakableWallHealth[0] == 29.0f);
     const auto landed = scene.m_followerCars[6]->getSRT().pos;
@@ -652,14 +656,14 @@ void checkBreakableWallConnections() {
     assert(landed.y == top);
 
     place(7, world(0, top + 3, depth), false);
-    scene.stepThrownWallContact(7, world(0, top + 1, 0) - scene.m_followerCars[7]->getSRT().pos,
+    scene.stepThrowLanding(7, world(0, top + 1, 0) - scene.m_followerCars[7]->getSRT().pos,
         walls, navigationWalls);
     assert(states[7].isThrown && states[7].attachedBreakableWallSlot < 0);
     assert(scene.m_breakableWallHealth[0] == 29.0f);
     assert(findWallTopLanding(walls, to, from - to).slot < 0);
 
     place(8, world(0, 8, depth + 15), false);
-    scene.stepThrownWallContact(8, world(0, 7, 0) - scene.m_followerCars[8]->getSRT().pos,
+    scene.stepThrowLanding(8, world(0, 7, 0) - scene.m_followerCars[8]->getSRT().pos,
         walls, navigationWalls);
     assert(states[8].attachedBreakableWallSlot == 0 && !states[8].attachedOnWallTop);
     assert(scene.m_breakableWallHealth[0] == 28.0f);
@@ -823,6 +827,9 @@ void checkStage6Map() {
             scene.updatePressureGates();
             assert(scene.m_pressureGateCounts[gateIndex]==5);
             assert(scene.m_walls[wallIndex]->getheight()==0);
+            const float top = scene.getPressureSwitchSurface(gateIndex).height;
+            for(size_t car=0;car<5;++car)
+                assert(scene.m_followerCars[gateIndex*5+car]->getSRT().pos.y==top);
             if(gateIndex==0) {
                 const int other=config.pressureGates[1].fixedWallSlot;
                 assert(scene.m_walls[WallScene::BOUNDARY_WALL_COUNT+other]->getheight()>0);
@@ -1205,25 +1212,58 @@ void checkStage0Puzzles() {
     const auto& plate=scene.m_stageSettings.pressureGates[0];
     auto& gate=*scene.m_walls[WallScene::BOUNDARY_WALL_COUNT];
     assert(gate.getwidth()==100 && gate.getheight()==80);
-    for(int i=1;i<=5;++i) {
+    const auto unpressed = scene.getPressureSwitchSurface(0);
+    assert(unpressed.center.y >= scene.m_field->GetHeight2(plate.switchPosition));
+    assert(unpressed.height - unpressed.center.y > 0 && unpressed.height - unpressed.center.y < 5);
+    auto switchWalls = scene.getActiveWalls();
+    const auto navigationWalls = scene.transportWallsForTest();
+    const auto throwCar = [&](size_t index, Vector3 offset, Vector3 move) {
+        auto pose = scene.m_followerCars[index]->getSRT();
+        pose.pos = Vector3(plate.switchPosition.x, unpressed.height, plate.switchPosition.z) + offset;
+        pose.rot.x = pose.rot.z = 0.25f;
+        scene.m_followerCars[index]->setSRT(pose);
+        scene.m_followerCarStates[index].isThrown = true;
+        scene.stepThrowLanding(index, move, switchWalls, navigationWalls);
+    };
+    // The car crosses the top at the middle of this frame, before it could travel past the switch.
+    throwCar(1, {-30,8,0}, {60,-16,0});
+    const auto landed = scene.m_followerCars[1]->getSRT();
+    sameXZ(landed.pos,plate.switchPosition);
+    assert(landed.pos.y==unpressed.height && landed.rot.x==0 && landed.rot.z==0);
+    assert(!scene.m_followerCarStates[1].isThrown && scene.m_followerCarStates[1].isWaitingForRecall);
+    throwCar(6, {-26,5,0}, {0,-12,0});
+    assert(scene.m_followerCars[6]->getSRT().pos.y==0);
+    throwCar(7, {0,10,0}, {0,-5,0});
+    assert(scene.m_followerCarStates[7].isThrown && scene.m_followerCars[7]->getSRT().pos.y>unpressed.height);
+    scene.updatePressureGates();
+    assert(scene.m_pressureGateCounts[0]==1 && scene.m_followerCarStates[6].attachedPressureGateIndex<0);
+    assert(scene.m_followerCars[1]->getSRT().pos.y==unpressed.height);
+    for(int i=2;i<=5;++i) {
         auto pose=scene.m_followerCars[i]->getSRT();
-        pose.pos=plate.switchPosition+Vector3((i-3)*5.0f,0,0);
+        pose.pos=plate.switchPosition+Vector3((i-1)*5.0f,0,0);
         scene.m_followerCars[i]->setSRT(pose);
         scene.m_followerCarStates[i].isWaitingForRecall=true;
     }
     scene.updatePressureGates();
     assert(scene.m_pressureGateCounts[0]==5);
-    for(int i=1;i<=5;++i)
+    const auto pressed = scene.getPressureSwitchSurface(0);
+    assert(pressed.center.y==unpressed.center.y && pressed.height<unpressed.height);
+    for(int i=1;i<=5;++i) {
         assert(scene.m_followerCarStates[i].attachedPressureGateIndex==0 &&
             !scene.m_followerCarStates[i].isWaitingForRecall);
+        assert(scene.m_followerCars[i]->getSRT().pos.y==pressed.height);
+    }
     assert(!scene.canThrowFollower(1)); // Attached, not part of formation.
     assert(gate.getwidth()==0 && gate.getheight()==0);
     scene.updatePressureGates();
     assert(scene.m_pressureGateCounts[0]==5); // Still attached, no recall.
-    scene.releaseCombatFollower(1,false);
+    scene.recall(plate.switchPosition,1,true);
+    assert(scene.m_followerCarStates[1].attachedPressureGateIndex<0);
+    assert(scene.m_followerCars[1]->getSRT().pos.y==pressed.height);
     scene.updatePressureGates();
     assert(scene.m_pressureGateCounts[0]==4);
     assert(gate.getwidth()==100 && gate.getheight()==80);
+    for(int i=1;i<=5;++i) assert(scene.m_followerCars[i]->getSRT().pos.y==unpressed.height);
     std::cout<<"Stage 0 puzzle passed: exact black wall tiles, bridge quarters, cargo and switch attachments.\\n";
 }
 
@@ -1762,7 +1802,9 @@ methods = "\n".join(block(scene, marker) for marker in
      "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "SRT WallScene::getFollowerContactSRT(", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower(",
-     "void WallScene::rebuildStageFloor(", "void WallScene::updatePressureGates(", "bool WallScene::removeFollowerOnBlackFloor(", "void WallScene::removeFollowersOnBlackFloor(",
+     "void WallScene::rebuildStageFloor(", "RaisedFloorArea WallScene::getPressureSwitchSurface(",
+     "float WallScene::getFollowerSupportHeight(", "void WallScene::updatePressureGates(",
+     "bool WallScene::removeFollowerOnBlackFloor(", "void WallScene::removeFollowersOnBlackFloor(",
      "bool WallScene::canThrowFollower(", "void WallScene::disbandFollowers(", "std::vector<WallData> WallScene::getActiveWalls(",
      "void WallScene::attachWaitingFollowersToCombatTargets(", "void WallScene::attachFollowerToBreakableWall(",
      "bool WallScene::removeFollowerTouchingChaseEnemy("))
@@ -1785,16 +1827,18 @@ void WallScene::connectWaitingFollowers(std::vector<WallData>& walldatas,
     update.index("\n\t// 指定した中心と範囲内で待機している車をまとめて追従状態へ戻す。")
 ] + "\n}\n"
 methods += r'''
-void WallScene::stepThrownWallContact(size_t followerIndex, const Vector3& move, std::vector<WallData>& walldatas,
+void WallScene::stepThrowLanding(size_t followerIndex, const Vector3& move, std::vector<WallData>& walldatas,
     const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
     auto& follower = m_followerCars[followerIndex];
     auto& followerState = m_followerCarStates[followerIndex];
     followerState.throwVelocity = move;
+    const uint64_t deltatime = 16667;
+    const auto& throwSettings = player::getThrowSettings();
     const float frameScale = 1.0f;
     auto followerSrt = follower->getSRT();
     const auto followerSphere = transformBSphere(m_carLocalSphere, followerSrt);
     for (int frame = 0; frame < 1; ++frame) {
-''' + throw_wall_step + "\n    }\n}\n"
+''' + throw_wall_step + throw_surface_step + "\n    }\n}\n"
 methods += "\n" + player_capsule_logic()
 methods += "\nvoid WallScene::recall(const Vector3& center,float radius,bool combat) {\n" + block(scene,"auto recallWaitingFollowersInRange =") + ";\nrecallWaitingFollowersInRange(center,radius,combat);\n}"
 for marker, code in {

@@ -1856,7 +1856,7 @@ void WallScene::update(uint64_t deltatime)
     {
         const Vector3 offset = aim - currentPlayerPosition;
         Vector3 point = currentPlayerPosition + normalizeXZ(offset) * std::min(lengthXZ(offset), maximumDistance);
-        point.y = stageAimSurfaceHeight(m_stageSettings, point, m_field->GetHeight2(point));
+        point.y = stageAimSurfaceHeight(m_stageSettings, point, getFollowerSupportHeight(point));
         return point;
     };
 
@@ -2374,7 +2374,7 @@ void WallScene::update(uint64_t deltatime)
             const auto turned = transformBSphere(m_carLocalSphere, followerSrt);
             followerSrt.pos.x += escape.position.x - turned.center.x;
             followerSrt.pos.z += escape.position.z - turned.center.z;
-            followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
+            followerSrt.pos.y = getFollowerSupportHeight(followerSrt.pos);
             follower->setSRT(followerSrt);
             follower->setMove(followerState.fleeDirection);
             follower->setWallHit(escape.bounced);
@@ -2417,7 +2417,6 @@ void WallScene::update(uint64_t deltatime)
         // or until they are removed. They never rejoin the normal formation.
         if (followerState.attachedPressureGateIndex >= 0)
         {
-            followerSrt.pos.y = m_field->GetHeight2(followerSrt.pos);
             follower->setSRT(followerSrt);
             follower->stopMove();
             follower->setWallHit(false);
@@ -2564,36 +2563,39 @@ void WallScene::update(uint64_t deltatime)
 			const Vector3 horizontalMove(flightMove.x, 0.0f, flightMove.z);
 			const auto landing = findWallTopLanding(walldatas, followerSrt.pos, flightMove);
 
-            // Sweep to the exact point where the descending car crosses a raised top.
-            float raisedLandingFraction = 1.0f;
-            float raisedLandingHeight = -1.0f;
+            // 下降中に段差やスイッチの天面を横切った位置で着地する。
+            float surfaceLandingFraction = 1.0f;
+            float surfaceLandingHeight = -std::numeric_limits<float>::infinity();
             if (flightMove.y < -0.0001f)
-                for (const auto& raised : m_stageSettings.raisedFloorAreas)
+            {
+                const auto considerSurface = [&](const RaisedFloorArea& surface)
                 {
-                    if (followerSrt.pos.y < raised.height ||
-                        followerSrt.pos.y + flightMove.y > raised.height) continue;
-                    const float fraction =
-                        (raised.height - followerSrt.pos.y) / flightMove.y;
-                    if (fraction < 0.0f || fraction > raisedLandingFraction) continue;
+                    if (followerSrt.pos.y < surface.height ||
+                        followerSrt.pos.y + flightMove.y > surface.height) return;
+                    const float fraction = (surface.height - followerSrt.pos.y) / flightMove.y;
                     const Vector3 crossing = followerSrt.pos + flightMove * fraction;
-                    if (!raised.contains(crossing)) continue;
-                    raisedLandingFraction = fraction;
-                    raisedLandingHeight = raised.height;
-                }
+                    if (fraction > surfaceLandingFraction || !surface.contains(crossing)) return;
+                    surfaceLandingFraction = fraction;
+                    surfaceLandingHeight = surface.height;
+                };
+                for (const auto& raised : m_stageSettings.raisedFloorAreas) considerSurface(raised);
+                for (size_t i = 0; i < m_stageSettings.pressureGates.size(); ++i)
+                    considerSurface(getPressureSwitchSurface(i));
+            }
 			Vector3 resolvedMove(0, 0, 0);
 			WallCollision thrownWallCollision{};
 			const bool hitWall = calculateSweptWallMove(
 				walldatas,
 				followerSphere.radius,
 				followerSphere.center,
-                flightMove * std::min(landing.fraction, raisedLandingFraction),
+                flightMove * std::min(landing.fraction, surfaceLandingFraction),
 				resolvedMove,
 				thrownWallCollision,
 				followerSrt.pos.y);
-            [[maybe_unused]] const bool landedRaised = !hitWall && raisedLandingHeight >= 0.0f &&
-                raisedLandingFraction <= landing.fraction;
+            const bool landedOnSurface = !hitWall && std::isfinite(surfaceLandingHeight) &&
+                surfaceLandingFraction <= landing.fraction;
 			const bool onTop = !hitWall && landing.slot >= 0 &&
-                landing.fraction < raisedLandingFraction;
+                landing.fraction < surfaceLandingFraction;
 			const int wallSlot = onTop ? landing.slot : thrownWallCollision.walldata.breakableSlot;
 			if (wallSlot >= 0 && m_breakableWallHealth[wallSlot] > 0.0f &&
 				!followerState.hasDamagedBreakableWallThisThrow[wallSlot])
@@ -2675,10 +2677,10 @@ void WallScene::update(uint64_t deltatime)
 			followerState.throwTime +=
 				static_cast<float>(deltatime) / 1000.0f;
 
-			const float groundHeight = landedRaised ? raisedLandingHeight
-				: m_field->GetHeight2(followerSrt.pos);
+			const float groundHeight = landedOnSurface ? surfaceLandingHeight
+				: getFollowerSupportHeight(followerSrt.pos);
 
-			if (landedRaised || (followerState.throwTime > 0.05f &&
+			if (landedOnSurface || (followerState.throwTime > 0.05f &&
 				followerSrt.pos.y <= groundHeight))
 			{
 				followerSrt.pos.y = groundHeight;
@@ -2848,7 +2850,7 @@ void WallScene::update(uint64_t deltatime)
 		if (followerState.isWaitingForRecall)
 		{
             followerSrt.pos.y = raisedStageSurfaceHeight(m_stageSettings, followerSrt.pos,
-                m_field->GetHeight2(followerSrt.pos));
+                getFollowerSupportHeight(followerSrt.pos));
 			follower->setSRT(followerSrt);
 			follower->stopMove();
 
@@ -2889,7 +2891,7 @@ void WallScene::update(uint64_t deltatime)
 		const float navigationRadius = (m_carLocalSphere.radius + lengthXZ(m_carLocalSphere.center)) *
 			followerSettings.followerScale;
         const bool descendingFromRaisedFloor = !m_stageSettings.raisedFloorAreas.empty() &&
-            followerSrt.pos.y > m_field->GetHeight2(followerSrt.pos);
+            followerSrt.pos.y > getFollowerSupportHeight(followerSrt.pos);
         std::vector<TransportNavigation::Wall> raisedNavigationWalls;
         std::vector<WallData> raisedCollisionWalls;
         if (descendingFromRaisedFloor)
@@ -2984,7 +2986,7 @@ void WallScene::update(uint64_t deltatime)
 
 		followerSrt.pos.x += followerMove.x;
 		followerSrt.pos.z += followerMove.z;
-        const float groundHeight = m_field->GetHeight2(followerSrt.pos);
+        const float groundHeight = getFollowerSupportHeight(followerSrt.pos);
         if (descendingFromRaisedFloor)
         {
             constexpr float descentSpeed = 3.0f;
@@ -4339,7 +4341,7 @@ void WallScene::releaseCombatFollower(size_t followerIndex, bool waitingForRecal
 	state.throwVelocity = Vector3(0, 0, 0);
 	state.throwTime = 0.0f;
 	m_followerAvoidSides[followerIndex] = 0;
-	srt.pos.y = raisedStageSurfaceHeight(m_stageSettings, srt.pos, m_field->GetHeight2(srt.pos));
+	srt.pos.y = raisedStageSurfaceHeight(m_stageSettings, srt.pos, getFollowerSupportHeight(srt.pos));
 	srt.rot.x = srt.rot.z = 0.0f;
 	follower->setSRT(srt);
 	follower->stopMove();
@@ -5279,14 +5281,37 @@ void WallScene::rebuildStageFloor()
 		m_stageFloor.clearInteriorMask();
 }
 
+RaisedFloorArea WallScene::getPressureSwitchSurface(size_t gateIndex) const
+{
+    const auto& gate = m_stageSettings.pressureGates[gateIndex];
+    auto surface = gate.switchFootprint();
+    // 底を床の上に保ち、厚さだけを変えて押下を表現する。
+    surface.center.y = stageAimSurfaceHeight(m_stageSettings, surface.center,
+        m_field->GetHeight2(surface.center)) + 0.2f;
+    const bool pressed = m_pressureGateCounts[gateIndex] >= gate.requiredFollowers;
+    surface.height = surface.center.y + (pressed ? 1.5f : 3.5f);
+    return surface;
+}
+
+float WallScene::getFollowerSupportHeight(const Vector3& position) const
+{
+    float height = m_field->GetHeight2(position);
+    for (size_t i = 0; i < m_stageSettings.pressureGates.size(); ++i)
+    {
+        if (m_stageSettings.pressureGates[i].switchFootprint().contains(position))
+            height = std::max(height, getPressureSwitchSurface(i).height);
+    }
+    return height;
+}
+
 void WallScene::updatePressureGates()
 {
     for (size_t gateIndex = 0; gateIndex < m_stageSettings.pressureGates.size(); ++gateIndex)
     {
         const auto& settings = m_stageSettings.pressureGates[gateIndex];
+        const auto surface = getPressureSwitchSurface(gateIndex);
         int attached = 0;
         // Only cars placed onto this pad connect; formation cars crossing it do not.
-        const float half = settings.switchSize * 0.5f;
         for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
         {
             if (!m_followerCars[followerIndex]) continue;
@@ -5302,8 +5327,7 @@ void WallScene::updatePressureGates()
                 state.attachedCollectibleIndex >= 0 || state.attachedEnemyIndex >= 0 ||
                 state.attachedBreakableWallSlot >= 0) continue;
             const Vector3 position = m_followerCars[followerIndex]->getSRT().pos;
-            if (std::abs(position.x - settings.switchPosition.x) > half ||
-                std::abs(position.z - settings.switchPosition.z) > half) continue;
+            if (!surface.contains(position)) continue;
             state.attachedPressureGateIndex = static_cast<int>(gateIndex);
             state.isWaitingForRecall = false;
             state.disbandRecall = FollowerCarState::DisbandRecall::None;
@@ -5314,6 +5338,24 @@ void WallScene::updatePressureGates()
             ++attached;
         }
         m_pressureGateCounts[gateIndex] = attached;
+        const float top = getPressureSwitchSurface(gateIndex).height;
+        for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
+        {
+            auto& follower = m_followerCars[followerIndex];
+            if (!follower) continue;
+            const auto& state = m_followerCarStates[followerIndex];
+            auto pose = follower->getSRT();
+            // 呼び戻した車がまだ上面にいるフレームでも、せり上がる板に埋もれないようにする。
+            const bool ridingMovingSwitch = top != surface.height && state.attachedPressureGateIndex < 0 &&
+                !state.isThrown && !state.isLaunchingReward() &&
+                static_cast<int>(followerIndex) != m_throwingFollowerIndex &&
+                surface.contains(pose.pos) && std::abs(pose.pos.y - surface.height) < 0.001f;
+            if (state.attachedPressureGateIndex != static_cast<int>(gateIndex) && !ridingMovingSwitch)
+                continue;
+            pose.pos.y = top;
+            pose.rot.x = pose.rot.z = 0.0f;
+            follower->setSRT(pose);
+        }
         const int wallIndex = BOUNDARY_WALL_COUNT + settings.fixedWallSlot;
         if (settings.fixedWallSlot < 0 ||
             static_cast<size_t>(settings.fixedWallSlot) >= m_stageSettings.fixedWalls.size() ||
@@ -5385,14 +5427,13 @@ void WallScene::drawStagePuzzles()
     }
     for (size_t i = 0; i < m_stageSettings.pressureGates.size(); ++i)
     {
-        const auto& plate = m_stageSettings.pressureGates[i];
+        const auto surface = getPressureSwitchSurface(i);
         WallData pad{};
-        pad.pos = plate.switchPosition;
-        pad.width = plate.switchSize;
-        pad.depth = plate.switchSize;
-        // A pressed plate sits lower and keeps the source model's palette.
-        pad.height = m_pressureGateCounts[i] >= plate.requiredFollowers ? 2.0f : 5.0f;
-        pad.pos.y = m_field->GetHeight2(pad.pos) + pad.height * 0.5f + 0.2f;
+        pad.pos = surface.center;
+        pad.width = surface.width;
+        pad.depth = surface.depth;
+        pad.height = surface.height - surface.center.y;
+        pad.pos.y += pad.height * 0.5f;
         drawStageModel(SWITCH_MODEL, pad);
     }
 }

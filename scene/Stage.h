@@ -80,6 +80,11 @@ struct PressureGateSettings
     float switchSize{ 50.0f };
     int requiredFollowers{ 5 };
     int fixedWallSlot{};              // Gate is a normal fixed wall while closed.
+
+    RaisedFloorArea switchFootprint() const
+    {
+        return { switchPosition, switchSize, switchSize };
+    }
 };
 
 struct BreathEnemyPlacement
