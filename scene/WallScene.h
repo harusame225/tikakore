@@ -11,6 +11,7 @@
 #include "../system/collision.h"
 #include "../system/CollisionParticleSystem.h"
 #include "../system/DirectWrite.h"
+#include "../system/CMaterial.h"
 #include "../system/Timer.h"
 #include "../system/DeliveryRewardNotice.h"
 #include "../system/HumanActor.h"
@@ -235,6 +236,7 @@ private:
 	std::unique_ptr<DirectWrite> m_floorIntroTextRenderer;
 	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;
 	std::unique_ptr<DirectWrite> m_chaseWarningTextRenderer;
+	CMaterial m_wallModelMaterial;
 
 	Camera m_camera;									// プレイヤー追従カメラ
 	bool m_isTopDownCamera{};				// Cキーで切り替える見下ろし視点

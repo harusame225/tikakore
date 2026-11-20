@@ -294,7 +294,23 @@ namespace {
 		return { reinterpret_cast<const char*>(u8name.data()), u8name.size() };
 	}
 
-	std::array<Load3DInfo, 5> g_loadmodel =
+	constexpr char CAVE_MODEL_DIRECTORY[] = "assets/model/kenney-cave";
+	constexpr char FACTORY_MODEL_DIRECTORY[] = "assets/model/kenney-factory";
+
+	struct StageModel
+	{
+		const char* id;
+		Vector3 center;
+		Vector3 size;
+	};
+
+	// OBJ bounds after Assimp mirrors Z into the game's left-handed coordinates.
+	const StageModel SWITCH_MODEL{ "button-floor-square.obj", { 0, 0.0875f, 0 }, { 1, 0.175f, 1 } };
+	const StageModel SHUTTER_MODEL{ "door-wide-closed.obj", { 0, 0.8f, -0.4f }, { 1.8f, 1.6f, 1 } }; // Flat panel.
+	const StageModel ROCK_WALL_MODEL{ "template-wall-top.obj", { 0, 2.25f, 0.563623f }, { 4, 4.5f, 1.127246f } };
+	const StageModel BRIDGE_MODEL{ "template-floor-layer.obj", { 0, 0.25f, 0 }, { 4.023742f, 0.5f, 4 } };
+
+	std::array<Load3DInfo, 9> g_loadmodel =
 	{
 			Load3DInfo(
 				"car000.x",
@@ -317,9 +333,57 @@ namespace {
 				"man.fbx",
 				"assets/model/man/man.fbx",		// 収集アイテム用の人型モデル
 				"assets/model/man/"),				// テクスチャのパス
+
+			Load3DInfo(SWITCH_MODEL.id, std::string(FACTORY_MODEL_DIRECTORY) + "/" + SWITCH_MODEL.id, FACTORY_MODEL_DIRECTORY),
+			Load3DInfo(SHUTTER_MODEL.id, std::string(FACTORY_MODEL_DIRECTORY) + "/" + SHUTTER_MODEL.id, FACTORY_MODEL_DIRECTORY),
+			Load3DInfo(ROCK_WALL_MODEL.id, std::string(CAVE_MODEL_DIRECTORY) + "/" + ROCK_WALL_MODEL.id, CAVE_MODEL_DIRECTORY),
+			Load3DInfo(BRIDGE_MODEL.id, std::string(CAVE_MODEL_DIRECTORY) + "/" + BRIDGE_MODEL.id, CAVE_MODEL_DIRECTORY),
 	};
 
-	// 固定壁・破壊壁は6面を描き、当たり判定と同じ厚みを持たせる。
+	void drawStageModel(const StageModel& model, const WallData& volume, CMaterial* material = nullptr)
+	{
+		SRT pose{};
+		pose.pos = volume.pos;
+		pose.rot = volume.rot;
+		pose.scale = { volume.width / model.size.x, volume.height / model.size.y, volume.depth / model.size.z };
+		Matrix4x4 world = Matrix4x4::CreateTranslation(-model.center) * pose.GetMatrix();
+		Renderer::SetWorldMatrix(&world);
+		auto* renderer = MeshManager::getRenderer<CStaticMeshRenderer>(model.id);
+		if (material) renderer->Draw(*material);
+		else renderer->Draw();
+	}
+
+	void drawRockWall(const WallData& wallData, const Color& color, const StageFloorMask& floor,
+		const Vector3& roomCenter, CMaterial& material)
+	{
+		ShaderManager::Get<CShader>("ShaderStageWall")->SetGPU();
+		material.SetDiffuse(color);
+		material.Update();
+
+		// Repeat the rock profile on long walls and face each section toward playable floor.
+		const int sections = std::max(1, static_cast<int>(std::ceil(wallData.width / 100.0f)));
+		WallData section = wallData;
+		section.width /= sections;
+		const float yaw = wallData.rot.y;
+		const Vector3 forward(std::sin(yaw), 0.0f, std::cos(yaw));
+		const Vector3 right(forward.z, 0.0f, -forward.x);
+		const Vector3 sampleOffset = forward * (wallData.depth * 0.5f + 5.0f);
+		for (int i = 0; i < sections; ++i)
+		{
+			section.pos = wallData.pos + right * ((i + 0.5f) * section.width - wallData.width * 0.5f);
+			const auto front = section.pos + sampleOffset;
+			const auto back = section.pos - sampleOffset;
+			const bool frontInside = !floor.isRestricted({ front.x, front.z });
+			const bool backInside = !floor.isRestricted({ back.x, back.z });
+			const auto toRoom = roomCenter - section.pos;
+			const bool faceBack = frontInside == backInside
+				? forward.Dot(toRoom) < 0.0f : backInside;
+			section.rot.y = faceBack ? yaw + PI : yaw;
+			drawStageModel(ROCK_WALL_MODEL, section, &material);
+		}
+	}
+
+	// 接続範囲のデバッグ表示には判定と同じ六面体を使う。
 	void drawSolidWall(const WallData& wallData, const Color& color)
 	{
 		const float yaw = wallData.rot.y;
@@ -3455,7 +3519,7 @@ void WallScene::draw(uint64_t deltatime)
 		player::getThrowSelectionRadius() * BASE_CIRCLE_RADIUS_MULTIPLIER,
 		Color(1.0f, 1.0f, 1.0f, 0.95f));
 
-	Renderer::DisableCulling(false);
+	Renderer::DisableCulling(true);
 	for (int wallIndex = 0; wallIndex < WALLNUM; ++wallIndex)
 	{
 		const auto& wall = m_walls[wallIndex];
@@ -3479,7 +3543,6 @@ void WallScene::draw(uint64_t deltatime)
                 {
                     return wallIndex == BOUNDARY_WALL_COUNT + gate.fixedWallSlot;
                 });
-        const Color gateColor(0.47f, 0.26f, 0.14f, 1.0f);
         const bool raised =
             std::any_of(m_stageSettings.raisedFloorAreas.begin(),
                 m_stageSettings.raisedFloorAreas.end(),
@@ -3488,12 +3551,19 @@ void WallScene::draw(uint64_t deltatime)
                     return area.matchesFootprint(wallData.pos.x, wallData.pos.z, wallData.width, wallData.depth);
                 });
         if (raised) continue; // The field renders the raised surfaces with its material.
+		if (isPressureGate)
+		{
+			ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
+			Renderer::DisableCulling(false); // The source shutter is a single sheet.
+			drawStageModel(SHUTTER_MODEL, wallData);
+			Renderer::DisableCulling(true);
+			continue;
+		}
 		const Color& color = breakable ? MAP_BREAKABLE_WALL_COLOR
-            : isPressureGate ? gateColor
-            : (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
-		drawSolidWall(wallData, color);
+			: (highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
+		const auto roomCenter = wallIndex < BOUNDARY_WALL_COUNT ? Vector3{} : m_playerRespawnPosition;
+		drawRockWall(wallData, color, m_stageFloor, roomCenter, m_wallModelMaterial);
 	}
-	Renderer::DisableCulling(true);
     drawStagePuzzles();
 
 	drawDebugOverlays();
@@ -4690,6 +4760,18 @@ void WallScene::init()
 		"shader/vertexLightingPS.hlsl");
 	ShaderManager::Register<CShader>("Shader3D", std::move(shader));
 
+	auto propShader = std::make_unique<CShader>();
+	propShader->Create("shader/unlitTextureVS.hlsl", "shader/unlitTexturePS.hlsl");
+	ShaderManager::Register<CShader>("ShaderStageProps", std::move(propShader));
+
+	auto wallShader = std::make_unique<CShader>();
+	wallShader->Create("shader/unlitTextureVS.hlsl", "shader/stageWallPS.hlsl");
+	ShaderManager::Register<CShader>("ShaderStageWall", std::move(wallShader));
+	MATERIAL wallMaterial{};
+	wallMaterial.Diffuse = MAP_FIXED_WALL_COLOR;
+	wallMaterial.TextureEnable = TRUE;
+	m_wallModelMaterial.Create(wallMaterial);
+
 	// メッシュを生成
 	for (int cnt = 0; cnt < g_loadmodel.size(); ++cnt)
 	{
@@ -5252,9 +5334,7 @@ void WallScene::updatePressureGates()
 
 void WallScene::drawStagePuzzles()
 {
-    const Color boardColor(0.57f, 0.33f, 0.15f, 1.0f);
-    const Color pressureColor(0.55f, 0.30f, 0.18f, 1.0f);
-    const Color activePressureColor(0.22f, 0.65f, 0.24f, 1.0f);
+    ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
 
     for (size_t index = 0; index < m_stageSettings.bridgePuzzles.size(); ++index)
     {
@@ -5271,7 +5351,7 @@ void WallScene::drawStagePuzzles()
             plank.width = 28.0f;
             plank.depth = 30.0f;
             plank.height = 1.5f;
-            drawSolidWall(plank, boardColor);
+            drawStageModel(BRIDGE_MODEL, plank);
         }
 
         const int built = std::min(total, m_bridgeDeliveredBoards[index]);
@@ -5286,7 +5366,7 @@ void WallScene::drawStagePuzzles()
             plank.width = 24.8f;
             plank.depth = 24.8f;
             plank.height = 1.6f;
-            drawSolidWall(plank, boardColor);
+            drawStageModel(BRIDGE_MODEL, plank);
         }
     }
     for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
@@ -5300,20 +5380,19 @@ void WallScene::drawStagePuzzles()
         carried.width = 13.0f;
         carried.depth = 21.0f;
         carried.height = 1.5f;
-        drawSolidWall(carried, boardColor);
+        drawStageModel(BRIDGE_MODEL, carried);
     }
     for (size_t i = 0; i < m_stageSettings.pressureGates.size(); ++i)
     {
         const auto& plate = m_stageSettings.pressureGates[i];
         WallData pad{};
         pad.pos = plate.switchPosition;
-        pad.pos.y = 0.2f;
         pad.width = plate.switchSize;
         pad.depth = plate.switchSize;
-        pad.height = 0.4f;
-        drawSolidWall(pad,
-            m_pressureGateCounts[i] >= plate.requiredFollowers
-                ? activePressureColor : pressureColor);
+        // A pressed plate sits lower and keeps the source model's palette.
+        pad.height = m_pressureGateCounts[i] >= plate.requiredFollowers ? 2.0f : 5.0f;
+        pad.pos.y = m_field->GetHeight2(pad.pos) + pad.height * 0.5f + 0.2f;
+        drawStageModel(SWITCH_MODEL, pad);
     }
 }
 

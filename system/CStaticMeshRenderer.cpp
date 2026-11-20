@@ -31,6 +31,16 @@ void CStaticMeshRenderer::Init(CStaticMesh& mesh)
 
 void CStaticMeshRenderer::Draw()
 {
+	drawSubsets(nullptr);
+}
+
+void CStaticMeshRenderer::Draw(CMaterial& material)
+{
+	drawSubsets(&material);
+}
+
+void CStaticMeshRenderer::drawSubsets(CMaterial* materialOverride)
+{
 	// インデックスバッファ・頂点バッファをセット
 	BeforeDraw();
 
@@ -38,11 +48,13 @@ void CStaticMeshRenderer::Draw()
 	for (int i = 0; i < m_Subsets.size(); i++)
 	{
 		// マテリアルをセット(サブセット情報の中にあるマテリアルインデックを使用する)
-		m_Materiales[m_Subsets[i].MaterialIdx]->SetGPU();
+		const auto materialIndex = m_Subsets[i].MaterialIdx;
+		auto& material = materialOverride ? *materialOverride : *m_Materiales[materialIndex];
+		material.SetGPU();
 
-		if (m_Materiales[m_Subsets[i].MaterialIdx]->isDiffuseTextureEnable())
+		if (material.isDiffuseTextureEnable())
 		{
-			m_DiffuseTextures[m_Subsets[i].MaterialIdx]->SetGPU();
+			m_DiffuseTextures[materialIndex]->SetGPU();
 		}
 
 		// サブセットの描画

@@ -37,7 +37,9 @@ constexpr float PI = 3.14159265358979323846f;
 struct Vector3 {
     float x{}, y{}, z{};
     Vector3 operator+(Vector3 other) const { return {x + other.x, y + other.y, z + other.z}; }
+    Vector3 operator-(Vector3 other) const { return {x - other.x, y - other.y, z - other.z}; }
     Vector3 operator*(float amount) const { return {x * amount, y * amount, z * amount}; }
+    float Dot(Vector3 other) const { return x * other.x + y * other.y + z * other.z; }
 };
 struct Color { float r{}, g{}, b{}, a{}; };
 struct Matrix4x4 { static constexpr int Identity = 0; };
@@ -153,8 +155,9 @@ struct CollectibleItem : Object {
     static Settings getSettings() { return {}; }
 };
 struct wall : Object {
-    float getwidth() const { return 100.0f; }
-    float getheight() const { return 100.0f; }
+    float width{100.0f}, height{100.0f};
+    float getwidth() const { return width; }
+    float getheight() const { return height; }
     int getEquation() const { return 0; }
 };
 struct PressureGateSettings { int fixedWallSlot{}; };
@@ -172,8 +175,30 @@ struct WallData {
 };
 std::vector<Color> wallsDrawn;
 std::vector<WallData> wallShapes;
+struct CMaterial {
+    Color tint{};
+    void SetDiffuse(Color color) { tint = color; }
+    void Update() {}
+};
+struct CShader { void SetGPU() {} };
+struct Renderer { static void DisableCulling(bool) {} };
+struct ShaderManager {
+    template<class Shader> static Shader* Get(const char*) {
+        static Shader shader;
+        return &shader;
+    }
+};
+struct StageFloorMask {
+    bool restrictPositiveZ{};
+    bool isRestricted(TransportNavigation::Point point) const { return restrictPositiveZ && point.z > 0; }
+};
+enum StageModel { ROCK_WALL_MODEL, SHUTTER_MODEL };
+std::vector<std::pair<StageModel, WallData>> stageModels;
+void drawStageModel(StageModel model, const WallData& data, CMaterial* material = nullptr) {
+    stageModels.emplace_back(model, data);
+    if (material) wallsDrawn.push_back(material->tint);
+}
 void drawSolidWall(const WallData& data, const Color& color) {
-    wallsDrawn.push_back(color);
     if (color.a < 1.0f) wallShapes.push_back(data);
 }
 float getWallDepth(int index, const StageSettings&) { return index == 2 ? 25.0f : 2.0f; }
@@ -227,6 +252,9 @@ struct WallScene {
     std::array<float, BREAKABLE_WALL_COUNT> m_breakableWallHealth{15.0f};
     int m_stageNumber{1};
     StageSettings m_stageSettings{};
+    CMaterial m_wallModelMaterial;
+    StageFloorMask m_stageFloor;
+    Vector3 m_playerRespawnPosition{};
     Sphere m_carLocalSphere{{}, 10.0f}, m_localbscollectible{{}, 5.0f};
     float m_playerCollisionScale{0.6f};
     bool m_isRecallAiming{};
@@ -403,9 +431,26 @@ int main() {
 
     click(scene, "固定壁/1/object/接触時の色");
     wallsDrawn.clear();
+    stageModels.clear();
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.75f));
     assert(near(wallsDrawn[2].r, 0.55f));
+    assert(stageModels.size() == 3 && stageModels[2].first == ROCK_WALL_MODEL);
+    stageModels.clear();
+    scene.m_walls[0]->width = 200.0f;
+    scene.m_stageFloor.restrictPositiveZ = true;
+    scene.m_stageSettings.pressureGates.push_back({1});
+    scene.drawWallModels();
+    assert(stageModels.size() == 4 && stageModels[2].first == SHUTTER_MODEL);
+    assert(near(stageModels[0].second.width, 100.0f) && near(stageModels[0].second.rot.y, PI));
+    assert(near(stageModels[1].second.pos.x - stageModels[0].second.pos.x, 100.0f));
+    stageModels.clear();
+    scene.m_walls[1]->height = 0;
+    scene.drawWallModels();
+    assert(stageModels.size() == 3);
+    assert(std::none_of(stageModels.begin(), stageModels.end(), [](const auto& draw) {
+        return draw.first == SHUTTER_MODEL;
+    }));
     scene.m_walls[2]->pose.pos.y = 50.0f;
     scene.m_walls[2]->pose.rot.y = PI * 0.5f;
     click(scene, "壊せる壁/0/object/接続範囲");
@@ -424,7 +469,7 @@ int main() {
 settings = '\n'.join(block(header, 'struct ' + name) + ';' for name in
                      ('DebugObjectOverlays', 'DebugOverlayGroup', 'DebugOverlaySettings'))
 methods = '\n'.join(block(scene, signature) for signature in (
-    'int getBreakableWallSlot(', 'bool isActiveWall(', 'WallData makeWallData(', 'float wallTopY(',
+    'int getBreakableWallSlot(', 'bool isActiveWall(', 'WallData makeWallData(', 'float wallTopY(', 'void drawRockWall(',
     'TransportNavigation::Wall wallFootprint(', 'float calculateExpandingRecallRadius(',
     'const GM31::GE::Collision::BoundingSphere& getCollectibleLocalSphere(',
     'void drawGroundCircle(', 'void drawCollisionSphere(',
