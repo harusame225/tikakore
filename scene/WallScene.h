@@ -170,6 +170,8 @@ private:
 	void initializeStage6();
 	void initializeStage(std::unique_ptr<Stage> stage, bool chooseReflection = true);
 	void rebuildStageFloor();
+    RaisedFloorArea getPressureSwitchSurface(size_t gateIndex) const;
+    float getFollowerSupportHeight(const Vector3& position) const;
     void updatePressureGates();
     void drawStagePuzzles();
 	bool startStage(int stageNumber, bool carryFollowers = false);
