@@ -2,7 +2,7 @@
 
 #include "TransportNavigation.h"
 
-// 敵専用の円形視界と追跡。描画・DirectXには依存しない。
+// 敵の視界・範囲攻撃と追跡。描画・DirectXには依存しない。
 namespace EnemyNavigation
 {
 	using TransportNavigation::Point;
@@ -10,12 +10,38 @@ namespace EnemyNavigation
 	using TransportNavigation::distance;
 	using TransportNavigation::isClear;
 
-	inline bool touchesVision(Point center, float range, Point target, float targetRadius)
+	inline constexpr float VISION_HALF_ANGLE = 1.0471975512f; // 左右60度。
+
+	inline Point facingDirection(float yaw)
+	{
+		return { -std::sin(yaw), -std::cos(yaw) };
+	}
+
+	inline bool touchesRadius(Point center, float range, Point target, float targetRadius)
 	{
 		if (range <= 0.0f) return false;
 		const Point delta = TransportNavigation::subtract(target, center);
 		const float touchingRange = range + std::max(targetRadius, 0.0f);
 		return delta.x * delta.x + delta.z * delta.z <= touchingRange * touchingRange;
+	}
+
+	inline bool touchesVision(Point center, float yaw, float range, Point target, float targetRadius)
+	{
+		const float radius = std::max(targetRadius, 0.0f);
+		if (!touchesRadius(center, range, target, radius)) return false;
+		const Point delta = TransportNavigation::subtract(target, center);
+		const Point facing = facingDirection(yaw);
+		const float forward = delta.x * facing.x + delta.z * facing.z;
+		const float lateral = std::abs(delta.x * facing.z - delta.z * facing.x);
+		const float edgeCos = std::cos(VISION_HALF_ANGLE);
+		const float edgeSin = std::sin(VISION_HALF_ANGLE);
+		if (forward >= std::hypot(forward, lateral) * edgeCos) return true;
+
+		// 中心が扇形の外でも、対象の円が近い側の辺やその端に触れれば見える。
+		const float projection = std::clamp(forward * edgeCos + lateral * edgeSin, 0.0f, range);
+		const float dx = forward - projection * edgeCos;
+		const float dz = lateral - projection * edgeSin;
+		return dx * dx + dz * dz <= radius * radius;
 	}
 
 	class ChaseRoute

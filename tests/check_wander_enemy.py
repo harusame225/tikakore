@@ -107,12 +107,12 @@ void pursuitAndReturn() {
     for(int i=0;i<20;++i) tick(w,{});
     const Sphere player{{500,0,500},5};
     const std::vector<EnemyFollowerTarget> followers{{1,{{10,0,30},5}},{2,{{10,0,40},5}}};
-    assert(enemy::selectChaseTarget(-1,{},player,followers,w.visionRange(),w.chaseReleaseDistance())==1);
+    assert(enemy::selectChaseTarget(-1,{},PI,player,followers,w.visionRange(),w.chaseReleaseDistance())==1);
     const Sphere target{{50,0,100},5};
     for(int i=0;i<40;++i) tick(w,{},&target);
     assert(!w.isReturningHome());
     const float release=w.chaseReleaseDistance();
-    assert(enemy::selectChaseTarget(-1,{},{{release+.01f,0,0},0},{},w.visionRange(),release)==-2);
+    assert(enemy::selectChaseTarget(-1,{},-PI*.5f,{{release+.01f,0,0},0},{},w.visionRange(),release)==-2);
     tick(w,{});assert(w.isReturningHome());
     for(int i=0;i<300 && w.isReturningHome();++i) {
         assert(w.updateFollowerAttack(2000000,w.getSRT().pos,{{0,{w.getSRT().pos,5}}},{})==-1);

@@ -27,6 +27,7 @@ public:
     const EnemySettings& settings() const override;
     const EnemyAttackSettings& attackSettings() const override;
     const char* meshId() const override { return "car_white.x"; }
+    float visionRange() const override;
     float movementDistance(uint64_t delta) const override;
     uint64_t attackSpinDurationMicroseconds() const override { return 0; }
     void init() override;

@@ -32,6 +32,7 @@ stubs = r'''
 #include <string_view>
 #include <vector>
 #include "system/TransportNavigation.h"
+#include "system/EnemyNavigation.h"
 
 constexpr float PI = 3.14159265358979323846f;
 struct Vector3 {
@@ -384,16 +385,19 @@ int main() {
     drawOverlays(scene);
     assert(spheres.empty() && Segment::draws.size() == 16 && near(Segment::draws[0].from.x, 420.0f));
     click(scene, "敵/0/object/視野");
+    scene.m_enemies[0]->pose.rot.y = -PI * 0.5f;
     click(scene, "敵/2/object/当たり判定");
     click(scene, "チェイスエネミー/0/object/攻撃範囲");
     click(scene, "チェイスエネミー/0/object/当たり判定");
     drawOverlays(scene);
-    assert(Segment::draws.size() == 48 && near(Segment::draws[0].from.x, 180.0f));
+    assert(Segment::draws.size() == 50 && near(Segment::draws[0].from.x, 100.0f));
+    assert(near(Segment::draws[8].to.x, 180.0f) && near(Segment::draws[8].to.z, 0.0f));
+    assert(near(Segment::draws[17].to.x, 100.0f));
     assert(spheres.size() == 2 && spheres[0].center.x == 350 && spheres[1].center.x == 450);
     scene.m_bossEnemyHealth[1] = 0;
     scene.m_chaseEnemies[0]->onGround = false;
     drawOverlays(scene);
-    assert(Segment::draws.size() == 16 && spheres.size() == 1);
+    assert(Segment::draws.size() == 18 && spheres.size() == 1);
     click(scene, "敵/すべて非表示");
 
     click(scene, "収集アイテム/0/object/接続範囲");
@@ -478,7 +482,7 @@ methods = '\n'.join(block(scene, signature) for signature in (
     'int getBreakableWallSlot(', 'bool isActiveWall(', 'WallData makeWallData(', 'float wallTopY(', 'void drawRockWall(',
     'TransportNavigation::Wall wallFootprint(', 'float calculateExpandingRecallRadius(',
     'const GM31::GE::Collision::BoundingSphere& getCollectibleLocalSphere(',
-    'void drawGroundCircle(', 'void drawCollisionSphere(',
+    'void drawGroundOutline(', 'void drawCollisionSphere(',
     'void WallScene::drawChaseLandingWarnings(',
     'void WallScene::drawDebugOverlays(', 'void WallScene::drawDebugOverlaySettings('))
 params = []

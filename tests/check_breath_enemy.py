@@ -43,6 +43,11 @@ using Phase=BreathEnemy::Phase;
 bool near(float a,float b) {return std::abs(a-b)<.001f;}
 size_t count(const BreathEnemy& e) {size_t n=0;for(const auto& p:e.waterParticles()) n+=p.active;return n;}
 float emissionY(const BreathEnemy& e) {return e.getSRT().pos.y+std::max(BreathEnemy::getBreathSettings().emissionHeight,0.0f);}
+void face(BreathEnemy& e, Point direction = {1,0}) {
+    auto pose = e.getSRT();
+    pose.rot.y = std::atan2(-direction.x,-direction.z);
+    e.setSRT(pose);
+}
 void water() {
     static_assert(std::is_base_of_v<enemy,BreathEnemy>);
     BreathEnemy e(nullptr);e.init();
@@ -55,10 +60,13 @@ void water() {
     assert(e.attackSpinDurationMicroseconds()==0 && std::string(e.meshId())=="car_white.x");
     assert(BreathEnemy::getFollowerDeathDelayMicroseconds()>0);
     assert(e.selectFollowerTarget(-2,{}, {})==-2); // No fallback to the player.
+    assert(e.selectFollowerTarget(-2,{},targets)==-2);
+    assert(e.updateBreath(2000000,own,targets,{}).empty() && e.phase()==Phase::Seeking);
+    face(e);
     assert(e.selectFollowerTarget(-2,{},targets)==7);
     EnemyNavigation::ChaseRoute route;
     assert(e.navigate(16667,own,&targets[0].sphere,{},route).x>0);
-    e.init();
+    e.init();face(e);
     assert(e.updateBreath(0,own,targets,{}).empty() && e.phase()==Phase::Windup);
     assert(e.navigate(16667,own,&targets[0].sphere,{},route)==Point{});
     assert(e.updateBreath(999999,own,targets,{}).empty());
@@ -80,17 +88,17 @@ void water() {
     assert(count(e)>0);e.onDefeated();assert(count(e)==0 && e.phase()==Phase::Seeking);
     // Walls prevent attack acquisition; a new wall also stops water already in flight.
     const std::vector<Wall> walls{{{30,0},0,2,100,100,false}};
-    e.init();assert(e.updateBreath(3000000,own,targets,walls).empty());
+    e.init();face(e);assert(e.updateBreath(3000000,own,targets,walls).empty());
     assert(e.phase()==Phase::Seeking && count(e)==0);
     e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
     assert(e.updateBreath(600000,own,targets,walls).empty());
     for(const auto& p:e.waterParticles()) if(p.active) assert(p.position.x<30);
     // A distant or elevated car outside the real water path is not touched.
-    e.init();e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
+    e.init();face(e);e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
     const std::vector<EnemyFollowerTarget> elsewhere{{0,{{200,3,0},4}}, {1,{{50,100,0},4}}};
     assert(e.updateBreath(1200000,own,elsewhere,{}).empty());
     // Swept tests work at 5 fps, without tunnelling through a small target.
-    e.init();e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
+    e.init();face(e);e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
     bool touched=false;
     for(int i=0;i<6;++i) touched=touched || !e.updateBreath(200000,own,targets,{}).empty();
     assert(touched);
@@ -102,7 +110,7 @@ void horizontalWater() {
     for (float distance : {0.0f, .00005f, 12.0f, 40.0f, 110.0f}) {
         for (float height : {0.0f, 3.0f, 9.0f, 20.0f}) {
             for (const Point direction : {Point{1,0}, Point{-1,0}, Point{0,1}, Point{0,-1}, Point{.6f,.8f}}) {
-                BreathEnemy e(nullptr);e.init();
+                BreathEnemy e(nullptr);e.init();face(e,direction);
                 const std::vector<EnemyFollowerTarget> targets{{7,{{own.center.x+direction.x*distance,
                     height,own.center.z+direction.z*distance},4}}};
                 e.updateBreath(0,own,targets,{});
@@ -124,7 +132,7 @@ void horizontalWater() {
     }
     // A lower grounded follower is still touched at close, medium and long distances.
     for (float distance : {12.0f, 40.0f, 110.0f}) {
-        BreathEnemy e(nullptr);e.init();
+        BreathEnemy e(nullptr);e.init();face(e);
         const std::vector<EnemyFollowerTarget> targets{{7,{{own.center.x+distance,3,own.center.z},4}}};
         e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
         bool touched=false;
@@ -139,7 +147,7 @@ void horizontalWater() {
     }
 }
 void patrolBetweenAttacks() {
-    BreathEnemy e(nullptr);e.init();
+    BreathEnemy e(nullptr);e.init();face(e);
     e.setPatrolDestinations({{0,0,-100}});
     EnemyNavigation::ChaseRoute route;
     const Sphere own{{0,9,0},10};
@@ -169,7 +177,7 @@ void groundedFollowerWater() {
     for (float ground : {0.0f, 30.0f, -15.0f}) {
         for (float distance : {26.0f, 60.0f, 110.0f}) {
             BreathEnemy e(nullptr);e.init();
-            auto pose=e.getSRT();pose.pos={20,ground,-40};
+            auto pose=e.getSRT();pose.pos={20,ground,-40};pose.rot.y=-PI*.5f;
             pose.scale={e.settings().scale,e.settings().scale,e.settings().scale};e.setSRT(pose);
             const Sphere own{pose.pos+modelSphere.center*pose.scale.x,modelSphere.radius*pose.scale.x};
             const Vector3 followerPosition=pose.pos+Vector3(distance,0,0);

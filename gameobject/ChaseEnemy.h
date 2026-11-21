@@ -21,6 +21,7 @@ class ChaseEnemy final : public enemy
 {
 public:
     int contactDamage() const override;
+    float visionRange() const override { return 0.0f; } // 地上の追跡は視界による発見を必要としない。
     const EnemyAttackSettings& attackSettings() const override;
     uint64_t attackSpinDurationMicroseconds() const override { return 0; }
 	explicit ChaseEnemy(IScene* scene, uint32_t seed = std::random_device{}())

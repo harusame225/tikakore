@@ -13,9 +13,9 @@ namespace
 	// 全敵共通: 倒してから運搬可能になるまでの秒数。0.0fで即時に運搬可能。
 	constexpr float ENEMY_DEFEAT_TRANSPORT_DELAY_SECONDS = 1.0f;
 
-	// 敵を中心とした円形視界の半径。大きいほど遠くまで発見する（0で無効）。
-	// 表示サークルとプレイヤー・フォロワーの発見判定が同じ数値を使う。
+	// 扇形視界の半径。表示とプレイヤー・フォロワーの発見判定が同じ数値を使う。
 	constexpr float ENEMY_VISION_RANGE = 80.0f;
+	constexpr uint64_t ENEMY_IDLE_SCAN_PERIOD_US = 8000000;
 
 	// 通常敵の追跡解除距離。対象との中心間距離（XZ）がこの値を超えると帰還する。
 	constexpr float ENEMY_CHASE_RELEASE_DISTANCE = 200.0f;
@@ -50,10 +50,10 @@ namespace
 		Color(0.1f, 0.9f, 0.2f, 1.0f),		// healthBarColor: 残り体力の色
 		Color(1.0f, 0.1f, 0.1f, 1.0f),		// damageBarColor: 減少分の色
 		Color(0.05f, 0.05f, 0.05f, 0.95f),	// healthBarBackgroundColor: 背景の色
-		16,		// visionSegments: 視野サークルの分割数（3以上）
-		3,		// visionLineWidth: 視野サークルの線の太さ
-		1.5f,	// visionHeightOffset: 視野サークルを地面から浮かせる高さ
-		Color(1.0f, 0.45f, 0.0f, 0.9f)	// visionColor: 視野サークルの色
+		16,		// visionSegments: 視野の円弧の分割数（3以上）
+		3,		// visionLineWidth: 視野の線の太さ
+		1.5f,	// visionHeightOffset: 視野を地面から浮かせる高さ
+		Color(1.0f, 0.45f, 0.0f, 0.9f)	// visionColor: 視野の色
 	};
 
 	// 初期位置（X, Y, Z）。行を増減すると敵の数も変わる。Yは地面に合わせる。
@@ -138,7 +138,22 @@ const EnemyAttackSettings& enemy::getAttackSettings()
 	return ENEMY_ATTACK_SETTINGS;
 }
 
-int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
+float enemy::updateIdleScan(uint64_t deltaMicroseconds, float yaw, bool idle)
+{
+	if (!idle)
+	{
+		m_idleScanElapsedMicroseconds = 0;
+		return yaw;
+	}
+	if (m_idleScanElapsedMicroseconds == 0) m_idleScanCenter = yaw;
+	m_idleScanElapsedMicroseconds = (m_idleScanElapsedMicroseconds +
+		deltaMicroseconds % ENEMY_IDLE_SCAN_PERIOD_US) % ENEMY_IDLE_SCAN_PERIOD_US;
+	const float phase = 2.0f * PI * static_cast<float>(m_idleScanElapsedMicroseconds) / ENEMY_IDLE_SCAN_PERIOD_US;
+	const float sweep = PI - EnemyNavigation::VISION_HALF_ANGLE;
+	return std::remainder(m_idleScanCenter + sweep * std::sin(phase), 2.0f * PI);
+}
+
+int enemy::selectChaseTarget(int currentTarget, const Vector3& center, float yaw,
 	const GM31::GE::Collision::BoundingSphere& playerSphere,
 	const std::vector<EnemyFollowerTarget>& followers, float vision, float releaseDistance)
 {
@@ -153,7 +168,7 @@ int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
 		if (distanceSquared > releaseDistance * releaseDistance) continue;
 		// 視野内の最寄りを毎回選び直し、消去後も次の車へ切り替える。
 		if (follower.index == currentTarget) currentFollowerExists = true;
-		if (!EnemyNavigation::touchesVision({ center.x, center.z }, vision,
+		if (!EnemyNavigation::touchesVision({ center.x, center.z }, yaw, vision,
 			{ follower.sphere.center.x, follower.sphere.center.z }, follower.sphere.radius)) continue;
 		if (distanceSquared < nearestDistanceSquared)
 		{
@@ -168,7 +183,7 @@ int enemy::selectChaseTarget(int currentTarget, const Vector3& center,
 	const Vector3 toPlayer = playerSphere.center - center;
 	if (toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z <= releaseDistance * releaseDistance &&
 		(currentTarget == -1 || EnemyNavigation::touchesVision(
-			{ center.x, center.z }, vision,
+			{ center.x, center.z }, yaw, vision,
 			{ playerSphere.center.x, playerSphere.center.z }, playerSphere.radius))) return -1;
 	return -2;
 }
@@ -207,9 +222,9 @@ int enemy::updateFollowerAttack(uint64_t deltaMicroseconds, const Vector3& cente
 		const TransportNavigation::Point target{ follower.sphere.center.x, follower.sphere.center.z };
 		// 固定壁・壊れる前の壁を挟んだ車には攻撃しない。
 		if (!TransportNavigation::isClear({ center.x, center.z }, target, 0.0f, walls)) continue;
-		detected = detected || EnemyNavigation::touchesVision(
+		detected = detected || EnemyNavigation::touchesRadius(
 			{ center.x, center.z }, settings.detectionRange, target, follower.sphere.radius);
-		if (!EnemyNavigation::touchesVision(
+		if (!EnemyNavigation::touchesRadius(
 			{ center.x, center.z }, settings.range, target, follower.sphere.radius)) continue;
 		const Vector3 offset = follower.sphere.center - center;
 		const float distanceSquared = offset.x * offset.x + offset.z * offset.z;
@@ -248,6 +263,7 @@ const std::vector<Vector3>& enemy::getSpawnPositions()
 
 void enemy::init() {
     m_attackSpinDuration = m_attackSpinElapsed = 0;
+	m_idleScanElapsedMicroseconds = 0;
 	m_returningHome = false;
 	m_returnRoute.reset();
 	m_homePosition = Vector3(0, 0, 0);
