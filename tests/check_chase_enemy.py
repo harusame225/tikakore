@@ -142,7 +142,7 @@ void pursuit() {
     assert(enemy::getSettings().movePerFrame > 0);
     const Sphere local{{}, 11.1733f};
     const Sphere player{{1000,0,0}, 11.1733f};
-    assert(!EnemyNavigation::touchesVision({}, enemy::getVisionRange(), {1000,0}, player.radius));
+    assert(!EnemyNavigation::touchesVision({}, -PI * 0.5f, enemy::getVisionRange(), {1000,0}, player.radius));
     for (uint64_t dt : {0, 1, 16, 33, 1000}) {
         const auto before = chase.getSRT();
         chase.chasePlayer(dt, transformBSphere(local, before), player, {});

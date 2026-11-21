@@ -50,6 +50,10 @@ const EnemyAttackSettings& BreathEnemy::attackSettings() const
     static const EnemyAttackSettings value{BREATH_ATTACK.cooldownSeconds, BREATH_ATTACK.range, BREATH_ATTACK.range};
     return value;
 }
+float BreathEnemy::visionRange() const
+{
+    return getBreathSettings().range;
+}
 float BreathEnemy::movementDistance(uint64_t delta) const
 {
     return enemy::getChaseMoveDistance(delta) * std::max(BREATH_SPEED_MULTIPLIER, 0.0f);
@@ -85,7 +89,7 @@ int BreathEnemy::selectFollowerTarget(int current, const Vector3& center,
     // プレイヤーを候補へ入れない。発見後は通常敵と同じ解除距離まで追う。
     GM31::GE::Collision::BoundingSphere absentPlayer{};
     absentPlayer.center = center + Vector3(1000000.0f, 0, 1000000.0f);
-    return enemy::selectChaseTarget(current >= 0 ? current : -2, center,
+    return enemy::selectChaseTarget(current >= 0 ? current : -2, center, m_srt.rot.y,
         absentPlayer, followers, visionRange(), chaseReleaseDistance());
 }
 TransportNavigation::Point BreathEnemy::navigate(uint64_t delta,
@@ -212,6 +216,9 @@ std::vector<int> BreathEnemy::updateBreath(uint64_t delta,
             if (distance>config.range+target.sphere.radius || distance>=best ||
                 !TransportNavigation::isClear({ownSphere.center.x,ownSphere.center.z},
                     {target.sphere.center.x,target.sphere.center.z},0,walls)) continue;
+            if (preferredFollower < 0 && !EnemyNavigation::touchesVision(
+                {ownSphere.center.x, ownSphere.center.z}, m_srt.rot.y, visionRange(),
+                {target.sphere.center.x, target.sphere.center.z}, target.sphere.radius)) continue;
             best=distance;nearest=&target;
         }
         if (nearest)

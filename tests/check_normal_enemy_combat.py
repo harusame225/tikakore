@@ -123,26 +123,26 @@ const Sphere player{{1,0,0}, 1};
 void targeting() {
     const float vision = enemy::getVisionRange();
     Targets cars{{3,{{vision * .7f,0,0},0}}, {8,{{vision * .6f,0,0},0}}};
-    assert(enemy::selectChaseTarget(-2, {}, player, cars) == 8);
-    assert(enemy::selectChaseTarget(-1, {}, player, cars) == 8); // Preempt nearer player.
-    assert(enemy::selectChaseTarget(3, {}, player, cars) == 8); // Switch to nearer follower.
+    assert(enemy::selectChaseTarget(-2, {}, -PI*.5f, player, cars) == 8);
+    assert(enemy::selectChaseTarget(-1, {}, -PI*.5f, player, cars) == 8); // Preempt nearer player.
+    assert(enemy::selectChaseTarget(3, {}, -PI*.5f, player, cars) == 8); // Switch to nearer follower.
     cars[0].sphere.center.x = 1000;
-    assert(enemy::selectChaseTarget(3, {}, player, cars) == 8);
-    assert(enemy::selectChaseTarget(99, {}, player, cars) == 8); // Deleted target.
+    assert(enemy::selectChaseTarget(3, {}, -PI*.5f, player, cars) == 8);
+    assert(enemy::selectChaseTarget(99, {}, -PI*.5f, player, cars) == 8); // Deleted target.
     cars.erase(cars.begin()+1);
     cars[0].sphere.center.x=(vision + enemy::getChaseReleaseDistance())*.5f;
-    assert(enemy::selectChaseTarget(3, {}, player, cars) == 3); // Keep known target outside vision.
-    assert(enemy::selectChaseTarget(8, {}, player, cars) == -1); // No visible survivor.
-    assert(enemy::selectChaseTarget(-2, {}, player, {}) == -1);
-    assert(enemy::selectChaseTarget(-2, {}, {{1000,0,0},0}, {}) == -2);
-    assert(enemy::selectChaseTarget(-1, {}, {{1000,0,0},0}, {}) == -2);
+    assert(enemy::selectChaseTarget(3, {}, -PI*.5f, player, cars) == 3); // Keep known target outside vision.
+    assert(enemy::selectChaseTarget(8, {}, -PI*.5f, player, cars) == -1); // No visible survivor.
+    assert(enemy::selectChaseTarget(-2, {}, -PI*.5f, player, {}) == -1);
+    assert(enemy::selectChaseTarget(-2, {}, -PI*.5f, {{1000,0,0},0}, {}) == -2);
+    assert(enemy::selectChaseTarget(-1, {}, -PI*.5f, {{1000,0,0},0}, {}) == -2);
     const float release=enemy::getChaseReleaseDistance();
-    assert(enemy::selectChaseTarget(-1,{},{{release,0,0},0},{})==-1);
-    assert(enemy::selectChaseTarget(-1,{},{{release+.01f,0,0},0},{})==-2);
+    assert(enemy::selectChaseTarget(-1,{}, -PI*.5f, {{release,0,0},0},{})==-1);
+    assert(enemy::selectChaseTarget(-1,{}, -PI*.5f, {{release+.01f,0,0},0},{})==-2);
     cars[0].sphere.center.x=release;
-    assert(enemy::selectChaseTarget(3,{},{{1000,0,0},0},cars)==3);
+    assert(enemy::selectChaseTarget(3,{}, -PI*.5f, {{1000,0,0},0},cars)==3);
     cars[0].sphere.center.x=release+.01f;
-    assert(enemy::selectChaseTarget(3,{},{{1000,0,0},0},cars)==-2);
+    assert(enemy::selectChaseTarget(3,{}, -PI*.5f, {{1000,0,0},0},cars)==-2);
 }
 void attacks() {
     enemy boss(nullptr), other(nullptr);
@@ -227,7 +227,7 @@ void integration() {
     s.m_followerCarStates.resize(4); s.m_followerAvoidSides.resize(4);
     for (int i=0;i<4;++i) {
         auto car=std::make_unique<FollowerCar>(&s); car->init();
-        auto pose=car->getSRT(); pose.pos={30.0f-i*5.0f,0,0}; car->setSRT(pose);
+        auto pose=car->getSRT(); pose.pos={0,0,-30.0f+i*5.0f}; car->setSRT(pose);
         s.m_followerCars.push_back(std::move(car));
     }
     auto item=std::make_unique<CollectibleItem>(&s,3); item->init();
@@ -286,6 +286,7 @@ void returning() {
     assert(s.m_bossEnemyTargetIndices[0]==-2);
     for(int frame=0;frame<200 && s.m_enemies[0]->isReturningHome();++frame) s.combat(16667);
     assert(!s.m_enemies[0]->isReturningHome() && std::abs(s.m_enemies[0]->getSRT().pos.x)<.001f);
+    pose.pos={-51,0,0};s.m_player->setSRT(pose);
     s.combat(16667);
     assert(s.m_bossEnemyTargetIndices[0]==-1); // Sight detection resumes at home.
     s.m_enemies[0]->beginReturnHome();s.m_bossEnemyHealth[0]=0;
@@ -297,7 +298,7 @@ void breathCombatDispatch() {
     s.m_bossEnemyHealth={30};s.m_bossEnemyTargetIndices={-1};s.m_enemyChaseRoutes.resize(1);
     s.m_followerCarStates.resize(1);s.m_followerAvoidSides.resize(1);
     auto follower=std::make_unique<FollowerCar>(&s);follower->init();
-    auto pose=follower->getSRT();pose.pos={30,0,0};follower->setSRT(pose);
+    auto pose=follower->getSRT();pose.pos={0,0,-30};follower->setSRT(pose);
     s.m_followerCars.push_back(std::move(follower));
     s.combat(0);assert(s.m_bossEnemyTargetIndices[0]==0);
     s.combat(999999);assert(!s.m_followerCarStates[0].isFleeing && s.getLivingFollowerCount()==1);
@@ -355,7 +356,30 @@ void attachedFollowerFacing(bool breath) {
         assert(s.m_bossEnemyTargetIndices[0]==0 && boss.getSRT().pos.z>0);
     }
 }
-int main() { breathCombatDispatch(); targeting(); attacks(); attackAnimation(); integration(); returning();
+void idleScan() {
+    WallScene s;
+    s.m_enemies.push_back(std::make_unique<enemy>(&s));
+    auto& boss = *s.m_enemies[0];
+    boss.init();
+    s.m_bossEnemyHealth={30};s.m_bossEnemyTargetIndices={-2};s.m_enemyChaseRoutes.resize(1);
+    auto playerPose = s.m_player->getSRT();
+    playerPose.pos = {0,0,60};
+    s.m_player->setSRT(playerPose);
+    s.combat(0);
+    assert(s.m_bossEnemyTargetIndices[0]==-2);
+    s.combat(500000);
+    const auto idle = boss.getSRT();
+    assert(idle.rot.y>0 && idle.pos.x==0 && idle.pos.z==0);
+    for(int frame=0;frame<210 && s.m_bossEnemyTargetIndices[0]==-2;++frame) s.combat(16667);
+    assert(s.m_bossEnemyTargetIndices[0]==-1 && boss.getSRT().pos.z>0);
+    boss.init();
+    const float left = boss.updateIdleScan(2000000, 0, true);
+    const float right = boss.updateIdleScan(4000000, left, true);
+    assert(left>PI/2 && right < -PI/2);
+    assert(boss.updateIdleScan(16667, 0.4f, false)==0.4f);
+    assert(boss.updateIdleScan(0, 0.4f, true)==0.4f);
+}
+int main() { breathCombatDispatch(); targeting(); attacks(); attackAnimation(); integration(); returning(); idleScan();
     attachedFollowerFacing(false); attachedFollowerFacing(true);
     std::cout << "Normal enemy combat passed: follower priority, attacks, release distance, wall-safe return, reacquisition, reset, death, transport casualties and one-turn attack animation\n";
 }
@@ -396,7 +420,7 @@ with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
 int main() {
     enemy boss(nullptr); boss.init();
     assert(enemy::getChaseReleaseDistance()==60.0f);
-    assert(enemy::selectChaseTarget(-1,{},{{61,0,0},0},{})==-2);
+    assert(enemy::selectChaseTarget(-1,{}, -PI*.5f, {{61,0,0},0},{})==-2);
     const auto settings = enemy::getAttackSettings();
     assert(settings.intervalSeconds == .25f && settings.range == 20 && settings.detectionRange == 60);
     Targets cars{{0,{{50,0,0},0}}};

@@ -53,7 +53,7 @@ class enemy : public gameobject {
 public:
     virtual int contactDamage() const;
     virtual const char* meshId() const { return "car000.x"; }
-	// 全方向の円形視界の半径は enemy.cpp の ENEMY_VISION_RANGE で調整する。
+	// 扇形の視界の距離は enemy.cpp の ENEMY_VISION_RANGE で調整する。
 	static float getVisionRange();
 	// 追跡対象の中心からこの距離を超えると追跡を解除する（XZ平面）。
 	static float getChaseReleaseDistance();
@@ -75,6 +75,7 @@ public:
     float attackSpinAngle() const;
     bool isAttackSpinning() const { return m_attackSpinDuration > 0; }
 	virtual float visionRange() const { return getVisionRange(); }
+	float updateIdleScan(uint64_t deltaMicroseconds, float yaw, bool idle);
 	virtual float chaseReleaseDistance() const { return getChaseReleaseDistance(); }
 	virtual float movementDistance(uint64_t delta) const { return getChaseMoveDistance(delta); }
 	virtual float groundOffset() const { return 0.0f; }
@@ -88,7 +89,7 @@ public:
 		const std::vector<TransportNavigation::Wall>& walls,
 		EnemyNavigation::ChaseRoute& chaseRoute);
 	// 戻り値: フォロワーの番号、-1はプレイヤー、-2は未発見。
-	static int selectChaseTarget(int currentTarget, const Vector3& center,
+	static int selectChaseTarget(int currentTarget, const Vector3& center, float yaw,
 		const GM31::GE::Collision::BoundingSphere& playerSphere,
 		const std::vector<EnemyFollowerTarget>& followers,
 		float vision = getVisionRange(), float releaseDistance = getChaseReleaseDistance());
@@ -168,6 +169,8 @@ private:
 	Vector3 m_homePosition{0, 0, 0};
 	bool m_returningHome{false};
 	TransportNavigation::Route m_returnRoute;
+	uint64_t m_idleScanElapsedMicroseconds{};
+	float m_idleScanCenter{};
 	double m_attackElapsedSeconds = 0.0;
     uint64_t m_attackSpinDuration = 0;
     uint64_t m_attackSpinElapsed = 0;

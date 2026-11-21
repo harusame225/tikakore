@@ -40,7 +40,7 @@ namespace
 		require(false, "Enemy did not reach its target");
 	}
 
-	void circularVision()
+	void circularAttack()
 	{
 		const Point center{ 20.0f, -30.0f };
 		for (int degrees = 0; degrees < 360; ++degrees)
@@ -51,14 +51,40 @@ namespace
 				return Point{ center.x + std::cos(angle) * length,
 					center.z + std::sin(angle) * length };
 			};
-			require(touchesVision(center, 100.0f, targetAt(99.0f), 0.0f), "Blind spot in circular vision");
-			require(touchesVision(center, 100.0f, targetAt(104.9f), 5.0f), "Boundary contact not detected");
-			require(!touchesVision(center, 100.0f, targetAt(105.1f), 5.0f), "Target outside vision detected");
+			require(touchesRadius(center, 100.0f, targetAt(99.0f), 0.0f), "Blind spot in circular attack");
+			require(touchesRadius(center, 100.0f, targetAt(104.9f), 5.0f), "Boundary contact not detected");
+			require(!touchesRadius(center, 100.0f, targetAt(105.1f), 5.0f), "Target outside vision detected");
 		}
-		require(touchesVision({}, 100.0f, { 105.0f, 0.0f }, 5.0f), "Exact contact excluded");
-		require(!touchesVision({}, 50.0f, { 70.0f, 0.0f }, 5.0f), "Range adjustment ignored");
-		require(!touchesVision({}, 0.0f, {}, 5.0f), "Zero range should disable discovery");
-		require(!touchesVision({}, -5.0f, {}, 5.0f), "Negative range should disable discovery");
+		require(touchesRadius({}, 100.0f, { 105.0f, 0.0f }, 5.0f), "Exact contact excluded");
+		require(!touchesRadius({}, 50.0f, { 70.0f, 0.0f }, 5.0f), "Range adjustment ignored");
+		require(!touchesRadius({}, 0.0f, {}, 5.0f), "Zero range should disable discovery");
+		require(!touchesRadius({}, -5.0f, {}, 5.0f), "Negative range should disable discovery");
+	}
+
+	void directionalVision()
+	{
+		const Point center{ 20.0f, -30.0f };
+		for (const float yaw : { -3.12f, -1.57f, 0.0f, 1.57f, 3.12f })
+		{
+			const auto forward = facingDirection(yaw);
+			const auto point = [&](float depth, float side)
+			{
+				return Point{ center.x + depth * forward.x - side * forward.z,
+					center.z + depth * forward.z + side * forward.x };
+			};
+			require(touchesVision(center, yaw, 100.0f, point(102, 0), 3), "Arc contact missed");
+			require(!touchesVision(center, yaw, 100.0f, point(104, 0), 3), "Target beyond arc detected");
+			require(!touchesVision(center, yaw, 100.0f, point(-30, 0), 2), "Behind target detected");
+			require(!touchesVision(center, yaw, 100.0f, point(0, 30), 2), "Target beside enemy detected");
+			for (const float side : { -1.0f, 1.0f })
+			{
+				require(!touchesVision(center, yaw, 100.0f, point(30, side * 54), 0), "Sight edge too wide");
+				require(touchesVision(center, yaw, 100.0f, point(30, side * 54), 2), "Sight edge contact missed");
+				require(!touchesVision(center, yaw, 100.0f, point(48, side * 90), 3), "Beyond corner detected");
+				require(touchesVision(center, yaw, 100.0f, point(48, side * 90), 5), "Sight corner contact missed");
+			}
+		}
+		require(!touchesVision({}, 0.0f, 0.0f, {}, 5), "Disabled sight detected a target");
 	}
 
 	void stableDetour()
@@ -158,11 +184,11 @@ namespace
 
 int main()
 {
-	circularVision();
+	circularAttack(); directionalVision();
 	stableDetour();
 	movingTargetAndReset();
 	wallEdgeTargetsAndOverlap();
 	actualMap();
-	std::cout << "Enemy navigation checks passed: 360-degree vision, stable detours, moving targets, "
+	std::cout << "Enemy navigation checks passed: directional vision, circular attacks, stable detours, moving targets, "
 		"wall-edge targets, speed limits, map routes, gate changes and reset\n";
 }

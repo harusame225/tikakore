@@ -1687,7 +1687,7 @@ void WallScene::update(uint64_t deltatime)
 			}
 			const int nextTarget = attachedTarget >= 0 ? attachedTarget : (breathEnemy
 				? breathEnemy->selectFollowerTarget(targetIndex, beforeBossSphere.center, followerTargets)
-				: enemy::selectChaseTarget(targetIndex, beforeBossSphere.center,
+				: enemy::selectChaseTarget(targetIndex, beforeBossSphere.center, beforeBossSrt.rot.y,
 					chasePlayerSphere, followerTargets,
 					bossEnemy->visionRange(), bossEnemy->chaseReleaseDistance()));
 			if (nextTarget != targetIndex) m_enemyChaseRoutes[bossIndex].reset();
@@ -1776,7 +1776,8 @@ void WallScene::update(uint64_t deltatime)
 		const bool breathAimLocked = breathEnemy &&
 			(breathEnemy->phase() == BreathEnemy::Phase::Windup ||
 				breathEnemy->phase() == BreathEnemy::Phase::Spraying);
-		if (!breathAimLocked && lengthXZ(facingDirection) > 0.0001f)
+		const bool hasFacingDirection = lengthXZ(facingDirection) > 0.0001f;
+		if (!breathAimLocked && hasFacingDirection)
 		{
 			const float targetRotation =
 				std::atan2(-facingDirection.x, -facingDirection.z);
@@ -1798,6 +1799,9 @@ void WallScene::update(uint64_t deltatime)
 				afterBossSrt.rot.y + rotationDifference * turnRate,
 				PI * 2.0f);
 		}
+		const bool idle = !hasFacingDirection && !hasChaseTarget && !bossEnemy->isReturningHome() &&
+			!bossEnemy->isAirborne() && !bossEnemy->isAttackSpinning() && !breathAimLocked;
+		afterBossSrt.rot.y = bossEnemy->updateIdleScan(deltatime, afterBossSrt.rot.y, idle);
 
 		afterBossSrt.pos.x = beforeBossSrt.pos.x + bossMove.x;
 		afterBossSrt.pos.z = beforeBossSrt.pos.z + bossMove.z;
@@ -3282,28 +3286,38 @@ void WallScene::drawPauseMenu()
 
 namespace
 {
-	void drawGroundCircle(field& ground, const StageSettings& stage, const Vector3& center,
+	void drawGroundOutline(field& ground, const StageSettings& stage, const Vector3& center,
 		float radius, const Color& color,
-		int segments = 30, float lineWidth = 4.0f, float heightOffset = 1.5f)
+		int segments = 30, float lineWidth = 4.0f, float heightOffset = 1.5f,
+		float startAngle = 0.0f, float sweepAngle = PI * 2.0f)
 	{
 		if (radius <= 0.0f) return;
 		const int count = std::max(segments, 3);
-		const auto pointAt = [&](int segment)
+		const auto onGround = [&](Vector3 point)
 		{
-			const float angle = PI * 2.0f * segment / count;
-			Vector3 point = center + Vector3(std::cos(angle), 0.0f, std::sin(angle)) * radius;
 			point.y = stageAimSurfaceHeight(stage, point, ground.GetHeight2(point)) + heightOffset;
 			return point;
 		};
-		Vector3 from = pointAt(0);
-		for (int segment = 1; segment <= count; ++segment)
+		const auto pointAt = [&](int segment)
 		{
-			const Vector3 to = pointAt(segment);
+			const float angle = startAngle + sweepAngle * segment / count;
+			return onGround(center + Vector3(std::cos(angle), 0.0f, std::sin(angle)) * radius);
+		};
+		const auto drawLine = [&](const Vector3& from, const Vector3& to)
+		{
 			Segment line(from, to);
 			line.SetWidth(std::max(lineWidth, 1.0f));
 			line.Draw(Matrix4x4::Identity, color);
+		};
+		Vector3 from = pointAt(0);
+		if (sweepAngle < PI * 2.0f) drawLine(onGround(center), from);
+		for (int segment = 1; segment <= count; ++segment)
+		{
+			const Vector3 to = pointAt(segment);
+			drawLine(from, to);
 			from = to;
 		}
+		if (sweepAngle < PI * 2.0f) drawLine(from, onGround(center));
 	}
 
 	void drawCollisionSphere(const GM31::GE::Collision::BoundingSphere& sphere, const Color& color)
@@ -3517,7 +3531,7 @@ void WallScene::draw(uint64_t deltatime)
 	}
 
 	// 自陣の目印。
-	drawGroundCircle(*m_field, m_stageSettings, m_playerRespawnPosition,
+	drawGroundOutline(*m_field, m_stageSettings, m_playerRespawnPosition,
 		player::getThrowSelectionRadius() * BASE_CIRCLE_RADIUS_MULTIPLIER,
 		Color(1.0f, 1.0f, 1.0f, 0.95f));
 
@@ -3712,7 +3726,7 @@ void WallScene::drawChaseLandingWarnings()
         position.y = stageAimSurfaceHeight(m_stageSettings, position, m_field->GetHeight2(position));
         const auto body = transformBSphere(m_carLocalSphere, chase->getSRT());
         const float radius = body.radius + m_carLocalSphere.radius * FollowerCar::getSettings().followerScale;
-        drawGroundCircle(*m_field, m_stageSettings, position, radius,
+        drawGroundOutline(*m_field, m_stageSettings, position, radius,
             Color(1.0f, 0.05f, 0.05f, 1.0f), 48, 6.0f, 2.0f);
 
         if (!m_chaseWarningTextRenderer) continue;
@@ -3745,13 +3759,13 @@ void WallScene::drawDebugOverlays()
 			center.x, center.y, center.z);
 	}
 	if (m_debugOverlays.throwRange)
-		drawGroundCircle(*m_field, m_stageSettings, playerPosition, throwRadius, Color(1.0f, 0.0f, 0.0f, 0.9f));
+		drawGroundOutline(*m_field, m_stageSettings, playerPosition, throwRadius, Color(1.0f, 0.0f, 0.0f, 0.9f));
 	if (m_debugOverlays.recallRange && m_isRecallAiming)
 	{
 		const uint32_t holdTime = CInputManager::GetInstance().GetMouseHoldTime(CInputManager::MOUSE_RIGHT);
 		const float radius = calculateExpandingRecallRadius(holdTime,
 			m_carLocalSphere.radius * LONG_RECALL_MIN_RADIUS_MULTIPLIER, throwRadius * LONG_RECALL_RADIUS_MULTIPLIER);
-		drawGroundCircle(*m_field, m_stageSettings, m_recallAimPosition, radius, Color(0.0f, 0.65f, 1.0f, 0.9f));
+		drawGroundOutline(*m_field, m_stageSettings, m_recallAimPosition, radius, Color(0.0f, 0.65f, 1.0f, 0.9f));
 	}
 	if (m_debugOverlays.throwAim)
 	{
@@ -3783,10 +3797,15 @@ void WallScene::drawDebugOverlays()
 		if (overlays.collision) drawCollisionSphere(sphere, Color(0.25f, 0.9f, 1.0f, 0.5f));
 		const auto& settings = target.settings();
 		if (overlays.vision)
-			drawGroundCircle(*m_field, m_stageSettings, sphere.center, target.visionRange(), settings.visionColor,
-				settings.visionSegments, settings.visionLineWidth, settings.visionHeightOffset);
+		{
+			const float halfAngle = EnemyNavigation::VISION_HALF_ANGLE;
+			const float frontAngle = -PI * 0.5f - target.getSRT().rot.y;
+			drawGroundOutline(*m_field, m_stageSettings, sphere.center, target.visionRange(), settings.visionColor,
+				settings.visionSegments, settings.visionLineWidth, settings.visionHeightOffset,
+				frontAngle - halfAngle, 2.0f * halfAngle);
+		}
 		if (overlays.attack)
-			drawGroundCircle(*m_field, m_stageSettings, sphere.center, target.attackSettings().range, attackColor,
+			drawGroundOutline(*m_field, m_stageSettings, sphere.center, target.attackSettings().range, attackColor,
 				settings.visionSegments, settings.visionLineWidth, settings.visionHeightOffset);
 	};
 	for (size_t i = 0; i < m_enemies.size(); ++i)
@@ -3811,7 +3830,7 @@ void WallScene::drawDebugOverlays()
 			drawCollisionSphere(transformBSphere(getCollectibleLocalSphere(*item, m_localbscollectible, m_carLocalSphere),
 				pose), Color(1.0f, 0.9f, 0.0f, 0.5f));
 		if (overlays.connection && item->isAcceptingFollowers())
-			drawGroundCircle(*m_field, m_stageSettings, pose.pos,
+			drawGroundOutline(*m_field, m_stageSettings, pose.pos,
 				m_carLocalSphere.radius * CollectibleItem::getSettings().connectionRadiusMultiplier,
 				Color(1.0f, 0.9f, 0.0f, 0.95f));
 	}
