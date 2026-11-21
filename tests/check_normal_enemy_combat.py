@@ -374,8 +374,18 @@ void idleScan() {
     assert(s.m_bossEnemyTargetIndices[0]==-1 && boss.getSRT().pos.z>0);
     boss.init();
     const float left = boss.updateIdleScan(2000000, 0, true);
-    const float right = boss.updateIdleScan(4000000, left, true);
+    assert(boss.updateIdleScan(500000, left, true)==left);
+    assert(boss.updateIdleScan(500000, left, true)==left);
+    const float afterLeft = boss.updateIdleScan(500000, left, true);
+    const float sweep = PI - EnemyNavigation::VISION_HALF_ANGLE;
+    assert(std::abs(afterLeft - sweep * std::sin(2.0f*PI*2.5f/8.0f))<.0001f);
+    const float right = boss.updateIdleScan(3500000, afterLeft, true);
     assert(left>PI/2 && right < -PI/2);
+    assert(boss.updateIdleScan(500000, right, true)==right);
+    assert(boss.updateIdleScan(500000, right, true)==right);
+    const float afterRight = boss.updateIdleScan(500000, right, true);
+    assert(std::abs(afterRight - sweep * std::sin(2.0f*PI*6.5f/8.0f))<.0001f);
+    assert(boss.updateIdleScan(1500000, afterRight, true)==0.0f);
     assert(boss.updateIdleScan(16667, 0.4f, false)==0.4f);
     assert(boss.updateIdleScan(0, 0.4f, true)==0.4f);
 }
