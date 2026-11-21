@@ -175,6 +175,76 @@ void pursuit() {
 }
 
 
+void ambushNarrowCorridor() {
+    using TransportNavigation::Point;
+    using TransportNavigation::Wall;
+    const Sphere local{{}, 11.1733f};
+    ChaseEnemy chase(nullptr, 42);
+    Sphere player{{0, 0, 80}, 10};
+    const std::vector<Wall> corridor{{{-50,0},0,50,300}, {{50,0},0,50,300}};
+    const auto place = [&](float z) {
+        chase.init();
+        auto pose = chase.getSRT();
+        pose.pos = {0,0,z};
+        chase.setSRT(pose);
+    };
+    const auto waitAt = [&](const std::vector<Wall>& walls, Point exit) {
+        for (int frame = 0; frame < 2500; ++frame) {
+            const auto before = transformBSphere(local, chase.getSRT());
+            chase.chasePlayer(16667, before, player, walls);
+            const auto after = transformBSphere(local, chase.getSRT());
+            const Point from{before.center.x,before.center.z}, to{after.center.x,after.center.z};
+            assert(TransportNavigation::isClear(from,to,before.radius,walls));
+            assert(TransportNavigation::distance(from,to) <=
+                enemy::getChaseMoveDistance(16667) * CHASE_SPEED_MULTIPLIER + .001f);
+            if (from == to && TransportNavigation::distance(to,exit) < .01f) {
+                for (int i = 0; i < 20; ++i) chase.chasePlayer(16667, after, player, walls);
+                assert(near(chase.getSRT().pos.x,to.x) && near(chase.getSRT().pos.z,to.z));
+                const float yaw = std::atan2(to.x-player.center.x, to.z-player.center.z);
+                assert(std::cos(chase.getSRT().rot.y-yaw)>.99f);
+                return;
+            }
+        }
+        assert(false && "ChaseEnemy did not wait at the expected exit");
+    };
+
+    // The player is closer to the far exit even though the enemy starts at the other end.
+    place(-220);
+    const float size = transformBSphere(local, chase.getSRT()).radius + .5f;
+    const Point farExit{0, 150 + size}, nearExit{0, -150 - size};
+    waitAt(corridor, farExit);
+    player.center.z = -80;
+    waitAt(corridor, nearExit);
+
+    // A sealed exit is not a valid shortcut for the player.
+    auto capped = corridor;
+    capped.push_back({{0,120},0,50,20});
+    player.center.z = 80;
+    waitAt(capped, nearExit);
+
+    // The player can reach both rooms, but the enemy has no route to the far room.
+    auto divided = corridor;
+    divided.insert(divided.end(), {{{0,-300},0,600,10}, {{0,300},0,600,10},
+        {{-300,0},0,10,600}, {{300,0},0,10,600},
+        {{-187.5f,0},0,225,10}, {{187.5f,0},0,225,10}});
+    place(-220);
+    waitAt(divided, nearExit);
+
+    player.center = {80,0,-235};
+    const auto before = chase.getSRT().pos;
+    chase.chasePlayer(16667, transformBSphere(local,chase.getSRT()), player, divided);
+    assert(chase.getSRT().pos.x > before.x);
+
+    // With staggered wall ends, wait beside the longer wall at the shorter wall's opening.
+    auto staggered = corridor;
+    staggered[0].center.z = -50;
+    staggered[0].depth = 200;
+    player.center = {0,0,15};
+    place(-220);
+    waitAt(staggered, {25 - size, 50 + size});
+    std::cout << "Chase corridor exits passed: nearest exit, retargeting, wall changes, reachable alternatives and resumed pursuit.\n";
+}
+
 void playerPriority() {
     WallScene scene;scene.resetFollowers();scene.resetChaseEnemies();
     auto& chase=*scene.m_chaseEnemies[0];chase.init();
@@ -587,7 +657,7 @@ void appearanceCycle() {
 }
 
 int main() {
-    pursuit(); playerPriority(); contacts(); rangedAttacks(); casualties(); landingWarning(); appearanceCycle(); appearanceLighting();
+    pursuit(); ambushNarrowCorridor(); playerPriority(); contacts(); rangedAttacks(); casualties(); landingWarning(); appearanceCycle(); appearanceLighting();
     std::cout << "ChaseEnemy checks passed: inheritance, size/speed, global player pursuit, map routes, "
         "swept contacts, casualties, transport stop/resume, stable IDs, growth, reset, timed reappearance and two lighting blinks\n";
 }

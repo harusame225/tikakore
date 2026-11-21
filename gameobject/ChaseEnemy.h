@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <random>
 #include "enemy.h"
 #include "../system/EnemyNavigation.h"
@@ -62,6 +63,9 @@ public:
 private:
     void enterPhase(Phase phase);
     void beginLandingWarning();
+    void resetAmbush();
+    void updateAmbushExit(uint64_t delta, TransportNavigation::Point start, TransportNavigation::Point player,
+        float enemyRadius, float playerRadius, const std::vector<TransportNavigation::Wall>& walls);
     std::mt19937 m_random;
     std::vector<Vector3> m_respawnPositions;
     Phase m_phase{Phase::Chasing};
@@ -73,4 +77,11 @@ private:
     uint64_t m_landingWarningElapsedMicroseconds{};
     Vector3 m_landingWarningPosition{};
 	EnemyNavigation::ChaseRoute m_chaseRoute;
+    TransportNavigation::Route m_ambushRoute;
+    std::optional<TransportNavigation::Point> m_ambushExit;
+    std::vector<TransportNavigation::Wall> m_ambushWalls;
+    TransportNavigation::Point m_ambushPlayer{};
+    float m_ambushEnemyRadius{};
+    float m_ambushPlayerRadius{};
+    uint64_t m_ambushElapsedMicroseconds{};
 };

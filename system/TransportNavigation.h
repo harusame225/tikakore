@@ -56,11 +56,12 @@ namespace TransportNavigation
 	}
 
 	// 線分と膨張した壁矩形の連続判定。薄い壁もサンプル間を通り抜けない。
-	inline bool intersects(Point from, Point to, const Wall& wall, float radius)
+	inline bool intersectionInterval(Point from, Point to, const Wall& wall, float radius, float& first, float& last)
 	{
 		const Point start = toLocal(from, wall);
 		const Point delta = subtract(toLocal(to, wall), start);
-		float first = 0.0f, last = 1.0f;
+		first = 0.0f;
+		last = 1.0f;
 		auto clipAxis = [&](float position, float move, float extent)
 		{
 			if (std::abs(move) <= 0.000001f)
@@ -76,6 +77,12 @@ namespace TransportNavigation
 		};
 		return clipAxis(start.x, delta.x, std::abs(wall.width) * 0.5f + radius) &&
 			clipAxis(start.z, delta.z, std::abs(wall.depth) * 0.5f + radius);
+	}
+
+	inline bool intersects(Point from, Point to, const Wall& wall, float radius)
+	{
+		float first, last;
+		return intersectionInterval(from, to, wall, radius, first, last);
 	}
 
 	inline bool isClear(Point from, Point to, float radius,
@@ -99,6 +106,43 @@ namespace TransportNavigation
 			planner.m_radius = std::max(radius, 0.0f);
 			planner.m_walls = walls;
 			return planner.findPath(start, goal);
+		}
+
+		// 同じ出発点から複数の地点を比べるときは、壁角までの経路を一度だけ調べる。
+		static std::vector<float> distancesFrom(Point start, const std::vector<Point>& goals,
+			float radius, const std::vector<Wall>& walls)
+		{
+			const float unreachable = std::numeric_limits<float>::max();
+			std::vector<float> distances(goals.size(), unreachable);
+			radius = std::max(radius, 0.0f);
+			if (!isClear(start, start, radius, walls)) return distances;
+
+			std::vector<std::size_t> detours;
+			for (std::size_t i = 0; i < goals.size(); ++i)
+			{
+				if (isClear(start, goals[i], radius, walls))
+					distances[i] = distance(start, goals[i]);
+				else if (isClear(goals[i], goals[i], radius, walls))
+					detours.push_back(i);
+			}
+			if (detours.empty()) return distances;
+
+			Route planner;
+			planner.m_radius = radius;
+			planner.m_walls = walls;
+			auto points = planner.cornerPoints();
+			points.insert(points.begin(), start);
+			const auto search = planner.searchPaths(points, points.size());
+			for (const std::size_t goal : detours)
+			{
+				for (std::size_t i = 1; i < points.size(); ++i)
+				{
+					const float length = search.costs[i] + distance(points[i], goals[goal]);
+					if (length < distances[goal] && isClear(points[i], goals[goal], radius, walls))
+						distances[goal] = length;
+				}
+			}
+			return distances;
 		}
 
 		void reset()
@@ -187,6 +231,50 @@ namespace TransportNavigation
 			return points;
 		}
 
+		struct PathSearch
+		{
+			std::vector<float> costs;
+			std::vector<std::size_t> parents;
+		};
+
+		PathSearch searchPaths(const std::vector<Point>& points, std::size_t goal) const
+		{
+			const std::size_t count = points.size();
+			PathSearch search{ std::vector<float>(count, std::numeric_limits<float>::max()),
+				std::vector<std::size_t>(count, count) };
+			std::vector<bool> visited(count, false);
+			search.costs[0] = 0.0f;
+
+			// 少数の壁角から、自陣までつながる最短経路をDijkstra法で選ぶ。
+			for (std::size_t iteration = 0; iteration < count; ++iteration)
+			{
+				std::size_t current = count;
+				float bestCost = std::numeric_limits<float>::max();
+				for (std::size_t i = 0; i < count; ++i)
+				{
+					if (!visited[i] && search.costs[i] < bestCost)
+					{
+						current = i;
+						bestCost = search.costs[i];
+					}
+				}
+				if (current == count || current == goal) break;
+				visited[current] = true;
+				for (std::size_t next = 0; next < count; ++next)
+				{
+					if (visited[next]) continue;
+					const float candidateCost = bestCost + distance(points[current], points[next]);
+					if (candidateCost < search.costs[next] &&
+						isClear(points[current], points[next], m_radius, m_walls))
+					{
+						search.costs[next] = candidateCost;
+						search.parents[next] = current;
+					}
+				}
+			}
+			return search;
+		}
+
 		std::vector<Point> findPath(Point start, Point goal) const
 		{
 			if (isClear(start, goal, m_radius, m_walls)) return { goal };
@@ -196,45 +284,12 @@ namespace TransportNavigation
 			std::vector<Point> points{ start, goal };
 			const auto corners = cornerPoints();
 			points.insert(points.end(), corners.begin(), corners.end());
-			const std::size_t count = points.size();
-			std::vector<float> costs(count, std::numeric_limits<float>::max());
-			std::vector<std::size_t> parents(count, count);
-			std::vector<bool> visited(count, false);
-			costs[0] = 0.0f;
-
-			// 少数の壁角から、自陣までつながる最短経路をDijkstra法で選ぶ。
-			for (std::size_t iteration = 0; iteration < count; ++iteration)
-			{
-				std::size_t current = count;
-				float bestCost = std::numeric_limits<float>::max();
-				for (std::size_t i = 0; i < count; ++i)
-				{
-					if (!visited[i] && costs[i] < bestCost)
-					{
-						current = i;
-						bestCost = costs[i];
-					}
-				}
-				if (current == count) return {}; // 閉じた破壊壁は壊れるまで待つ。
-				if (current == 1) break;
-				visited[current] = true;
-				for (std::size_t next = 0; next < count; ++next)
-				{
-					if (visited[next]) continue;
-					const float candidateCost = bestCost + distance(points[current], points[next]);
-					if (candidateCost < costs[next] &&
-						isClear(points[current], points[next], m_radius, m_walls))
-					{
-						costs[next] = candidateCost;
-						parents[next] = current;
-					}
-				}
-			}
+			const auto search = searchPaths(points, 1);
 
 			std::vector<Point> result;
-			for (std::size_t index = 1; index != 0; index = parents[index])
+			for (std::size_t index = 1; index != 0; index = search.parents[index])
 			{
-				if (index >= count) return {};
+				if (index >= points.size()) return {};
 				result.push_back(points[index]);
 			}
 			std::reverse(result.begin(), result.end());

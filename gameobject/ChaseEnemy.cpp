@@ -10,6 +10,8 @@ namespace
 	constexpr float CHASE_ENEMY_SIZE_MULTIPLIER = 1.7f;
 
 	constexpr float CHASE_ENEMY_SPEED_MULTIPLIER = 0.9f;
+    constexpr uint64_t AMBUSH_RECHECK_MICROSECONDS = 150000;
+    constexpr float AMBUSH_EXIT_CLEARANCE = 0.5f;
 
     constexpr uint64_t LANDING_WARNING_LEAD_MICROSECONDS = 3000000;
     constexpr uint64_t LANDING_WARNING_BLINK_MICROSECONDS = 500000;
@@ -42,6 +44,69 @@ namespace
 	{
 		Vector3(-300.0f, 0.0f, 450.0f)
 	};
+
+    std::optional<TransportNavigation::Point> findAmbushExit(TransportNavigation::Point start,
+        TransportNavigation::Point player, float enemyRadius, float playerRadius,
+        const std::vector<TransportNavigation::Wall>& walls)
+    {
+        using namespace TransportNavigation;
+        std::vector<Point> exits;
+        const float clearance = enemyRadius + AMBUSH_EXIT_CLEARANCE;
+        for (const auto& wall : walls)
+        {
+            const float halfWidth = std::abs(wall.width) * 0.5f + clearance;
+            const float halfDepth = std::abs(wall.depth) * 0.5f + clearance;
+            const auto addFace = [&](Point from, Point to)
+            {
+                from = toWorld(from, wall);
+                to = toWorld(to, wall);
+                const Point edge = subtract(to, from);
+                const Point offset = subtract(player, from);
+                const float projection = (offset.x * edge.x + offset.z * edge.z) /
+                    (edge.x * edge.x + edge.z * edge.z);
+                const auto addCandidate = [&](float t)
+                {
+                    const Point point{ from.x + edge.x * t, from.z + edge.z * t };
+                    if (isClear(point, point, enemyRadius, walls)) exits.push_back(point);
+                };
+                addCandidate(0.0f);
+                addCandidate(std::clamp(projection, 0.0f, 1.0f));
+                addCandidate(1.0f);
+                // 隣の壁が張り出す場合に備えて、重なりの両端も候補にする。
+                for (const auto& other : walls)
+                {
+                    if (&wall == &other) continue;
+                    float first, last;
+                    if (intersectionInterval(from, to, other, clearance, first, last))
+                    {
+                        addCandidate(first);
+                        addCandidate(last);
+                    }
+                }
+            };
+            for (float side : { -1.0f, 1.0f })
+            {
+                addFace({ -halfWidth, side * halfDepth }, { halfWidth, side * halfDepth });
+                addFace({ side * halfWidth, -halfDepth }, { side * halfWidth, halfDepth });
+            }
+        }
+
+        const auto enemyDistances = Route::distancesFrom(start, exits, enemyRadius, walls);
+        const auto playerDistances = Route::distancesFrom(player, exits, playerRadius, walls);
+        const float unreachable = std::numeric_limits<float>::max();
+        float bestPlayerDistance = unreachable, bestEnemyDistance = unreachable;
+        std::optional<Point> exit;
+        for (size_t i = 0; i < exits.size(); ++i)
+        {
+            if (enemyDistances[i] == unreachable || playerDistances[i] == unreachable) continue;
+            if (playerDistances[i] > bestPlayerDistance ||
+                (playerDistances[i] == bestPlayerDistance && enemyDistances[i] >= bestEnemyDistance)) continue;
+            bestPlayerDistance = playerDistances[i];
+            bestEnemyDistance = enemyDistances[i];
+            exit = exits[i];
+        }
+        return exit;
+    }
 }
 
 const ChaseEnemyCycleSettings& ChaseEnemy::getCycleSettings()
@@ -78,6 +143,7 @@ void ChaseEnemy::enterPhase(Phase phase)
     updateFollowerAttack(0, {}, {}, {});
     m_phaseElapsedMicroseconds = 0;
     m_chaseRoute.reset();
+    resetAmbush();
     stopMove();
     switch (phase)
     {
@@ -189,6 +255,31 @@ void ChaseEnemy::update(uint64_t delta)
 	(void)delta;
 }
 
+void ChaseEnemy::resetAmbush()
+{
+    m_ambushExit.reset();
+    m_ambushRoute.reset();
+    m_ambushWalls.clear();
+    m_ambushElapsedMicroseconds = 0;
+}
+
+void ChaseEnemy::updateAmbushExit(uint64_t delta, TransportNavigation::Point start,
+    TransportNavigation::Point player, float enemyRadius, float playerRadius,
+    const std::vector<TransportNavigation::Wall>& walls)
+{
+    m_ambushElapsedMicroseconds += std::min(delta, AMBUSH_RECHECK_MICROSECONDS - m_ambushElapsedMicroseconds);
+    if (walls == m_ambushWalls && enemyRadius == m_ambushEnemyRadius && playerRadius == m_ambushPlayerRadius &&
+        (player == m_ambushPlayer || m_ambushElapsedMicroseconds < AMBUSH_RECHECK_MICROSECONDS)) return;
+
+    m_ambushExit = findAmbushExit(start, player, enemyRadius, playerRadius, walls);
+    m_ambushWalls = walls;
+    m_ambushPlayer = player;
+    m_ambushEnemyRadius = enemyRadius;
+    m_ambushPlayerRadius = playerRadius;
+    m_ambushElapsedMicroseconds = 0;
+    if (m_ambushExit) m_chaseRoute.reset();
+}
+
 void ChaseEnemy::chasePlayer(uint64_t delta,
 	const GM31::GE::Collision::BoundingSphere& ownSphere,
 	const GM31::GE::Collision::BoundingSphere& playerSphere,
@@ -196,22 +287,49 @@ void ChaseEnemy::chasePlayer(uint64_t delta,
 {
     if (!canTouchFollowers()) { stopMove(); return; }
     // 視野・距離制限なし。待機車や接続車の位置にかかわらずプレイヤーを追う。
-	const auto move = m_chaseRoute.nextMove(
-		{ ownSphere.center.x, ownSphere.center.z },
-		{ playerSphere.center.x, playerSphere.center.z },
-		ownSphere.radius, playerSphere.radius,
-		enemy::getChaseMoveDistance(delta) * CHASE_ENEMY_SPEED_MULTIPLIER, walls);
+    using namespace TransportNavigation;
+    const Point start{ ownSphere.center.x, ownSphere.center.z };
+    const Point target{ playerSphere.center.x, playerSphere.center.z };
+    const float speed = enemy::getChaseMoveDistance(delta) * CHASE_ENEMY_SPEED_MULTIPLIER;
+    if (speed <= 0.0f) { stopMove(); return; }
+    const bool canAmbush = ownSphere.radius > playerSphere.radius &&
+        !isClear(target, target, ownSphere.radius, walls) &&
+        isClear(target, target, playerSphere.radius, walls) &&
+        isClear(start, start, ownSphere.radius, walls);
+    if (!canAmbush && !m_ambushWalls.empty()) resetAmbush();
+
+    const auto chaseMove = [&]()
+    {
+        return m_chaseRoute.nextMove(start, target, ownSphere.radius, playerSphere.radius, speed, walls);
+    };
+    const bool wasAmbushing = m_ambushExit.has_value();
+    auto move = wasAmbushing ? Point{} : chaseMove();
+    if (canAmbush && move == Point{})
+    {
+        const bool canTouchPlayer = distance(start, target) <= ownSphere.radius + playerSphere.radius + 0.0001f &&
+            isClear(start, target, 0.0f, walls);
+        if (wasAmbushing || !canTouchPlayer)
+        {
+            updateAmbushExit(delta, start, target, ownSphere.radius, playerSphere.radius, walls);
+            if (m_ambushExit)
+                move = m_ambushRoute.nextMove(start, *m_ambushExit, ownSphere.radius, speed, walls);
+            else if (wasAmbushing)
+                move = chaseMove();
+        }
+    }
+
 	setMove(Vector3(move.x, 0.0f, move.z));
 	m_srt.pos.x += move.x;
 	m_srt.pos.z += move.z;
-	if (move.x * move.x + move.z * move.z > 0.00000001f)
+    const auto facing = m_ambushExit && move == Point{} ? subtract(target, start) : move;
+	if (facing.x * facing.x + facing.z * facing.z > 0.00000001f)
 	{
 		const float frameScale = std::clamp(
 			static_cast<float>(delta) / (1000.0f / 60.0f), 0.0f, 4.0f);
 		const float turnRate = 1.0f - std::pow(
 			1.0f - std::clamp(enemy::getSettings().turnRate, 0.0f, 1.0f), frameScale);
 		const float difference = std::remainder(
-			std::atan2(-move.x, -move.z) - m_srt.rot.y, PI * 2.0f);
+			std::atan2(-facing.x, -facing.z) - m_srt.rot.y, PI * 2.0f);
 		m_srt.rot.y = std::remainder(m_srt.rot.y + difference * turnRate, PI * 2.0f);
 	}
 }
