@@ -15,7 +15,8 @@ namespace
 
 	// 扇形視界の半径。表示とプレイヤー・フォロワーの発見判定が同じ数値を使う。
 	constexpr float ENEMY_VISION_RANGE = 80.0f;
-	constexpr uint64_t ENEMY_IDLE_SCAN_PERIOD_US = 8000000;
+	constexpr uint64_t ENEMY_IDLE_SCAN_MOVE_US = 8000000;
+	constexpr uint64_t ENEMY_IDLE_SCAN_PAUSE_US = 1000000;
 
 	// 通常敵の追跡解除距離。対象との中心間距離（XZ）がこの値を超えると帰還する。
 	constexpr float ENEMY_CHASE_RELEASE_DISTANCE = 200.0f;
@@ -146,9 +147,19 @@ float enemy::updateIdleScan(uint64_t deltaMicroseconds, float yaw, bool idle)
 		return yaw;
 	}
 	if (m_idleScanElapsedMicroseconds == 0) m_idleScanCenter = yaw;
+	constexpr uint64_t cycle = ENEMY_IDLE_SCAN_MOVE_US + 2 * ENEMY_IDLE_SCAN_PAUSE_US;
 	m_idleScanElapsedMicroseconds = (m_idleScanElapsedMicroseconds +
-		deltaMicroseconds % ENEMY_IDLE_SCAN_PERIOD_US) % ENEMY_IDLE_SCAN_PERIOD_US;
-	const float phase = 2.0f * PI * static_cast<float>(m_idleScanElapsedMicroseconds) / ENEMY_IDLE_SCAN_PERIOD_US;
+		deltaMicroseconds % cycle) % cycle;
+
+	// 正弦波の両端で回転の時間だけを止め、待機の前後で元の回転速度を保つ。
+	constexpr uint64_t firstTurn = ENEMY_IDLE_SCAN_MOVE_US / 4;
+	constexpr uint64_t secondTurn = ENEMY_IDLE_SCAN_MOVE_US * 3 / 4 + ENEMY_IDLE_SCAN_PAUSE_US;
+	const auto pausedTime = [&](uint64_t turn)
+	{
+		return std::clamp(m_idleScanElapsedMicroseconds, turn, turn + ENEMY_IDLE_SCAN_PAUSE_US) - turn;
+	};
+	const uint64_t movingTime = m_idleScanElapsedMicroseconds - pausedTime(firstTurn) - pausedTime(secondTurn);
+	const float phase = 2.0f * PI * static_cast<float>(movingTime) / ENEMY_IDLE_SCAN_MOVE_US;
 	const float sweep = PI - EnemyNavigation::VISION_HALF_ANGLE;
 	return std::remainder(m_idleScanCenter + sweep * std::sin(phase), 2.0f * PI);
 }
