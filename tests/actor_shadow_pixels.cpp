@@ -1,0 +1,301 @@
+// Exercise the game's shader pairs and cave atlas on Direct3D 11 without a display or GPU.
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include "../system/ActorShadows.h"
+#include <wrl/client.h>
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+
+#define STBI_ONLY_PNG
+#define STB_IMAGE_IMPLEMENTATION
+#include "../system/stb_image.h"
+
+using Microsoft::WRL::ComPtr;
+using namespace DirectX;
+
+ComPtr<ID3D11Device> Renderer::m_Device;
+ComPtr<ID3D11DeviceContext> Renderer::m_DeviceContext;
+
+void Renderer::Init() {
+    const HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0,
+        D3D11_SDK_VERSION, &m_Device, nullptr, &m_DeviceContext);
+    if (FAILED(hr)) throw std::runtime_error("create WARP device");
+}
+
+namespace {
+constexpr UINT size = 64;
+struct Vertex {
+    XMFLOAT3 position, normal;
+    XMFLOAT4 color;
+    XMFLOAT2 uv;
+};
+struct Material {
+    XMFLOAT4 ambient{}, diffuse{1, 1, 1, 1}, specular{}, emission{};
+    float shininess{};
+    UINT textured{1};
+    float pad[2]{};
+};
+struct Light {
+    UINT enabled{1}, pad[3]{};
+    XMFLOAT4 direction{0, -1, 0, 0}, diffuse{}, ambient{};
+};
+struct Mask {
+    float scale[2]{0.02f, 0.02f};
+    UINT dimensions[2]{2, 2};
+};
+using Frame = std::array<std::array<unsigned char, 4>, size * size>;
+
+void expect(bool value, const char* reason) {
+    if (!value) throw std::runtime_error(reason);
+}
+void check(HRESULT hr, const char* reason) {
+    if (FAILED(hr)) {
+        std::fprintf(stderr, "%s: HRESULT %08lx\n", reason, static_cast<unsigned long>(hr));
+        throw std::runtime_error(reason);
+    }
+}
+XMFLOAT4X4 matrix(FXMMATRIX value) {
+    XMFLOAT4X4 out;
+    XMStoreFloat4x4(&out, XMMatrixTranspose(value));
+    return out;
+}
+XMMATRIX overheadView() {
+    return XMMatrixLookAtLH(XMVectorSet(0, 350, 0, 1), XMVectorSet(0, 0, 0, 1), XMVectorSet(0, 0, 1, 0));
+}
+ComPtr<ID3DBlob> compile(const wchar_t* file, const char* profile) {
+    ComPtr<ID3DBlob> bytes, errors;
+    const auto hr = D3DCompileFromFile(file, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", profile,
+        D3DCOMPILE_ENABLE_STRICTNESS, 0, &bytes, &errors);
+    if (errors) std::fprintf(stderr, "%s\n", static_cast<const char*>(errors->GetBufferPointer()));
+    check(hr, "compile game shader");
+    return bytes;
+}
+
+struct Warp {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> gpu;
+    ComPtr<ID3D11Texture2D> color, readback;
+    ComPtr<ID3D11RenderTargetView> target;
+    ComPtr<ID3D11ShaderResourceView> atlas, mask;
+    ComPtr<ID3D11SamplerState> surfaceSampler;
+    ComPtr<ID3D11RasterizerState> raster;
+    ComPtr<ID3D11InputLayout> layout;
+    ComPtr<ID3D11VertexShader> originalVS, litVS, propsVS;
+    ComPtr<ID3D11PixelShader> titlePS, floorPS, rockPS, propsPS;
+
+    Warp() {
+        Renderer::Init();
+        device = Renderer::GetDevice();
+        gpu = Renderer::GetDeviceContext();
+        auto blob = compile(L"shader/vertexLightingVS.hlsl", "vs_5_0");
+        check(device->CreateVertexShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &originalVS), "original VS");
+        const D3D11_INPUT_ELEMENT_DESC inputs[] = {
+            {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 40, D3D11_INPUT_PER_VERTEX_DATA, 0}
+        };
+        check(device->CreateInputLayout(inputs, 4, blob->GetBufferPointer(), blob->GetBufferSize(), &layout), "vertex layout");
+        gpu->IASetInputLayout(layout.Get());
+        gpu->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        auto vertexShader = [&](const wchar_t* file, ComPtr<ID3D11VertexShader>& out) {
+            auto b = compile(file, "vs_5_0");
+            check(device->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &out), "VS");
+        };
+        auto pixelShader = [&](const wchar_t* file, ComPtr<ID3D11PixelShader>& out) {
+            auto b = compile(file, "ps_5_0");
+            check(device->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &out), "PS");
+        };
+        vertexShader(L"shader/actorFloorVS.hlsl", litVS);
+        vertexShader(L"shader/actorPropsVS.hlsl", propsVS);
+        pixelShader(L"shader/caveFloorPS.hlsl", titlePS);
+        pixelShader(L"shader/actorFloorPS.hlsl", floorPS);
+        pixelShader(L"shader/actorWallPS.hlsl", rockPS);
+        pixelShader(L"shader/actorPropsPS.hlsl", propsPS);
+
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = desc.Height = size;
+        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+        check(device->CreateTexture2D(&desc, nullptr, &color), "color texture");
+        check(device->CreateRenderTargetView(color.Get(), nullptr, &target), "color view");
+        desc.BindFlags = 0;
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        check(device->CreateTexture2D(&desc, nullptr, &readback), "staging texture");
+        D3D11_SAMPLER_DESC sampler{};
+        sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        sampler.MaxAnisotropy = 1;
+        sampler.MaxLOD = D3D11_FLOAT32_MAX;
+        sampler.ComparisonFunc = D3D11_COMPARISON_ALWAYS;
+        check(device->CreateSamplerState(&sampler, &surfaceSampler), "surface sampler");
+        gpu->PSSetSamplers(0, 1, surfaceSampler.GetAddressOf());
+        D3D11_RASTERIZER_DESC rs{};
+        rs.FillMode = D3D11_FILL_SOLID;
+        rs.CullMode = D3D11_CULL_NONE;
+        rs.DepthClipEnable = TRUE;
+        check(device->CreateRasterizerState(&rs, &raster), "rasterizer");
+        gpu->RSSetState(raster.Get());
+        D3D11_VIEWPORT viewport{0, 0, static_cast<float>(size), static_cast<float>(size), 0, 1};
+        gpu->RSSetViewports(1, &viewport);
+
+        int w = 0, h = 0, n = 0;
+        auto* image = stbi_load("assets/model/kenney-cave/Textures/colormap.png", &w, &h, &n, 4);
+        expect(image != nullptr, "load game cave atlas");
+        atlas = texture(w, h, DXGI_FORMAT_R8G8B8A8_UNORM, image, w * 4);
+        stbi_image_free(image);
+        const unsigned char cells[]{0, 255, 0, 255};
+        mask = texture(2, 2, DXGI_FORMAT_R8_UNORM, cells, 2);
+        gpu->PSSetShaderResources(0, 1, atlas.GetAddressOf());
+        gpu->PSSetShaderResources(1, 1, mask.GetAddressOf());
+        constants(0, matrix(XMMatrixIdentity()));
+        constants(1, matrix(overheadView()));
+        constants(2, matrix(XMMatrixOrthographicLH(360, 360, 1, 1000)));
+        constants(3, Material{});
+        constants(7, Mask{});
+    }
+    ComPtr<ID3D11ShaderResourceView> texture(UINT w, UINT h, DXGI_FORMAT format, const void* bytes, UINT pitch) {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = w;
+        desc.Height = h;
+        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        desc.Format = format;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        D3D11_SUBRESOURCE_DATA init{bytes, pitch, 0};
+        ComPtr<ID3D11Texture2D> t;
+        ComPtr<ID3D11ShaderResourceView> view;
+        check(device->CreateTexture2D(&desc, &init, &t), "sample texture");
+        check(device->CreateShaderResourceView(t.Get(), nullptr, &view), "texture SRV");
+        return view;
+    }
+    template<class T> void constants(UINT slot, const T& value) {
+        static_assert(sizeof(T) % 16 == 0);
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = sizeof(T);
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        D3D11_SUBRESOURCE_DATA init{&value, 0, 0};
+        ComPtr<ID3D11Buffer> b;
+        check(device->CreateBuffer(&desc, &init, &b), "constant buffer");
+        gpu->VSSetConstantBuffers(slot, 1, b.GetAddressOf());
+        gpu->PSSetConstantBuffers(slot, 1, b.GetAddressOf());
+    }
+    void quad(float left, float right, float bottom, float top, float height, bool rock = false) {
+        auto vertex = [&](float x, float y) {
+            const XMFLOAT2 uv = rock ? XMFLOAT2(0.46875f, 0.825f) : XMFLOAT2((x + 1) * 50.0f, (1 - y) * 50.0f);
+            return Vertex{{500.0f * x, height, 500.0f * y}, {0, 1, 0}, {1, 1, 1, 1}, uv};
+        };
+        const Vertex data[] = {vertex(left, top), vertex(right, top), vertex(left, bottom),
+                             vertex(left, bottom), vertex(right, top), vertex(right, bottom)};
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = sizeof(data);
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        D3D11_SUBRESOURCE_DATA init{data, 0, 0};
+        ComPtr<ID3D11Buffer> b;
+        check(device->CreateBuffer(&desc, &init, &b), "test mesh");
+        const UINT stride = sizeof(Vertex), offset = 0;
+        gpu->IASetVertexBuffers(0, 1, b.GetAddressOf(), &stride, &offset);
+        gpu->Draw(6, 0);
+    }
+    Frame draw(ID3D11VertexShader* vs, ID3D11PixelShader* ps, bool rock = false) {
+        const float clear[]{1, 0, 1, 1};
+        gpu->OMSetRenderTargets(1, target.GetAddressOf(), nullptr);
+        gpu->ClearRenderTargetView(target.Get(), clear);
+        gpu->VSSetShader(vs, nullptr, 0);
+        gpu->PSSetShader(ps, nullptr, 0);
+        quad(-1, 1, -1, 1, -0.2f, rock);
+        gpu->OMSetRenderTargets(0, nullptr, nullptr);
+        gpu->CopyResource(readback.Get(), color.Get());
+        D3D11_MAPPED_SUBRESOURCE data{};
+        check(gpu->Map(readback.Get(), 0, D3D11_MAP_READ, 0, &data), "read pixels");
+        Frame frame{};
+        for (UINT y = 0; y < size; ++y)
+            std::memcpy(frame[y * size].data(), static_cast<const char*>(data.pData) + y * data.RowPitch, size * 4);
+        gpu->Unmap(readback.Get(), 0);
+        return frame;
+    }
+};
+
+void testScenePixels() {
+    Warp renderer;
+    Light light;
+    light.diffuse = {0.32f, 0.32f, 0.32f, 1};
+    renderer.constants(4, light);
+    Mask open;
+    open.dimensions[0] = open.dimensions[1] = 1;
+    renderer.constants(7, open);
+    const auto title = renderer.draw(renderer.originalVS.Get(), renderer.titlePS.Get());
+    for (auto pixel : title)
+        expect(pixel[0] >= 56 && pixel[0] <= 69 && pixel[0] == pixel[1] && pixel[1] == pixel[2] && pixel[3] == 255,
+            "title floor must be dark gray");
+
+    ActorShadows shadows;
+    std::vector<VERTEX_3D> vertices(2);
+    vertices[0].Position = {-18, 0, -36};
+    vertices[1].Position = {18, 9, 36};
+    shadows.registerMesh("test-car", vertices);
+    SRT pose;
+    auto bindCar = [&] {
+        shadows.beginFrame();
+        shadows.addModel("test-car", pose);
+        expect(shadows.bind(), "upload gameplay footprints");
+    };
+    bindCar();
+    expect(renderer.draw(renderer.originalVS.Get(), renderer.titlePS.Get()) == title, "title sampled actor shadows");
+    const auto floor = [&] { return renderer.draw(renderer.litVS.Get(), renderer.floorPS.Get()); };
+    ActorShadows::unbind();
+    const auto clean = floor();
+    expect(clean == title, "unshadowed gameplay floor changed its base color");
+    bindCar();
+    const auto grounded = floor();
+    constexpr int middle = 32 * size + 33;
+    expect(grounded[middle][0] + 20 < clean[middle][0], "contact shadow missing at the feet");
+    expect(grounded[0] == clean[0], "shadow escaped its footprint");
+    expect(grounded[25 * size + 33][0] < clean[25 * size + 33][0] - 5, "long axis of car shadow missing");
+    pose.rot.y = XM_PIDIV2;
+    bindCar();
+    expect(floor()[25 * size + 33] == clean[25 * size + 33], "car shadow did not rotate");
+
+    pose.pos.y = 150;
+    bindCar();
+    const auto airborne = floor();
+    expect(airborne[middle][0] > grounded[middle][0] && airborne[middle][0] < clean[middle][0],
+        "airborne caster must have a lighter shadow");
+    pose.pos.y = -20;
+    bindCar();
+    expect(floor() == clean, "caster projected upward through the floor");
+
+    pose.pos.y = 0;
+    bindCar();
+    renderer.constants(7, Mask{});
+    expect(floor()[middle] == std::array<unsigned char, 4>{0,0,0,255}, "restricted floor changed color");
+    for (auto* shader : {renderer.rockPS.Get(), renderer.propsPS.Get()}) {
+        ActorShadows::unbind();
+        const auto before = renderer.draw(renderer.propsVS.Get(), shader, true);
+        bindCar();
+        const auto after = renderer.draw(renderer.propsVS.Get(), shader, true);
+        expect(after[middle][0] < before[middle][0] && after[0] == before[0],
+            "stage surface did not receive the local shadow");
+    }
+    shadows.beginFrame();
+    expect(shadows.bind(), "empty shadow list");
+    renderer.constants(7, open);
+    expect(floor() == clean, "hidden caster left a shadow");
+    ActorShadows::unbind();
+}
+}
+int main() {
+    try {
+        testScenePixels();
+        std::puts("Actor contact shadow pixel checks passed.");
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        return 1;
+    }
+}

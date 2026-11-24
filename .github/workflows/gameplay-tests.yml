@@ -52,3 +52,26 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror tests/timer_tests.cpp system/Timer.cpp -o /tmp/timer-tests
           /tmp/timer-tests
+  actor-shadows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Get the DirectXTK SimpleMath headers
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: microsoft/DirectXTK
+          ref: 861f3e7df437b50d1f28c964769329e9b23a50fb
+          path: directxtk
+          persist-credentials: false
+      - name: Render and check actor shadows on Direct3D 11 WARP
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          & cl.exe /nologo /std:c++20 /EHsc /O2 /DNOMINMAX /Idirectxtk\Inc tests\actor_shadow_pixels.cpp system\ActorShadows.cpp "/Fe$env:RUNNER_TEMP\actor_shadow_pixels.exe" /link /NODEFAULTLIB:directxtk.lib d3d11.lib d3dcompiler.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP\actor_shadow_pixels.exe"
