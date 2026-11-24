@@ -53,7 +53,7 @@ void field::init() {
 	m_srt.rot = Vector3(0, 0, 0);
 
 	// ステージ1と同じ岩肌を、すべてのマップの床に使う。
-	m_Shader.Create("shader/shadowLitVS.hlsl", "shader/caveFloorPS.hlsl");
+	m_Shader.Create("shader/vertexLightingVS.hlsl", "shader/caveFloorPS.hlsl");
 
 	// マテリアル生成
 	MATERIAL	mtrl;
@@ -250,16 +250,6 @@ void field::draw(uint64_t dt) {
 	ID3D11Buffer* noConstants = nullptr;
 	context->PSSetShaderResources(1, 1, &noMask);
 	context->PSSetConstantBuffers(7, 1, &noConstants);
-}
-
-void field::drawDepth() {
-    Matrix4x4 world = m_srt.GetMatrix();
-    world._42 -= FLOOR_DRAW_OFFSET;
-    Renderer::SetWorldMatrix(&world);
-    m_Material.SetGPU();
-    m_Texture.SetGPU();
-    m_planerenderer.Draw();
-    if (m_raisedFloorRenderer) m_raisedFloorRenderer->Draw();
 }
 
 void field::dispose() {

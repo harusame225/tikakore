@@ -40,8 +40,6 @@ jobs:
         run: python3 tests/check_gameplay_settings.py
       - name: Per-object debug overlays
         run: python3 tests/check_debug_overlays.py
-      - name: Shadow map render states
-        run: python3 tests/check_shadow_map.py
       - name: Attached attack sparks
         run: python3 tests/check_attack_particles.py
       - name: Delivery reward notice
@@ -54,21 +52,3 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror tests/timer_tests.cpp system/Timer.cpp -o /tmp/timer-tests
           /tmp/timer-tests
-  shadow-shaders:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - name: Compile DirectX shadow shaders
-        shell: pwsh
-        run: |
-          $shaderCompiler = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $shaderCompiler) { throw "Windows SDK shader compiler is unavailable" }
-          $shaders = @("shadowDepthVS", "shadowDepthPS", "shadowLitVS", "shadowUnlitVS", "shadowTexturePS", "caveFloorPS", "stageWallPS")
-          foreach ($shader in $shaders) {
-            $profile = if ($shader.EndsWith("VS")) { "vs_5_0" } else { "ps_5_0" }
-            & $shaderCompiler.FullName /nologo /T $profile /E main /Fo "$env:RUNNER_TEMP\$shader.cso" "shader\$shader.hlsl"
-            if ($LASTEXITCODE -ne 0) { throw "Failed to compile $shader" }
-          }
