@@ -32,6 +32,7 @@ public:
 
 	void update(uint64_t delta) override;
 	void draw(uint64_t delta) override;
+	void draw(CShader& shader);
 	void drawDepth();
 	void init() override;
 	void dispose() override;
@@ -84,6 +85,7 @@ private:
 	CPlaneMesh					m_planemesh;
 	CMeshRenderer				m_planerenderer;
 	std::unique_ptr<CMeshRenderer> m_raisedFloorRenderer;
+	bool m_deformedBaseFloor{};
 
 	// ÉTÉCÉY
 	float						m_sizex{1000};

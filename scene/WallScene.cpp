@@ -3391,9 +3391,10 @@ void WallScene::draw(uint64_t deltatime)
     applySceneLighting(dim);
 
 	// Keep a fixed volume across camera movement to avoid shimmering when following the player.
-	if (m_shadowMap.begin(Vector3(-MAP_FIELD_SIZE_X * 0.5f - 100.0f, -100.0f, -MAP_FIELD_SIZE_Z * 0.5f - 100.0f),
+	const bool hasShadowMap = m_shadowMap.begin(Vector3(-MAP_FIELD_SIZE_X * 0.5f - 100.0f, -100.0f, -MAP_FIELD_SIZE_Z * 0.5f - 100.0f),
 		Vector3(MAP_FIELD_SIZE_X * 0.5f + 100.0f, 700.0f, MAP_FIELD_SIZE_Z * 0.5f + 100.0f),
-		Vector3(SCENE_LIGHTING_SETTINGS.direction.x, SCENE_LIGHTING_SETTINGS.direction.y, SCENE_LIGHTING_SETTINGS.direction.z)))
+		Vector3(SCENE_LIGHTING_SETTINGS.direction.x, SCENE_LIGHTING_SETTINGS.direction.y, SCENE_LIGHTING_SETTINGS.direction.z));
+	if (hasShadowMap)
 	{
 		drawShadowCasters();
 		m_shadowMap.endDepthPass();
@@ -3428,7 +3429,8 @@ void WallScene::draw(uint64_t deltatime)
 	const float outsideFloorSize = std::max(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z) + Camera::getSettings().farPlane * 2.0f;
 	PlaneDrawerDraw(Vector3(PI * 0.5f, 0.0f, 0.0f), outsideFloorSize, outsideFloorSize,
 		SCENE_LIGHTING_SETTINGS.backgroundColor, 0.0f, -1.0f, 0.0f);
-	m_field->draw(deltatime);
+	if (hasShadowMap && m_shadowFloorShader.isReady()) m_field->draw(m_shadowFloorShader);
+	else m_field->draw(deltatime);
 	drawStageExit();
 
 	// プレイヤーモデル
@@ -4857,6 +4859,7 @@ void WallScene::init()
 	wallMaterial.Diffuse = MAP_FIXED_WALL_COLOR;
 	wallMaterial.TextureEnable = TRUE;
 	m_wallModelMaterial.Create(wallMaterial);
+	m_shadowFloorShader.Create("shader/shadowLitVS.hlsl", "shader/shadowCaveFloorPS.hlsl");
 	m_shadowMap.create();
 
 	// メッシュを生成
