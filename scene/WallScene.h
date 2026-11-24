@@ -177,6 +177,7 @@ private:
 	void drawStagePuzzles(bool depthOnly = false);
 	void drawShadowCasters();
 	ShadowMap m_shadowMap;
+	CShader m_shadowFloorShader;
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;

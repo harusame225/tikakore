@@ -53,7 +53,7 @@ void field::init() {
 	m_srt.rot = Vector3(0, 0, 0);
 
 	// ステージ1と同じ岩肌を、すべてのマップの床に使う。
-	m_Shader.Create("shader/shadowLitVS.hlsl", "shader/caveFloorPS.hlsl");
+	m_Shader.Create("shader/vertexLightingVS.hlsl", "shader/caveFloorPS.hlsl");
 
 	// マテリアル生成
 	MATERIAL	mtrl;
@@ -70,6 +70,7 @@ void field::init() {
 	bool sts = m_Texture.Load("assets/model/kenney-cave/Textures/colormap.png");
 	assert(sts == true);
 
+	m_deformedBaseFloor = false;
 	m_planemesh.Init(m_divx, m_divz, 
 		m_sizex, m_sizez,
 		Color(1, 1, 1, 1), 
@@ -219,6 +220,7 @@ void field::makeundulationwithperlin(
 		vertices[idx2].Normal = normal;
 	}
 
+	m_deformedBaseFloor = true;
 	m_planemesh.SetVertices(vertices);	// 当たり判定用にメッシュ本体へ書き戻す
 	m_planerenderer.Modify(vertices); // 頂点バッファ更新
 
@@ -231,13 +233,17 @@ void field::update(uint64_t dt) {
 
 }
 
-void field::draw(uint64_t dt) {
+void field::draw(uint64_t) {
+	draw(m_Shader);
+}
+
+void field::draw(CShader& shader) {
 
 	Matrix4x4 mtx = m_srt.GetMatrix();
 	mtx._42 -= FLOOR_DRAW_OFFSET;
 	Renderer::SetWorldMatrix(&mtx);
 
-	m_Shader.SetGPU();
+	shader.SetGPU();
 	m_Material.SetGPU();
 	m_Texture.SetGPU();
 
@@ -253,12 +259,14 @@ void field::draw(uint64_t dt) {
 }
 
 void field::drawDepth() {
+    // A level base is the lowest receiver. Only relief and raised platforms can cast onto the stage.
+    if (!m_deformedBaseFloor && !m_raisedFloorRenderer) return;
     Matrix4x4 world = m_srt.GetMatrix();
     world._42 -= FLOOR_DRAW_OFFSET;
     Renderer::SetWorldMatrix(&world);
     m_Material.SetGPU();
     m_Texture.SetGPU();
-    m_planerenderer.Draw();
+    if (m_deformedBaseFloor) m_planerenderer.Draw();
     if (m_raisedFloorRenderer) m_raisedFloorRenderer->Draw();
 }
 
@@ -296,6 +304,7 @@ void field::makeundulationwithrandom(float min, float max)
 		vertices[idx2].Normal = normal;
 	}
 
+	m_deformedBaseFloor = true;
 	m_planemesh.SetVertices(vertices);	// 当たり判定用にメッシュ本体へ書き戻す
 	m_planerenderer.Modify(vertices); // 頂点バッファ更新
 

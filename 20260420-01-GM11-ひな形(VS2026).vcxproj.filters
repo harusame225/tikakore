@@ -586,6 +586,8 @@
     </None>
   </ItemGroup>
   <ItemGroup>
+    <None Include="shader\caveFloorCommon.hlsli"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\shadowCaveFloorPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\shadowCommon.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\shadowDepthVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\shadowDepthPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>

@@ -367,6 +367,8 @@
     </FxCompile>
   </ItemGroup>
   <ItemGroup>
+    <None Include="shader\caveFloorCommon.hlsli" />
+    <None Include="shader\shadowCaveFloorPS.hlsl" />
     <None Include="shader\shadowCommon.hlsl" />
     <None Include="shader\shadowDepthVS.hlsl" />
     <None Include="shader\shadowDepthPS.hlsl" />
