@@ -233,6 +233,7 @@
     <ClInclude Include="system\noncopyable.h" />
     <ClInclude Include="system\PlaneDrawer.h" />
     <ClInclude Include="system\RandomEngine.h" />
+    <ClInclude Include="system\ShadowMap.h" />
     <ClInclude Include="system\renderer.h" />
     <ClInclude Include="system\SceneClassFactory.h" />
     <ClInclude Include="system\scenemanager.h" />
@@ -312,6 +313,7 @@
     <ClCompile Include="system\LineDrawer.cpp" />
     <ClCompile Include="system\meshmanager.cpp" />
     <ClCompile Include="system\PlaneDrawer.cpp" />
+    <ClCompile Include="system\ShadowMap.cpp" />
     <ClCompile Include="system\renderer.cpp" />
     <ClCompile Include="system\scenemanager.cpp" />
     <ClCompile Include="system\SphereDrawer.cpp" />
@@ -365,6 +367,12 @@
     </FxCompile>
   </ItemGroup>
   <ItemGroup>
+    <None Include="shader\shadowCommon.hlsl" />
+    <None Include="shader\shadowDepthVS.hlsl" />
+    <None Include="shader\shadowDepthPS.hlsl" />
+    <None Include="shader\shadowLitVS.hlsl" />
+    <None Include="shader\shadowUnlitVS.hlsl" />
+    <None Include="shader\shadowTexturePS.hlsl" />
     <None Include="assets\motions\idle.motion" />
     <None Include="assets\motions\walk.motion" />
     <None Include="assets\motions\throw_right.motion" />
