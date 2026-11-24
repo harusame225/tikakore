@@ -231,13 +231,17 @@ void field::update(uint64_t dt) {
 
 }
 
-void field::draw(uint64_t dt) {
+void field::draw(uint64_t) {
+	draw(m_Shader);
+}
+
+void field::draw(CShader& shader) {
 
 	Matrix4x4 mtx = m_srt.GetMatrix();
 	mtx._42 -= FLOOR_DRAW_OFFSET;
 	Renderer::SetWorldMatrix(&mtx);
 
-	m_Shader.SetGPU();
+	shader.SetGPU();
 	m_Material.SetGPU();
 	m_Texture.SetGPU();
 

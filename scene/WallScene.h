@@ -15,6 +15,7 @@
 #include "../system/Timer.h"
 #include "../system/DeliveryRewardNotice.h"
 #include "../system/HumanActor.h"
+#include "../system/ActorShadows.h"
 #include "../gameobject/player.h"
 #include "../gameobject/field.h"
 #include "../gameobject/wall.h"
@@ -174,6 +175,9 @@ private:
     float getFollowerSupportHeight(const Vector3& position) const;
     void updatePressureGates();
     void drawStagePuzzles();
+    bool bindActorShadows();
+    ActorShadows m_actorShadows;
+    CShader m_actorFloorShader;
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;

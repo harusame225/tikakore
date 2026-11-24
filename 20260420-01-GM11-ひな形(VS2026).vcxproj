@@ -217,6 +217,7 @@
     <ClInclude Include="system\DebugUI.h" />
     <ClInclude Include="system\DirectWrite.h" />
     <ClInclude Include="system\dx11helper.h" />
+    <ClInclude Include="system\ActorShadows.h" />
     <ClInclude Include="system\HumanActor.h" />
     <ClInclude Include="system\imgui\imconfig.h" />
     <ClInclude Include="system\imgui\imgui.h" />
@@ -301,6 +302,7 @@
     <ClCompile Include="system\DebugUI.cpp" />
     <ClCompile Include="system\DirectWrite.cpp" />
     <ClCompile Include="system\dx11helper.cpp" />
+    <ClCompile Include="system\ActorShadows.cpp" />
     <ClCompile Include="system\HumanActor.cpp" />
     <ClCompile Include="system\imgui\imgui.cpp" />
     <ClCompile Include="system\imgui\imgui_demo.cpp" />
@@ -365,6 +367,13 @@
     </FxCompile>
   </ItemGroup>
   <ItemGroup>
+    <None Include="shader\actorFloorPS.hlsl" />
+    <None Include="shader\actorFloorVS.hlsl" />
+    <None Include="shader\actorPropsPS.hlsl" />
+    <None Include="shader\actorPropsVS.hlsl" />
+    <None Include="shader\actorShadowPS.hlsli" />
+    <None Include="shader\actorShadowVS.hlsli" />
+    <None Include="shader\actorWallPS.hlsl" />
     <None Include="assets\motions\idle.motion" />
     <None Include="assets\motions\walk.motion" />
     <None Include="assets\motions\throw_right.motion" />

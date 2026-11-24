@@ -3326,6 +3326,36 @@ namespace
 	}
 }
 
+bool WallScene::bindActorShadows()
+{
+    m_actorShadows.beginFrame();
+    const SRT playerPose = m_player->getSRT();
+    const float bodyRadius = HumanActor::bodyRadius() * m_playerModelScale;
+    m_actorShadows.add(playerPose.pos, bodyRadius * playerPose.scale.x,
+        bodyRadius * playerPose.scale.z, playerPose.rot.y);
+
+    SRT pose;
+    for (size_t i = 0; i < m_followerCars.size(); ++i)
+        if (getFollowerDrawSRT(i, pose)) m_actorShadows.addModel("car001.x", pose);
+    for (size_t i = 0; i < m_enemies.size(); ++i)
+    {
+        if (!m_enemies[i] || m_bossEnemyHealth[i] <= 0) continue;
+        pose = m_enemies[i]->getSRT();
+        pose.rot.y += m_enemies[i]->attackSpinAngle();
+        m_actorShadows.addModel(m_enemies[i]->meshId(), pose);
+    }
+    for (const auto& chase : m_chaseEnemies)
+        if (chase && chase->isVisible()) m_actorShadows.addModel("car002.x", chase->getSRT());
+    for (const auto& item : m_collectibleItems)
+    {
+        if (!item || !item->getDrawSRT(pose)) continue;
+        const char* id = item->getVisualType() == CollectibleItem::VisualType::DefeatedEnemy
+            ? item->getDefeatedEnemyMeshId() : "man.fbx";
+        m_actorShadows.addModel(id, pose);
+    }
+    return m_actorShadows.bind();
+}
+
 void WallScene::draw(uint64_t deltatime)
 {
     // 開始演出や階層移動の確認では通常光に戻す。
@@ -3366,7 +3396,8 @@ void WallScene::draw(uint64_t deltatime)
 	const float outsideFloorSize = std::max(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z) + Camera::getSettings().farPlane * 2.0f;
 	PlaneDrawerDraw(Vector3(PI * 0.5f, 0.0f, 0.0f), outsideFloorSize, outsideFloorSize,
 		SCENE_LIGHTING_SETTINGS.backgroundColor, 0.0f, -1.0f, 0.0f);
-	m_field->draw(deltatime);
+	if (bindActorShadows()) m_field->draw(m_actorFloorShader);
+	else m_field->draw(deltatime);
 	drawStageExit();
 
 	// プレイヤーモデル
@@ -3582,6 +3613,7 @@ void WallScene::draw(uint64_t deltatime)
 			drawSolidWall(wallData, highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
 	}
     drawStagePuzzles();
+    ActorShadows::unbind();
 
 	drawDebugOverlays();
 	// 半透明の当たり判定表示や壁より後に描き、火花を見えやすくする。
@@ -4782,12 +4814,13 @@ void WallScene::init()
 		"shader/vertexLightingPS.hlsl");
 	ShaderManager::Register<CShader>("Shader3D", std::move(shader));
 
+	m_actorFloorShader.Create("shader/actorFloorVS.hlsl", "shader/actorFloorPS.hlsl");
 	auto propShader = std::make_unique<CShader>();
-	propShader->Create("shader/unlitTextureVS.hlsl", "shader/unlitTexturePS.hlsl");
+	propShader->Create("shader/actorPropsVS.hlsl", "shader/actorPropsPS.hlsl");
 	ShaderManager::Register<CShader>("ShaderStageProps", std::move(propShader));
 
 	auto wallShader = std::make_unique<CShader>();
-	wallShader->Create("shader/unlitTextureVS.hlsl", "shader/stageWallPS.hlsl");
+	wallShader->Create("shader/actorPropsVS.hlsl", "shader/actorWallPS.hlsl");
 	ShaderManager::Register<CShader>("ShaderStageWall", std::move(wallShader));
 	MATERIAL wallMaterial{};
 	wallMaterial.Diffuse = MAP_FIXED_WALL_COLOR;
@@ -4808,6 +4841,7 @@ void WallScene::init()
 
 		g_loadmodel[cnt].meshid = getfilename(g_loadmodel[cnt].filename);
 
+		m_actorShadows.registerMesh(g_loadmodel[cnt].meshid, mesh->GetVertices());
 		MeshManager::RegisterMesh<CStaticMesh>(
 			g_loadmodel[cnt].meshid, std::move(mesh));
 		MeshManager::RegisterMeshRenderer<CStaticMeshRenderer>(

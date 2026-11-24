@@ -219,6 +219,9 @@
     <ClInclude Include="system\utility.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\ActorShadows.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\HumanActor.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -449,6 +452,9 @@
     <ClCompile Include="system\utility.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
+    <ClCompile Include="system\ActorShadows.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
     <ClCompile Include="system\HumanActor.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
@@ -573,6 +579,13 @@
     </FxCompile>
   </ItemGroup>
   <ItemGroup>
+    <None Include="shader\actorFloorPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\actorFloorVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\actorPropsPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\actorPropsVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\actorShadowPS.hlsli"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\actorShadowVS.hlsli"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\actorWallPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="assets\motions\idle.motion">
       <Filter>リソース ファイル</Filter>
     </None>
