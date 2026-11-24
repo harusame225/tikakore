@@ -199,7 +199,7 @@ void drawStageModel(StageModel model, const WallData& data, CMaterial* material 
     stageModels.emplace_back(model, data);
     if (material) wallsDrawn.push_back(material->tint);
 }
-void drawSolidWall(const WallData& data, const Color& color, CShader* = nullptr) {
+void drawSolidWall(const WallData& data, const Color& color) {
     if (color.a < 1.0f) wallShapes.push_back(data);
     else wallsDrawn.push_back(color);
 }

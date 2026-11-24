@@ -28,7 +28,6 @@
 #include "../system/EnemyNavigation.h"
 #include "Stage.h"
 #include "StageFloorMask.h"
-#include "../system/ShadowMap.h"
 
 struct WallData;
 enum class ResultOutcome;
@@ -174,9 +173,7 @@ private:
     RaisedFloorArea getPressureSwitchSurface(size_t gateIndex) const;
     float getFollowerSupportHeight(const Vector3& position) const;
     void updatePressureGates();
-	void drawStagePuzzles(bool depthOnly = false);
-	void drawShadowCasters();
-	ShadowMap m_shadowMap;
+    void drawStagePuzzles();
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;

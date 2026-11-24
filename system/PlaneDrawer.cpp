@@ -45,7 +45,7 @@ void PlaneDrawerInit()
 void PlaneDrawerDraw(Vector3 rot,
 	float width,float height, 
 	Color col, 
-	float posx, float posy, float posz, CShader* shader)
+	float posx, float posy, float posz)
 {
 
 	Matrix4x4 rmtx = Matrix4x4::CreateFromYawPitchRoll(rot.y, rot.x, rot.z);
@@ -60,7 +60,7 @@ void PlaneDrawerDraw(Vector3 rot,
 	g_material.SetDiffuse(col);
 	g_material.Update();
 
-	(shader ? *shader : g_shader).SetGPU();
+	g_shader.SetGPU();
 
 	g_material.SetGPU();
 	g_renderer.Draw();

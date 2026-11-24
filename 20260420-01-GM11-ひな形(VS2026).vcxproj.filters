@@ -180,7 +180,6 @@
     <ClInclude Include="system\RandomEngine.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
-    <ClInclude Include="system\ShadowMap.h"><Filter>ソース ファイル\system</Filter></ClInclude>
     <ClInclude Include="system\renderer.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -429,7 +428,6 @@
     <ClCompile Include="system\meshmanager.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
-    <ClCompile Include="system\ShadowMap.cpp"><Filter>ソース ファイル\system</Filter></ClCompile>
     <ClCompile Include="system\renderer.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
@@ -584,13 +582,5 @@
     <None Include="assets\motions\throw_right.motion">
       <Filter>リソース ファイル</Filter>
     </None>
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="shader\shadowCommon.hlsl"><Filter>ソース ファイル\shader</Filter></None>
-    <None Include="shader\shadowDepthVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
-    <None Include="shader\shadowDepthPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
-    <None Include="shader\shadowLitVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
-    <None Include="shader\shadowUnlitVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
-    <None Include="shader\shadowTexturePS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
   </ItemGroup>
 </Project>

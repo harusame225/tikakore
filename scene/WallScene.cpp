@@ -354,9 +354,9 @@ namespace {
 	}
 
 	void drawRockWall(const WallData& wallData, const Color& color, const StageFloorMask& floor,
-		const Vector3& roomCenter, CMaterial& material, CShader* shader = nullptr)
+		const Vector3& roomCenter, CMaterial& material)
 	{
-		(shader ? shader : ShaderManager::Get<CShader>("ShaderStageWall"))->SetGPU();
+		ShaderManager::Get<CShader>("ShaderStageWall")->SetGPU();
 		material.SetDiffuse(color);
 		material.Update();
 
@@ -384,7 +384,7 @@ namespace {
 	}
 
 	// 固定壁と接続範囲のデバッグ表示には判定と同じ六面体を使う。
-	void drawSolidWall(const WallData& wallData, const Color& color, CShader* shader = nullptr)
+	void drawSolidWall(const WallData& wallData, const Color& color)
 	{
 		const float yaw = wallData.rot.y;
 		const Vector3 right(std::cos(yaw), 0.0f, -std::sin(yaw));
@@ -394,7 +394,7 @@ namespace {
 		{
 			const Vector3 center = wallData.pos + offset;
 			PlaneDrawerDraw(rotation, width, height, color,
-				center.x, center.y, center.z, shader);
+				center.x, center.y, center.z);
 		};
 
 		for (const float side : { -1.0f, 1.0f })
@@ -3326,59 +3326,6 @@ namespace
 	}
 }
 
-void WallScene::drawShadowCasters()
-{
-	auto& depthShader = m_shadowMap.depthShader();
-	depthShader.SetGPU();
-	m_field->drawDepth();
-	m_playerModel.draw(m_player->getSRT(), m_playerModelScale);
-	const auto drawMesh = [](const char* mesh, const SRT& pose)
-	{
-		Matrix4x4 world = pose.GetMatrix();
-		Renderer::SetWorldMatrix(&world);
-		MeshManager::getRenderer<CStaticMeshRenderer>(mesh)->Draw();
-	};
-	for (size_t i = 0; i < m_enemies.size(); ++i)
-	{
-		if (!m_enemies[i] || m_bossEnemyHealth[i] <= 0.0f) continue;
-		SRT pose = m_enemies[i]->getSRT();
-		pose.rot.y += m_enemies[i]->attackSpinAngle();
-		drawMesh(m_enemies[i]->meshId(), pose);
-	}
-	for (const auto& target : m_chaseEnemies)
-		if (target && target->isVisible()) drawMesh("car002.x", target->getSRT());
-	for (const auto& item : m_collectibleItems)
-	{
-		SRT pose;
-		if (!item || !item->getDrawSRT(pose)) continue;
-		drawMesh(item->getVisualType() == CollectibleItem::VisualType::DefeatedEnemy
-			? item->getDefeatedEnemyMeshId() : "man.fbx", pose);
-	}
-	for (size_t i = 0; i < m_followerCars.size(); ++i)
-	{
-		SRT pose;
-		if (getFollowerDrawSRT(i, pose)) drawMesh("car001.x", pose);
-	}
-	for (int i = 0; i < WALLNUM; ++i)
-	{
-		const auto& wall = m_walls[i];
-		const int slot = getBreakableWallSlot(i);
-		if (!isActiveWall(wall.get()) || (slot >= 0 && m_breakableWallHealth[slot] <= 0.0f)) continue;
-		const WallData data = makeWallData(*wall, i, m_stageSettings);
-		const bool raised = std::any_of(m_stageSettings.raisedFloorAreas.begin(), m_stageSettings.raisedFloorAreas.end(),
-			[&](const RaisedFloorArea& area) { return area.matchesFootprint(data.pos.x, data.pos.z, data.width, data.depth); });
-		if (raised) continue;
-		const bool shutter = std::any_of(m_stageSettings.pressureGates.begin(), m_stageSettings.pressureGates.end(),
-			[i](const PressureGateSettings& gate) { return i == BOUNDARY_WALL_COUNT + gate.fixedWallSlot; });
-		if (shutter) drawStageModel(SHUTTER_MODEL, data);
-		else if (slot >= 0)
-			drawRockWall(data, MAP_BREAKABLE_WALL_COLOR, m_stageFloor, m_playerRespawnPosition,
-				m_wallModelMaterial, &depthShader);
-		else drawSolidWall(data, MAP_FIXED_WALL_COLOR, &depthShader);
-	}
-	drawStagePuzzles(true);
-}
-
 void WallScene::draw(uint64_t deltatime)
 {
     // 開始演出や階層移動の確認では通常光に戻す。
@@ -3389,15 +3336,6 @@ void WallScene::draw(uint64_t deltatime)
                 return chaseEnemy->isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US);
             });
     applySceneLighting(dim);
-
-	// Keep a fixed volume across camera movement to avoid shimmering when following the player.
-	if (m_shadowMap.begin(Vector3(-MAP_FIELD_SIZE_X * 0.5f - 100.0f, -100.0f, -MAP_FIELD_SIZE_Z * 0.5f - 100.0f),
-		Vector3(MAP_FIELD_SIZE_X * 0.5f + 100.0f, 700.0f, MAP_FIELD_SIZE_Z * 0.5f + 100.0f),
-		Vector3(SCENE_LIGHTING_SETTINGS.direction.x, SCENE_LIGHTING_SETTINGS.direction.y, SCENE_LIGHTING_SETTINGS.direction.z)))
-	{
-		drawShadowCasters();
-		m_shadowMap.endDepthPass();
-	}
 
 	m_camera.Draw();
 
@@ -3641,11 +3579,9 @@ void WallScene::draw(uint64_t deltatime)
 			drawRockWall(wallData, MAP_BREAKABLE_WALL_COLOR, m_stageFloor, m_playerRespawnPosition,
 				m_wallModelMaterial);
 		else
-			drawSolidWall(wallData, highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR,
-				ShaderManager::Get<CShader>("ShaderStageProps"));
+			drawSolidWall(wallData, highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
 	}
     drawStagePuzzles();
-	m_shadowMap.unbind();
 
 	drawDebugOverlays();
 	// 半透明の当たり判定表示や壁より後に描き、火花を見えやすくする。
@@ -4842,22 +4778,21 @@ void WallScene::init()
 	// シェーダを生成
 	std::unique_ptr<CShader> shader = std::make_unique<CShader>();
 	shader->Create(
-		"shader/shadowLitVS.hlsl",
-		"shader/shadowTexturePS.hlsl");
+		"shader/vertexLightingVS.hlsl",
+		"shader/vertexLightingPS.hlsl");
 	ShaderManager::Register<CShader>("Shader3D", std::move(shader));
 
 	auto propShader = std::make_unique<CShader>();
-	propShader->Create("shader/shadowUnlitVS.hlsl", "shader/shadowTexturePS.hlsl");
+	propShader->Create("shader/unlitTextureVS.hlsl", "shader/unlitTexturePS.hlsl");
 	ShaderManager::Register<CShader>("ShaderStageProps", std::move(propShader));
 
 	auto wallShader = std::make_unique<CShader>();
-	wallShader->Create("shader/shadowUnlitVS.hlsl", "shader/stageWallPS.hlsl");
+	wallShader->Create("shader/unlitTextureVS.hlsl", "shader/stageWallPS.hlsl");
 	ShaderManager::Register<CShader>("ShaderStageWall", std::move(wallShader));
 	MATERIAL wallMaterial{};
 	wallMaterial.Diffuse = MAP_FIXED_WALL_COLOR;
 	wallMaterial.TextureEnable = TRUE;
 	m_wallModelMaterial.Create(wallMaterial);
-	m_shadowMap.create();
 
 	// メッシュを生成
 	for (int cnt = 0; cnt < g_loadmodel.size(); ++cnt)
@@ -4927,7 +4862,6 @@ void WallScene::onEnter()
 
 void WallScene::drawDebugUI()
 {
-	m_shadowMap.drawDebugUI();
 	drawDebugOverlaySettings();
 	DebugWalls();
 	DebugFreeCamera();
@@ -5460,10 +5394,9 @@ void WallScene::updatePressureGates()
     }
 }
 
-void WallScene::drawStagePuzzles(bool depthOnly)
+void WallScene::drawStagePuzzles()
 {
-    if (depthOnly) m_shadowMap.setDepthShader();
-    else ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
+    ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
 
     for (size_t index = 0; index < m_stageSettings.bridgePuzzles.size(); ++index)
     {
@@ -5589,7 +5522,6 @@ void WallScene::spawnFollowerCars(int count, const Vector3& center,
 
 void WallScene::dispose()
 {
-	m_shadowMap.release();
 	m_floorIntro.reset();
 	m_deliveryRewardNotice.reset();
     if (m_chaseWarningTextRenderer)
