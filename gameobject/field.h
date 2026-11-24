@@ -32,6 +32,7 @@ public:
 
 	void update(uint64_t delta) override;
 	void draw(uint64_t delta) override;
+	void drawDepth();
 	void init() override;
 	void dispose() override;
 	void setRaisedFloorAreas(std::span<const RaisedFloorArea> areas);
