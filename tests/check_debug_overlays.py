@@ -164,6 +164,8 @@ struct wall : Object {
 struct PressureGateSettings { int fixedWallSlot{}; };
 RAISED_FLOOR_AREA
 struct StageSettings {
+    struct FixedWall { bool stoneTexture{}; };
+    std::vector<FixedWall> fixedWalls;
     std::vector<PressureGateSettings> pressureGates;
     std::vector<RaisedFloorArea> raisedFloorAreas;
 };
@@ -193,7 +195,7 @@ struct StageFloorMask {
     bool restrictPositiveZ{};
     bool isRestricted(TransportNavigation::Point point) const { return restrictPositiveZ && point.z > 0; }
 };
-enum StageModel { ROCK_WALL_MODEL, SHUTTER_MODEL };
+enum StageModel { ROCK_WALL_MODEL, SHUTTER_MODEL, STONE_WALL_MODEL };
 std::vector<std::pair<StageModel, WallData>> stageModels;
 void drawStageModel(StageModel model, const WallData& data, CMaterial* material = nullptr) {
     stageModels.emplace_back(model, data);
@@ -365,6 +367,12 @@ int main() {
     assert(wallShapes.empty());
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.23f));
+
+    stageModels.clear();
+    scene.m_stageSettings.fixedWalls = {{false}, {true}};
+    scene.drawWallModels();
+    assert(stageModels.size() == 2 && stageModels[0].first == STONE_WALL_MODEL && stageModels[1].first == ROCK_WALL_MODEL);
+    scene.m_stageSettings.fixedWalls.clear();
 
     click(scene, "フォロワー/2/object/当たり判定");
     assert(std::find(ImGui::objectLabels.begin(), ImGui::objectLabels.end(), "フォロワー #1") == ImGui::objectLabels.end());
