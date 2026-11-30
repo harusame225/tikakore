@@ -13,6 +13,7 @@ struct FixedWallSettings
     float width{};
     float height{};
     float depth{};
+    bool stoneTexture{};
 };
 
 struct BoundaryWallSpan
