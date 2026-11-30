@@ -166,6 +166,10 @@ Stage0::Stage0()
             { center, 0.0f, width, RAISED_HEIGHT, depth });
     });
 
+    // Stone sample along the south edge of the home area, clear of the east-west route.
+    m_settings.fixedWalls.push_back({ Vector3(188.0f, 0.0f, 489.0f), 0.0f,
+        76.0f, 54.0f, 20.0f, true });
+
     // Two 100x25 grey destructible barriers: top left and near origin.
     forEachTileRectangle('S', [&](const TileRect& rect)
     {

@@ -1116,10 +1116,17 @@ void checkStage0Puzzles() {
     for (int slot=0;slot<2;++slot)
         assert(getWallDepth(WallScene::BREAKABLE_WALL_FIRST_INDEX+slot,scene.m_stageSettings)==25.0f);
     assert(scene.m_stageSettings.collectibles.size()==4);
-    assert(scene.m_stageSettings.fixedWalls.size()==27); // 23 black rectangles + 3 raised + 1 gate
+    assert(scene.m_stageSettings.fixedWalls.size()==28); // 23 black rectangles + 3 raised + gate + stone wall
     assert(scene.m_stageSettings.pressureGates.size()==1 &&
         scene.m_stageSettings.pressureGates[0].id==1);
     assert(scene.m_stageSettings.pressureGates[0].requiredFollowers==5);
+    const auto& fixedWalls=scene.m_stageSettings.fixedWalls;
+    const auto stone=std::find_if(fixedWalls.begin(),fixedWalls.end(),[](const auto& w){return w.stoneTexture;});
+    assert(stone!=fixedWalls.end() && std::count_if(fixedWalls.begin(),fixedWalls.end(),[](const auto& w){return w.stoneTexture;})==1);
+    const int stoneIndex=WallScene::BOUNDARY_WALL_COUNT+static_cast<int>(stone-fixedWalls.begin());
+    const auto& stoneWall=*scene.m_walls[stoneIndex];
+    sameXZ(stoneWall.getSRT().pos,{188,0,489});
+    assert(stoneWall.getwidth()==76 && stoneWall.getheight()==54 && getWallDepth(stoneIndex,scene.m_stageSettings)==20);
     // Map legend: # fixed wall, H raised, S breakable, P board pile,
     // B unbuilt bridge, T pressure gate/switch.
     const std::array<const char*,20> mapRows = {
@@ -1144,7 +1151,7 @@ void checkStage0Puzzles() {
             for(const auto& raised:scene.m_stageSettings.raisedFloorAreas)
                 if(raised.center.x==wall.position.x &&
                    raised.center.z==wall.position.z) platform=true;
-            if(platform) continue;
+            if(platform || wall.stoneTexture) continue;
             assert(wall.height==80.0f);
             if(std::abs(x-wall.position.x)<wall.width*0.5f &&
                std::abs(z-wall.position.z)<wall.depth*0.5f) ++covering;
@@ -1454,7 +1461,7 @@ int main() {
         test.m_followerCars[0].reset();assert(test.startStage(0,true));
         assert(test.getLivingFollowerCount()==20);
         sameXZ(test.m_player->getSRT().pos,{250,0,400});
-        assert(test.m_stageSettings.fixedWalls.size()==27); // Gate + 23 fixed black rectangles + 3 platforms.
+        assert(test.m_stageSettings.fixedWalls.size()==28); // Includes the stone wall at home.
         for(size_t i=0;i<test.m_walls.size();++i) {
             const bool active = i<WallScene::BOUNDARY_WALL_COUNT+test.m_stageSettings.fixedWalls.size() ||
                 (i>=WallScene::BREAKABLE_WALL_FIRST_INDEX &&

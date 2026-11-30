@@ -311,7 +311,10 @@ namespace {
 	const StageModel ROCK_WALL_MODEL{ "template-wall-top.obj", { 0, 2.25f, 0.563623f }, { 4, 4.5f, 1.127246f } };
 	const StageModel BRIDGE_MODEL{ "template-floor-layer.obj", { 0, 0.25f, 0 }, { 4.023742f, 0.5f, 4 } };
 
-	std::array<Load3DInfo, 9> g_loadmodel =
+	constexpr char STONE_WALL_DIRECTORY[] = "assets/model/stone-wall";
+	const StageModel STONE_WALL_MODEL{ "stone-wall.obj", { 0, 0, 0 }, { 76, 54, 20 } };
+
+	std::array<Load3DInfo, 10> g_loadmodel =
 	{
 			Load3DInfo(
 				"car000.x",
@@ -335,6 +338,7 @@ namespace {
 				"assets/model/man/man.fbx",		// 収集アイテム用の人型モデル
 				"assets/model/man/"),				// テクスチャのパス
 
+			Load3DInfo(STONE_WALL_MODEL.id, std::string(STONE_WALL_DIRECTORY) + "/" + STONE_WALL_MODEL.id, STONE_WALL_DIRECTORY),
 			Load3DInfo(SWITCH_MODEL.id, std::string(FACTORY_MODEL_DIRECTORY) + "/" + SWITCH_MODEL.id, FACTORY_MODEL_DIRECTORY),
 			Load3DInfo(SHUTTER_MODEL.id, std::string(FACTORY_MODEL_DIRECTORY) + "/" + SHUTTER_MODEL.id, FACTORY_MODEL_DIRECTORY),
 			Load3DInfo(ROCK_WALL_MODEL.id, std::string(CAVE_MODEL_DIRECTORY) + "/" + ROCK_WALL_MODEL.id, CAVE_MODEL_DIRECTORY),
@@ -3646,6 +3650,14 @@ void WallScene::draw(uint64_t deltatime)
 		{
 			ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
 			drawStageModel(SHUTTER_MODEL, wallData);
+			continue;
+		}
+		const int fixedSlot = wallIndex - BOUNDARY_WALL_COUNT;
+		if (fixedSlot >= 0 && static_cast<size_t>(fixedSlot) < m_stageSettings.fixedWalls.size() &&
+			m_stageSettings.fixedWalls[fixedSlot].stoneTexture && !highlight)
+		{
+			ShaderManager::Get<CShader>("Shader3D")->SetGPU();
+			drawStageModel(STONE_WALL_MODEL, wallData);
 			continue;
 		}
 		if (breakable)
