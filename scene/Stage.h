@@ -116,8 +116,9 @@ struct StageSettings
     std::vector<BridgePuzzleSettings> bridgePuzzles{};
     std::vector<PressureGateSettings> pressureGates{};
     std::vector<BoundaryWallSpan> boundaryWallSpans{}; // Empty uses the standard perimeter.
-    std::optional<Vector3> playerShadowDomePosition{};
-    float playerShadowDomeIntensity{1.0f};
+    // ゲームステージ共通のドームライト。位置はマップ反転前のワールド座標。
+    std::optional<Vector3> playerShadowDomePosition{Vector3(-620.0f, 1600.0f, -420.0f)};
+    float playerShadowDomeIntensity{0.7f};
 };
 
 inline float stageAimSurfaceHeight(const StageSettings& settings,

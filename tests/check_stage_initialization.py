@@ -1409,13 +1409,13 @@ int main() {
     for(int floor=0;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) for(int pattern=0;pattern<4;++pattern) {
         WallScene retry;chooseNextReflection(retry,pattern);assert(retry.startStage(floor));
         const auto& dome = retry.m_stageSettings.playerShadowDomePosition;
-        assert(dome.has_value() == (floor == 1));
-        if (dome) {
-            const Stage1 original;
-            const auto placed = *original.getSettings().playerShadowDomePosition;
-            sameXZ(*dome, reflectStagePosition(placed, retry.m_stageReflection));
-            assert(dome->y == placed.y && dome->y > retry.m_playerRespawnPosition.y);
-        }
+        const auto& authored = retry.m_stage->getSettings();
+        assert(dome && authored.playerShadowDomePosition);
+        const auto placed = *authored.playerShadowDomePosition;
+        sameXZ(*dome, reflectStagePosition(placed, retry.m_stageReflection));
+        assert(dome->y == placed.y && dome->y > retry.m_playerRespawnPosition.y);
+        assert(retry.m_stageSettings.playerShadowDomeIntensity == authored.playerShadowDomeIntensity);
+        assert(authored.playerShadowDomeIntensity > 0.0f);
         retry.m_stageStartingFollowerCount=31;retry.m_stageStartingFollowersAdded=11;
         retry.m_totalFollowersAdded=18;retry.m_isPaused=true;
         retry.m_followerCars[0].reset();
