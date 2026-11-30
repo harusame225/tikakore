@@ -78,6 +78,6 @@ Stage1::Stage1()
 {
 	m_settings.intro = STAGE1_INTRO_SETTINGS;
 	// ドーム上の主光源。開始地点から斜め上を照明位置にする。
-	m_settings.playerShadowDomePosition = Vector3(-620.0f, 900.0f, -420.0f);
-	m_settings.playerShadowDomeIntensity = 1.0f;
+	m_settings.playerShadowDomePosition = Vector3(-620.0f, 1600.0f, -420.0f);
+	m_settings.playerShadowDomeIntensity = 0.7f;
 }
