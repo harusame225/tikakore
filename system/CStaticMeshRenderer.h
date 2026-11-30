@@ -14,6 +14,7 @@ class CStaticMeshRenderer : public CMeshRenderer
 public:	
 	void Init(CStaticMesh& mesh);
 	void Draw() override;
+	void DrawGeometryOnly();
 	void Draw(CMaterial& material);
 
 private:

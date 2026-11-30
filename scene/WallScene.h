@@ -177,6 +177,7 @@ private:
     void updatePressureGates();
     void drawStagePuzzles();
     bool bindActorShadows();
+    void forEachStaticShadowCaster(const std::function<void(const char*, const SRT&)>& visit) const;
     ActorShadows m_actorShadows;
     CShader m_actorFloorShader;
     PlayerDepthShadow m_playerDepthShadow;

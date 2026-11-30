@@ -38,6 +38,8 @@ public:
 	void setRaisedFloorAreas(std::span<const RaisedFloorArea> areas);
 	bool setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, uint32_t height);
 
+	Vector2 sizeXZ() const { return { m_sizex, m_sizez }; }
+
 	void setsize(float sizex, float sizez) {
 		m_sizex = sizex;
 		m_sizez = sizez;

@@ -34,6 +34,13 @@ void CStaticMeshRenderer::Draw()
 	drawSubsets(nullptr);
 }
 
+void CStaticMeshRenderer::DrawGeometryOnly()
+{
+	BeforeDraw();
+	for (const auto& subset : m_Subsets)
+		DrawSubset(subset.IndexNum, subset.IndexBase, subset.VertexBase);
+}
+
 void CStaticMeshRenderer::Draw(CMaterial& material)
 {
 	drawSubsets(&material);

@@ -43,25 +43,28 @@ bool PlayerDepthShadow::create()
     return SUCCEEDED(device->CreateRasterizerState(&raster, &m_raster));
 }
 
-bool PlayerDepthShadow::render(const Vector3& light, const Vector3& feet, float height,
+bool PlayerDepthShadow::render(const Vector3& light, const Vector2& floorSize,
     const std::function<void()>& drawCaster)
 {
     using namespace DirectX;
-    const Vector3 focus(feet.x, feet.y + height * 0.5f, feet.z);
-    if (height <= 0 || light.y <= focus.y) return false;
+    if (light.y <= 0 || floorSize.x <= 0 || floorSize.y <= 0) return false;
 
-    // Crop the lens around the animated player, while keeping the lamp fixed in world space.
-    const float distance = (focus - light).Length();
-    const float radius = std::max(height * 1.25f, 2.0f);
-    const float nearZ = std::max(0.1f, distance - 3.0f * radius);
-    const float distanceToGround = (light.y + 1.0f) * distance / (light.y - focus.y);
-    const float farZ = std::max(distance, distanceToGround) + 3.0f * radius;
-    const float widthAtNear = 2.0f * radius * nearZ / distance;
-    const XMMATRIX view = XMMatrixLookAtLH(light, focus, XMVectorSet(0, 0, 1, 0));
-    const XMMATRIX projection = XMMatrixPerspectiveLH(widthAtNear, widthAtNear, nearZ, farZ);
+    // Look straight down, with an off-center lens spanning the receiving floor.
+    // Rays from any caster to this floor stay inside the same projection.
+    const float nearZ = std::max(0.1f, light.y * 0.005f);
+    const float farZ = light.y + 100.0f;
+    const float scale = nearZ / light.y;
+    const float halfX = floorSize.x * 0.5f + 4.0f;
+    const float halfZ = floorSize.y * 0.5f + 4.0f;
+    const XMMATRIX view = XMMatrixLookToLH(light, XMVectorSet(0, -1, 0, 0), XMVectorSet(0, 0, 1, 0));
+    const XMMATRIX projection = XMMatrixPerspectiveOffCenterLH(
+        (-halfX - light.x) * scale, (halfX - light.x) * scale,
+        (-halfZ - light.z) * scale, (halfZ - light.z) * scale, nearZ, farZ);
     ShadowConstants constants{};
     XMStoreFloat4x4(&constants.lightViewProjection, XMMatrixTranspose(view * projection));
-    constants.lightPosition = XMFLOAT4(light.x, light.y, light.z, 1);
+    // Convert a small world-height bias into projected depth in the receiver shader.
+    const float biasFactor = 0.08f * nearZ * farZ / (farZ - nearZ);
+    constants.lightPosition = XMFLOAT4(light.x, light.y, light.z, biasFactor);
 
     auto* gpu = Renderer::GetDeviceContext();
     gpu->UpdateSubresource(m_constants.Get(), 0, nullptr, &constants, 0, 0);

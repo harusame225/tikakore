@@ -3335,26 +3335,31 @@ bool WallScene::bindActorShadows()
     m_actorShadows.add(playerPose.pos, bodyRadius * playerPose.scale.x,
         bodyRadius * playerPose.scale.z, playerPose.rot.y);
 
+    forEachStaticShadowCaster([&](const char* id, const SRT& pose) { m_actorShadows.addModel(id, pose); });
+    return m_actorShadows.bind();
+}
+
+void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, const SRT&)>& visit) const
+{
     SRT pose;
     for (size_t i = 0; i < m_followerCars.size(); ++i)
-        if (getFollowerDrawSRT(i, pose)) m_actorShadows.addModel("car001.x", pose);
+        if (getFollowerDrawSRT(i, pose)) visit("car001.x", pose);
     for (size_t i = 0; i < m_enemies.size(); ++i)
     {
         if (!m_enemies[i] || m_bossEnemyHealth[i] <= 0) continue;
         pose = m_enemies[i]->getSRT();
         pose.rot.y += m_enemies[i]->attackSpinAngle();
-        m_actorShadows.addModel(m_enemies[i]->meshId(), pose);
+        visit(m_enemies[i]->meshId(), pose);
     }
     for (const auto& chase : m_chaseEnemies)
-        if (chase && chase->isVisible()) m_actorShadows.addModel("car002.x", chase->getSRT());
+        if (chase && chase->isVisible()) visit("car002.x", chase->getSRT());
     for (const auto& item : m_collectibleItems)
     {
         if (!item || !item->getDrawSRT(pose)) continue;
         const char* id = item->getVisualType() == CollectibleItem::VisualType::DefeatedEnemy
             ? item->getDefeatedEnemyMeshId() : "man.fbx";
-        m_actorShadows.addModel(id, pose);
+        visit(id, pose);
     }
-    return m_actorShadows.bind();
 }
 
 void WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
@@ -3366,11 +3371,16 @@ void WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 			m_playerDepthShadow.create();
 	}
 	const SRT pose = m_player->getSRT();
-	const float height = m_playerModel.standingHeight() * m_playerModelScale * pose.scale.y;
-	if (*m_domeShadowReady && m_playerDepthShadow.render(light, pose.pos, height, [&]
+	if (*m_domeShadowReady && m_playerDepthShadow.render(light, m_field->sizeXZ(), [&]
 		{
 			m_playerDepthShader.SetGPU();
 			m_playerModel.draw(pose, m_playerModelScale);
+			forEachStaticShadowCaster([](const char* id, const SRT& actorPose)
+			{
+				Matrix4x4 world = actorPose.GetMatrix();
+				Renderer::SetWorldMatrix(&world);
+				MeshManager::getRenderer<CStaticMeshRenderer>(id)->DrawGeometryOnly();
+			});
 		}))
 	{
 		m_field->draw(m_domeFloorShader);

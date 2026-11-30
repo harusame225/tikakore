@@ -258,12 +258,19 @@ void testStageOnePlayer(Warp& renderer) {
     SRT pose;
     const Vector3 light(-620, 900, -420);
     const float scale = HumanActor::DEFAULT_MODEL_SCALE;
-    auto frame = [&](bool drawPlayer) {
+    auto frame = [&](bool drawPlayer, bool drawOtherCasters = false) {
         renderer.gpu->OMSetRenderTargets(1, renderer.target.GetAddressOf(), nullptr);
-        expect(map.render(light, pose.pos, player.standingHeight() * scale, [&] {
+        expect(map.render(light, Vector2(1000, 1000), [&] {
             if (drawPlayer) {
                 caster.SetGPU();
                 player.draw(pose, scale);
+            }
+            if (drawOtherCasters) {
+                caster.SetGPU();
+                renderer.gpu->IASetInputLayout(renderer.layout.Get());
+                renderer.constants(0, matrix(XMMatrixIdentity()));
+                for (float x : {-0.72f, -0.32f, 0.52f})
+                    renderer.quad(x - 0.04f, x + 0.04f, -0.04f, 0.04f, 12.0f);
             }
         }), "render player depth");
         ComPtr<ID3D11RenderTargetView> target;
@@ -295,6 +302,20 @@ void testStageOnePlayer(Warp& renderer) {
     expect(frame(false) == clean, "old depth survived the next frame");
     renderer.constants(7, Mask{});
     expect(frame(true)[32 * size + 33] == std::array<unsigned char, 4>{0,0,0,255}, "sealed floor mask lost");
+    Mask open;
+    open.dimensions[0] = open.dimensions[1] = 1;
+    renderer.constants(7, open);
+    renderer.constants(2, matrix(XMMatrixOrthographicLH(1000, 1000, 1, 1000)));
+    const auto playerOnly = frame(true);
+    const auto all = frame(true, true);
+    // World-space centers of three separated meshes, projected from the same dome lamp.
+    for (float x : {-360.0f, -160.0f, 260.0f}) {
+        const float t = (light.y + 0.2f) / (light.y - 12.0f);
+        const auto col = UINT((0.5f + (light.x + t * (x - light.x)) / 1000.0f) * size);
+        const auto row = UINT((0.5f - (light.z - t * light.z) / 1000.0f) * size);
+        expect(all[row * size + col][0] + 20 < playerOnly[row * size + col][0], "distant caster shadow missing");
+    }
+    expect(frame(true) == playerOnly, "removed actors left shadows on the floor");
 }
 
 void testScenePixels() {
