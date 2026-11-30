@@ -223,10 +223,11 @@ namespace {
     constexpr uint64_t CHASE_APPEARANCE_BLINK_INTERVAL_US = 100000; // 1区間0.1秒
     constexpr float CHASE_APPEARANCE_DIM_BRIGHTNESS = 0.15f; // 通常の15%の明るさ
 
-    void applySceneLighting(bool dim, const SceneLightingSettings& settings = SCENE_LIGHTING_SETTINGS)
+    void applySceneLighting(bool dim, const SceneLightingSettings& settings = SCENE_LIGHTING_SETTINGS,
+        float intensity = 1.0f)
     {
-        const float brightness = dim
-            ? std::clamp(CHASE_APPEARANCE_DIM_BRIGHTNESS, 0.0f, 1.0f) : 1.0f;
+        const float brightness = intensity * (dim
+            ? std::clamp(CHASE_APPEARANCE_DIM_BRIGHTNESS, 0.0f, 1.0f) : 1.0f);
         const auto scaleColor = [brightness](const Color& color)
         {
             return Color(color.R() * brightness, color.G() * brightness,
@@ -3393,7 +3394,7 @@ void WallScene::draw(uint64_t deltatime)
         const Vector3 direction = m_player->getSRT().pos - *dome;
         applySceneLighting(dim, { Vector4(direction.x, direction.y, direction.z, 0),
             Color(0.52f, 0.47f, 0.40f, 1), Color(0.24f, 0.25f, 0.27f, 1),
-            SCENE_LIGHTING_SETTINGS.backgroundColor });
+            SCENE_LIGHTING_SETTINGS.backgroundColor }, m_stageSettings.playerShadowDomeIntensity);
     }
     else applySceneLighting(dim);
 
@@ -5752,6 +5753,27 @@ void WallScene::drawPlayerSettings()
 		{
 			m_playerModelScale = DEFAULT_PLAYER_MODEL_SCALE;
 			m_requestedPlayerCollisionScale = 1.0f;
+		}
+
+		auto& dome = m_stageSettings.playerShadowDomePosition;
+		if (dome && ImGui::CollapsingHeader(utf8(u8"ドームライト")))
+		{
+			ImGui::PushItemWidth(190.0f);
+			ImGui::SliderFloat(utf8(u8"光量"), &m_stageSettings.playerShadowDomeIntensity,
+				0.0f, 3.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::SliderFloat(utf8(u8"位置 X"), &dome->x, -2000.0f, 2000.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::SliderFloat(utf8(u8"高さ Y"), &dome->y, 200.0f, 3000.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::SliderFloat(utf8(u8"位置 Z"), &dome->z, -2000.0f, 2000.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::PopItemWidth();
+			// 反転ステージで調整した場合も、元マップの初期値として転記できる。
+			const Vector3 original = reflectStagePosition(*dome, m_stageReflection);
+			ImGui::Text(utf8(u8"コード用座標 (%.0f, %.0f, %.0f)"), original.x, original.y, original.z);
+			if (ImGui::Button(utf8(u8"照明を初期値に戻す")))
+			{
+				const auto& defaults = m_stage->getSettings();
+				*dome = reflectStagePosition(*defaults.playerShadowDomePosition, m_stageReflection);
+				m_stageSettings.playerShadowDomeIntensity = defaults.playerShadowDomeIntensity;
+			}
 		}
 	}
 	ImGui::End();

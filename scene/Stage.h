@@ -117,6 +117,7 @@ struct StageSettings
     std::vector<PressureGateSettings> pressureGates{};
     std::vector<BoundaryWallSpan> boundaryWallSpans{}; // Empty uses the standard perimeter.
     std::optional<Vector3> playerShadowDomePosition{};
+    float playerShadowDomeIntensity{1.0f};
 };
 
 inline float stageAimSurfaceHeight(const StageSettings& settings,

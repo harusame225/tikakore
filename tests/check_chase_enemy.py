@@ -444,6 +444,12 @@ void appearanceLighting() {
         assert(chase.isAppearanceLightDim(interval)==expected);
         chase.advanceCycle(1);
     }
+    for (float intensity : {0.0f, 0.5f, 3.0f}) {
+        applySceneLighting(false, SCENE_LIGHTING_SETTINGS, intensity);
+        assert(near(Renderer::light.Diffuse.R(), SCENE_LIGHTING_SETTINGS.diffuseColor.R() * intensity));
+        assert(near(Renderer::light.Ambient.B(), SCENE_LIGHTING_SETTINGS.ambientColor.B() * intensity));
+        assert(Renderer::light.Diffuse.A() == 1 && Renderer::light.Ambient.A() == 1);
+    }
     assert(!chase.isAppearanceLightDim(0));
     chase.init();assert(chase.isAppearanceLightDim(interval));
     chase.advanceCycle(0);assert(chase.isAppearanceLightDim(interval));
