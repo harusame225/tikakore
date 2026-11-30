@@ -218,6 +218,7 @@
     <ClInclude Include="system\DirectWrite.h" />
     <ClInclude Include="system\dx11helper.h" />
     <ClInclude Include="system\ActorShadows.h" />
+    <ClInclude Include="system\PlayerDepthShadow.h" />
     <ClInclude Include="system\HumanActor.h" />
     <ClInclude Include="system\imgui\imconfig.h" />
     <ClInclude Include="system\imgui\imgui.h" />
@@ -303,6 +304,7 @@
     <ClCompile Include="system\DirectWrite.cpp" />
     <ClCompile Include="system\dx11helper.cpp" />
     <ClCompile Include="system\ActorShadows.cpp" />
+    <ClCompile Include="system\PlayerDepthShadow.cpp" />
     <ClCompile Include="system\HumanActor.cpp" />
     <ClCompile Include="system\imgui\imgui.cpp" />
     <ClCompile Include="system\imgui\imgui_demo.cpp" />
@@ -368,6 +370,10 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="shader\actorFloorPS.hlsl" />
+    <None Include="shader\domeFloorPS.hlsl" />
+    <None Include="shader\domeFloorVS.hlsl" />
+    <None Include="shader\playerDepthVS.hlsl" />
+    <None Include="shader\stageDome.hlsli" />
     <None Include="shader\actorFloorVS.hlsl" />
     <None Include="shader\actorPropsPS.hlsl" />
     <None Include="shader\actorPropsVS.hlsl" />

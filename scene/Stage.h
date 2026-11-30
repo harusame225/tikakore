@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include <vector>
+#include <optional>
 #include <algorithm>
 #include <cmath>
 #include "../system/FloorIntro.h"
@@ -115,6 +116,7 @@ struct StageSettings
     std::vector<BridgePuzzleSettings> bridgePuzzles{};
     std::vector<PressureGateSettings> pressureGates{};
     std::vector<BoundaryWallSpan> boundaryWallSpans{}; // Empty uses the standard perimeter.
+    std::optional<Vector3> playerShadowDomePosition{};
 };
 
 inline float stageAimSurfaceHeight(const StageSettings& settings,
@@ -166,6 +168,8 @@ inline Vector3 reflectStagePosition(Vector3 position, StageReflection reflection
 inline StageSettings reflectStageSettings(StageSettings settings, StageReflection reflection)
 {
     settings.playerStartPosition = reflectStagePosition(settings.playerStartPosition, reflection);
+    if (settings.playerShadowDomePosition)
+        settings.playerShadowDomePosition = reflectStagePosition(*settings.playerShadowDomePosition, reflection);
     settings.exitPosition = reflectStagePosition(settings.exitPosition, reflection);
     const bool singleAxis = reflection == StageReflection::LeftRight ||
         reflection == StageReflection::UpDown;

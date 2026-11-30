@@ -9,7 +9,7 @@ using Microsoft::WRL::ComPtr;
 
 class CShader : NonCopyable{
 public:
-	void Create(std::string vs, std::string ps, std::string gs = "");
+	bool Create(std::string vs, std::string ps, std::string gs = "");
 	void SetGPU();
 private:
 	ComPtr<ID3D11VertexShader> m_pVertexShader;		// 頂点シェーダー

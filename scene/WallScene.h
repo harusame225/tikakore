@@ -16,6 +16,7 @@
 #include "../system/DeliveryRewardNotice.h"
 #include "../system/HumanActor.h"
 #include "../system/ActorShadows.h"
+#include "../system/PlayerDepthShadow.h"
 #include "../gameobject/player.h"
 #include "../gameobject/field.h"
 #include "../gameobject/wall.h"
@@ -178,6 +179,11 @@ private:
     bool bindActorShadows();
     ActorShadows m_actorShadows;
     CShader m_actorFloorShader;
+    PlayerDepthShadow m_playerDepthShadow;
+    CShader m_playerDepthShader;
+    CShader m_domeFloorShader;
+    std::optional<bool> m_domeShadowReady;
+    void drawDomeFloor(const Vector3& light, uint64_t deltatime);
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
