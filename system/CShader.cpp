@@ -2,7 +2,7 @@
 #include	"dx11helper.h"
 #include	"renderer.h"
 
-void CShader::Create(std::string vs, std::string ps, std::string gs)
+bool CShader::Create(std::string vs, std::string ps, std::string gs)
 {
 
 	// 頂点データの定義
@@ -41,19 +41,23 @@ void CShader::Create(std::string vs, std::string ps, std::string gs)
 			&m_pVertexLayout);
 	if (!sts) {
 		MessageBoxA(nullptr, "CreateVertexShader error", "error", MB_OK);
-		return;
+		return false;
 	}
 
 	// ピクセルシェーダーを生成
-	sts = CreatePixelShader(			// ピクセルシェーダーオブジェクトを生成
-		device,							// デバイスオブジェクト
-		ps.c_str(),
-		"main",
-		"ps_5_0",
-		&m_pPixelShader);
-	if (!sts) {
-		MessageBoxA(nullptr, "CreatePixelShader error", "error", MB_OK);
-		return;
+	if (ps.empty()) {
+		m_pPixelShader.Reset(); // Depth-only pass.
+	} else {
+		sts = CreatePixelShader(			// ピクセルシェーダーオブジェクトを生成
+			device,							// デバイスオブジェクト
+			ps.c_str(),
+			"main",
+			"ps_5_0",
+			&m_pPixelShader);
+		if (!sts) {
+			MessageBoxA(nullptr, "CreatePixelShader error", "error", MB_OK);
+			return false;
+		}
 	}
 
 	if (gs != "") {
@@ -66,11 +70,11 @@ void CShader::Create(std::string vs, std::string ps, std::string gs)
 			&m_pGeometryShader);
 		if (!sts) {
 			MessageBoxA(nullptr, "CreateGeometryShader error", "error", MB_OK);
-			return;
+			return false;
 		}
 	}
 
-	return;
+	return true;
 }
 
 void CShader::SetGPU() {

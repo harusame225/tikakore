@@ -222,6 +222,9 @@
     <ClInclude Include="system\ActorShadows.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\PlayerDepthShadow.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\HumanActor.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -455,6 +458,9 @@
     <ClCompile Include="system\ActorShadows.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
+    <ClCompile Include="system\PlayerDepthShadow.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
     <ClCompile Include="system\HumanActor.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
@@ -580,6 +586,10 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="shader\actorFloorPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\domeFloorPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\domeFloorVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\playerDepthVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\stageDome.hlsli"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorFloorVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorPropsPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorPropsVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>

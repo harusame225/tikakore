@@ -2,6 +2,9 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include "../system/ActorShadows.h"
+#include "../system/PlayerDepthShadow.h"
+#include "../system/CShader.h"
+#include "../system/HumanActor.h"
 #include <wrl/client.h>
 #include <array>
 #include <cstdio>
@@ -22,6 +25,14 @@ void Renderer::Init() {
     const HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0,
         D3D11_SDK_VERSION, &m_Device, nullptr, &m_DeviceContext);
     if (FAILED(hr)) throw std::runtime_error("create WARP device");
+}
+
+// HumanActor uses the engine's transposed world transform in vertex slot 0.
+void Renderer::SetWorldMatrix(Matrix4x4* world) {
+    ComPtr<ID3D11Buffer> buffer;
+    m_DeviceContext->VSGetConstantBuffers(0, 1, &buffer);
+    const auto transposed = world->Transpose();
+    m_DeviceContext->UpdateSubresource(buffer.Get(), 0, nullptr, &transposed, 0, 0);
 }
 
 namespace {
@@ -177,7 +188,7 @@ struct Warp {
         static_assert(sizeof(T) % 16 == 0);
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth = sizeof(T);
-        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.Usage = slot == 0 ? D3D11_USAGE_DEFAULT : D3D11_USAGE_IMMUTABLE;
         desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         D3D11_SUBRESOURCE_DATA init{&value, 0, 0};
         ComPtr<ID3D11Buffer> b;
@@ -221,6 +232,70 @@ struct Warp {
         return frame;
     }
 };
+
+void testStageOnePlayer(Warp& renderer) {
+    PlayerDepthShadow map;
+    expect(map.create(), "create player depth target");
+    compile(L"shader/playerDepthVS.hlsl", "vs_5_0");
+    CShader caster;
+    expect(caster.Create("shader/playerDepthVS.hlsl", ""), "player depth-only shader");
+    auto vs = compile(L"shader/domeFloorVS.hlsl", "vs_5_0");
+    auto ps = compile(L"shader/domeFloorPS.hlsl", "ps_5_0");
+    ComPtr<ID3D11VertexShader> floorVS;
+    ComPtr<ID3D11PixelShader> floorPS;
+    check(renderer.device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &floorVS), "dome VS");
+    check(renderer.device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &floorPS), "dome PS");
+    Light lighting;
+    lighting.diffuse = {0.52f, 0.47f, 0.40f, 1};
+    lighting.ambient = {0.24f, 0.25f, 0.27f, 1};
+    renderer.constants(4, lighting);
+    renderer.constants(2, matrix(XMMatrixOrthographicLH(110, 110, 1, 1000)));
+
+    // Use the gameplay mesh, animation clips, input layout and debug-menu default scale.
+    HumanActor player;
+    player.init();
+    player.reset();
+    SRT pose;
+    const Vector3 light(-620, 900, -420);
+    const float scale = HumanActor::DEFAULT_MODEL_SCALE;
+    auto frame = [&](bool drawPlayer) {
+        renderer.gpu->OMSetRenderTargets(1, renderer.target.GetAddressOf(), nullptr);
+        expect(map.render(light, pose.pos, player.standingHeight() * scale, [&] {
+            if (drawPlayer) {
+                caster.SetGPU();
+                player.draw(pose, scale);
+            }
+        }), "render player depth");
+        ComPtr<ID3D11RenderTargetView> target;
+        renderer.gpu->OMGetRenderTargets(1, &target, nullptr);
+        expect(target.Get() == renderer.target.Get(), "main color target was not restored");
+        renderer.gpu->IASetInputLayout(renderer.layout.Get());
+        renderer.constants(0, matrix(XMMatrixIdentity()));
+        renderer.constants(3, Material{});
+        auto pixels = renderer.draw(floorVS.Get(), floorPS.Get());
+        PlayerDepthShadow::unbindFloor();
+        return pixels;
+    };
+    const auto clean = frame(false);
+    const auto idle = frame(true);
+    size_t shaded = 0;
+    for (size_t i = 0; i < clean.size(); ++i) {
+        expect(clean[i][0] > 80 && idle[i][0] > 20, "dome fill missing or viewport leaked");
+        if (idle[i][0] + 15 < clean[i][0]) ++shaded;
+    }
+    expect(shaded > 25 && shaded < clean.size() / 5, "missing or oversized player silhouette");
+    expect(idle[0] == clean[0] && idle.back() == clean.back(), "shadow escaped its projection");
+
+    player.beginThrow();
+    for (int i = 0; i < 7; ++i) player.update(16667, 0, 0.7f);
+    expect(frame(true) != idle, "right-hand throw did not change the shadow");
+    pose.pos.x = -35;
+    const auto moved = frame(true);
+    expect(moved != idle && moved[32 * size + 33] == clean[32 * size + 33], "shadow did not follow the player");
+    expect(frame(false) == clean, "old depth survived the next frame");
+    renderer.constants(7, Mask{});
+    expect(frame(true)[32 * size + 33] == std::array<unsigned char, 4>{0,0,0,255}, "sealed floor mask lost");
+}
 
 void testScenePixels() {
     Warp renderer;
@@ -288,12 +363,13 @@ void testScenePixels() {
     renderer.constants(7, open);
     expect(floor() == clean, "hidden caster left a shadow");
     ActorShadows::unbind();
+    testStageOnePlayer(renderer);
 }
 }
 int main() {
     try {
         testScenePixels();
-        std::puts("Actor contact shadow pixel checks passed.");
+        std::puts("Contact shadows and stage 1 animated player depth pixels passed.");
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
         return 1;

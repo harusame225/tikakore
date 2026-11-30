@@ -223,7 +223,7 @@ namespace {
     constexpr uint64_t CHASE_APPEARANCE_BLINK_INTERVAL_US = 100000; // 1区間0.1秒
     constexpr float CHASE_APPEARANCE_DIM_BRIGHTNESS = 0.15f; // 通常の15%の明るさ
 
-    void applySceneLighting(bool dim)
+    void applySceneLighting(bool dim, const SceneLightingSettings& settings = SCENE_LIGHTING_SETTINGS)
     {
         const float brightness = dim
             ? std::clamp(CHASE_APPEARANCE_DIM_BRIGHTNESS, 0.0f, 1.0f) : 1.0f;
@@ -235,10 +235,10 @@ namespace {
         LIGHT light{};
         // Enable=falseではライティング自体が無効になるので、光量を下げる。
         light.Enable = true;
-        light.Direction = SCENE_LIGHTING_SETTINGS.direction;
+        light.Direction = settings.direction;
         light.Direction.Normalize();
-        light.Diffuse = scaleColor(SCENE_LIGHTING_SETTINGS.diffuseColor);
-        light.Ambient = scaleColor(SCENE_LIGHTING_SETTINGS.ambientColor);
+        light.Diffuse = scaleColor(settings.diffuseColor);
+        light.Ambient = scaleColor(settings.ambientColor);
         Renderer::SetLight(light);
     }
 
@@ -3356,6 +3356,28 @@ bool WallScene::bindActorShadows()
     return m_actorShadows.bind();
 }
 
+void WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
+{
+	if (!m_domeShadowReady.has_value())
+	{
+		m_domeShadowReady = m_playerDepthShader.Create("shader/playerDepthVS.hlsl", "") &&
+			m_domeFloorShader.Create("shader/domeFloorVS.hlsl", "shader/domeFloorPS.hlsl") &&
+			m_playerDepthShadow.create();
+	}
+	const SRT pose = m_player->getSRT();
+	const float height = m_playerModel.standingHeight() * m_playerModelScale * pose.scale.y;
+	if (*m_domeShadowReady && m_playerDepthShadow.render(light, pose.pos, height, [&]
+		{
+			m_playerDepthShader.SetGPU();
+			m_playerModel.draw(pose, m_playerModelScale);
+		}))
+	{
+		m_field->draw(m_domeFloorShader);
+		PlayerDepthShadow::unbindFloor();
+	}
+	else m_field->draw(deltatime);
+}
+
 void WallScene::draw(uint64_t deltatime)
 {
     // 開始演出や階層移動の確認では通常光に戻す。
@@ -3365,7 +3387,15 @@ void WallScene::draw(uint64_t deltatime)
             {
                 return chaseEnemy->isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US);
             });
-    applySceneLighting(dim);
+    const auto& dome = m_stageSettings.playerShadowDomePosition;
+    if (dome)
+    {
+        const Vector3 direction = m_player->getSRT().pos - *dome;
+        applySceneLighting(dim, { Vector4(direction.x, direction.y, direction.z, 0),
+            Color(0.52f, 0.47f, 0.40f, 1), Color(0.24f, 0.25f, 0.27f, 1),
+            SCENE_LIGHTING_SETTINGS.backgroundColor });
+    }
+    else applySceneLighting(dim);
 
 	m_camera.Draw();
 
@@ -3396,7 +3426,8 @@ void WallScene::draw(uint64_t deltatime)
 	const float outsideFloorSize = std::max(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z) + Camera::getSettings().farPlane * 2.0f;
 	PlaneDrawerDraw(Vector3(PI * 0.5f, 0.0f, 0.0f), outsideFloorSize, outsideFloorSize,
 		SCENE_LIGHTING_SETTINGS.backgroundColor, 0.0f, -1.0f, 0.0f);
-	if (bindActorShadows()) m_field->draw(m_actorFloorShader);
+	if (dome) drawDomeFloor(*dome, deltatime);
+	else if (bindActorShadows()) m_field->draw(m_actorFloorShader);
 	else m_field->draw(deltatime);
 	drawStageExit();
 
