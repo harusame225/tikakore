@@ -19,6 +19,9 @@ float4 main(in PS_IN input) : SV_Target
     }
 
     // One 40-world-unit tile, shared by the base floor, raised floors and title.
-    return float4(g_Texture.Sample(g_SamplerState, input.TexCoord / 4.0).rgb * input.Diffuse.rgb,
-        input.Diffuse.a);
+    float3 texel = g_Texture.Sample(g_SamplerState, input.TexCoord / 4.0).rgb;
+    // Blend toward warm beige before lighting, keeping the stone pattern visible.
+    const float FLOOR_LIGHTEN_AMOUNT = 0.18;
+    float3 paleBrown = lerp(texel, float3(0.95, 0.86, 0.74), FLOOR_LIGHTEN_AMOUNT);
+    return float4(paleBrown * input.Diffuse.rgb, input.Diffuse.a);
 }
