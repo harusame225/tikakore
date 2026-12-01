@@ -124,7 +124,7 @@ struct StageSettings
 
     // プレイヤーの周囲に置くスポットライト。位置はマップ反転前のワールド座標。
     float playerSpotRadius{70.0f};
-    float playerSpotIntensity{0.7f};
+    float playerSpotIntensity{0.5f};
 };
 
 inline float stageAimSurfaceHeight(const StageSettings& settings,
