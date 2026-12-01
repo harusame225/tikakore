@@ -3466,7 +3466,6 @@ void WallScene::draw(uint64_t deltatime)
 	if (spotActive) m_playerSpotShader.SetGPU();
 	else ShaderManager::Get<CShader>("Shader3D")->SetGPU();
 	m_playerModel.draw(m_player->getSRT(), m_playerModelScale);
-	if (spotActive) PlayerDepthShadow::unbindSpot();
 
 
 	// 生存中の大型敵だけを描画する。体力0の敵は同じ見た目の収集アイテムへ切り替わる。
@@ -3690,6 +3689,7 @@ void WallScene::draw(uint64_t deltatime)
         }
 	}
     drawStagePuzzles();
+    if (spotActive) PlayerDepthShadow::unbindSpot();
     ActorShadows::unbind();
 
 	drawDebugOverlays();
@@ -4887,8 +4887,8 @@ void WallScene::init()
 	// シェーダを生成
 	std::unique_ptr<CShader> shader = std::make_unique<CShader>();
 	shader->Create(
-		"shader/vertexLightingVS.hlsl",
-		"shader/vertexLightingPS.hlsl");
+		"shader/spotActorVS.hlsl",
+		"shader/spotActorPS.hlsl");
 	ShaderManager::Register<CShader>("Shader3D", std::move(shader));
 
 	m_actorFloorShader.Create("shader/actorFloorVS.hlsl", "shader/actorFloorPS.hlsl");

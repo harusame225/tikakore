@@ -382,6 +382,9 @@
     <None Include="shader\stageDome.hlsli" />
     <None Include="shader\playerSpot.hlsli" />
     <None Include="shader\playerSpotVS.hlsl" />
+    <None Include="shader\spotActorVS.hlsl" />
+    <None Include="shader\spotActorPS.hlsl" />
+    <None Include="shader\spotSurface.hlsli" />
     <None Include="shader\actorFloorVS.hlsl" />
     <None Include="shader\actorPropsPS.hlsl" />
     <None Include="shader\actorPropsVS.hlsl" />
