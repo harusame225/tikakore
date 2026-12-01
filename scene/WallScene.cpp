@@ -3651,6 +3651,14 @@ void WallScene::draw(uint64_t deltatime)
 			drawStageModel(SHUTTER_MODEL, wallData);
 			continue;
 		}
+        if (m_stageNumber == 6)
+        {
+            // field::draw lowers the floor by 0.2. Bury the wall's lower edge
+            // beneath that surface while keeping its top and footprint fixed.
+            constexpr float FLOOR_OVERLAP = 0.5f;
+            wallData.pos.y -= FLOOR_OVERLAP * 0.5f;
+            wallData.height += FLOOR_OVERLAP;
+        }
 		if (breakable)
 			drawRockWall(wallData, MAP_BREAKABLE_WALL_COLOR, m_stageFloor, m_playerRespawnPosition,
 				m_wallModelMaterial);
