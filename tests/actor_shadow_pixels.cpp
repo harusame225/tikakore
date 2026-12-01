@@ -90,11 +90,11 @@ struct Warp {
     ComPtr<ID3D11DeviceContext> gpu;
     ComPtr<ID3D11Texture2D> color, readback;
     ComPtr<ID3D11RenderTargetView> target;
-    ComPtr<ID3D11ShaderResourceView> atlas, mask;
+    ComPtr<ID3D11ShaderResourceView> atlas, floorTexture, mask;
     ComPtr<ID3D11SamplerState> surfaceSampler;
     ComPtr<ID3D11RasterizerState> raster;
     ComPtr<ID3D11InputLayout> layout;
-    ComPtr<ID3D11VertexShader> originalVS, litVS, propsVS;
+    ComPtr<ID3D11VertexShader> originalVS, litVS, propsVS, wallVS;
     ComPtr<ID3D11PixelShader> titlePS, floorPS, rockPS, propsPS;
 
     Warp() {
@@ -122,6 +122,7 @@ struct Warp {
         };
         vertexShader(L"shader/actorFloorVS.hlsl", litVS);
         vertexShader(L"shader/actorPropsVS.hlsl", propsVS);
+        vertexShader(L"shader/domeFloorVS.hlsl", wallVS);
         pixelShader(L"shader/caveFloorPS.hlsl", titlePS);
         pixelShader(L"shader/actorFloorPS.hlsl", floorPS);
         pixelShader(L"shader/actorWallPS.hlsl", rockPS);
@@ -159,6 +160,10 @@ struct Warp {
         auto* image = stbi_load("assets/model/kenney-cave/Textures/colormap.png", &w, &h, &n, 4);
         expect(image != nullptr, "load game cave atlas");
         atlas = texture(w, h, DXGI_FORMAT_R8G8B8A8_UNORM, image, w * 4);
+        stbi_image_free(image);
+        image = stbi_load("assets/model/kenney-cave/Textures/floor-detail-a.png", &w, &h, &n, 4);
+        expect(image != nullptr, "load supplied detailed floor texture");
+        floorTexture = texture(w, h, DXGI_FORMAT_R8G8B8A8_UNORM, image, w * 4);
         stbi_image_free(image);
         const unsigned char cells[]{0, 255, 0, 255};
         mask = texture(2, 2, DXGI_FORMAT_R8_UNORM, cells, 2);
@@ -219,6 +224,8 @@ struct Warp {
         const float clear[]{1, 0, 1, 1};
         gpu->OMSetRenderTargets(1, target.GetAddressOf(), nullptr);
         gpu->ClearRenderTargetView(target.Get(), clear);
+        auto* texture = (ps == rockPS.Get() || ps == propsPS.Get()) ? atlas.Get() : floorTexture.Get();
+        gpu->PSSetShaderResources(0, 1, &texture);
         gpu->VSSetShader(vs, nullptr, 0);
         gpu->PSSetShader(ps, nullptr, 0);
         quad(-1, 1, -1, 1, -0.2f, rock);
@@ -360,11 +367,12 @@ void testSoftShadow(Warp& renderer) {
     for (UINT x = 0; x < size; ++x) {
         const auto i = size / 2 * size + x;
         const int darkening = int(clean[i][0]) - int(soft[i][0]);
-        if (darkening > 8 && darkening < 85) ++transitionPixels;
+        const float coverage = darkening / (clean[i][0] * 0.75f);
+        if (coverage > 0.08f && coverage < 0.72f) ++transitionPixels;
     }
     std::printf("Soft shadow edge has %u intermediate pixels\n", transitionPixels);
     expect(transitionPixels >= 6, "shadow edge has no soft transition");
-    expect(soft[size / 2 * size + size / 2][0] + 95 < clean[size / 2 * size + size / 2][0],
+    expect(soft[size / 2 * size + size / 2][0] + 65 < clean[size / 2 * size + size / 2][0],
         "filter washed out the shadow center");
     expect(soft[0] == clean[0] && soft.back() == clean.back(), "softness spread over the entire floor");
     expect(frame(true, 0.25f) != soft, "subtexel movement did not update the soft edge");
@@ -451,7 +459,7 @@ void testTitleGlyph(Warp& renderer) {
     const auto flat = frame();
     size_t ink = 0;
     for (size_t i = 0; i < floor.size(); ++i) {
-        expect(floor[i][0] > 45 && floor[i][0] < 80, "title floor lost its dark gray");
+        expect(floor[i][0] > 40 && floor[i][0] < 80 && floor[i][0] > floor[i][1], "title floor lost its brown tile");
         if (flat[i][0] + 12 < floor[i][0]) ++ink;
     }
     std::printf("Projected glyph has %zu shaded pixels\n", ink);
@@ -475,8 +483,8 @@ void testScenePixels() {
     renderer.constants(7, open);
     const auto title = renderer.draw(renderer.originalVS.Get(), renderer.titlePS.Get());
     for (auto pixel : title)
-        expect(pixel[0] >= 56 && pixel[0] <= 69 && pixel[0] == pixel[1] && pixel[1] == pixel[2] && pixel[3] == 255,
-            "title floor must be dark gray");
+        expect(pixel[0] >= 40 && pixel[0] <= 75 && pixel[0] > pixel[1] && pixel[1] > pixel[2] && pixel[3] == 255,
+            "title floor must use the brown detailed tile");
 
     ActorShadows shadows;
     std::vector<VERTEX_3D> vertices(2);
@@ -520,9 +528,9 @@ void testScenePixels() {
     expect(floor()[middle] == std::array<unsigned char, 4>{0,0,0,255}, "restricted floor changed color");
     for (auto* shader : {renderer.rockPS.Get(), renderer.propsPS.Get()}) {
         ActorShadows::unbind();
-        const auto before = renderer.draw(renderer.propsVS.Get(), shader, true);
+        const auto before = renderer.draw(shader == renderer.rockPS.Get() ? renderer.wallVS.Get() : renderer.propsVS.Get(), shader, true);
         bindCar();
-        const auto after = renderer.draw(renderer.propsVS.Get(), shader, true);
+        const auto after = renderer.draw(shader == renderer.rockPS.Get() ? renderer.wallVS.Get() : renderer.propsVS.Get(), shader, true);
         expect(after[middle][0] < before[middle][0] && after[0] == before[0],
             "stage surface did not receive the local shadow");
     }

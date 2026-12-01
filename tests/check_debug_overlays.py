@@ -195,7 +195,7 @@ struct StageFloorMask {
     bool restrictPositiveZ{};
     bool isRestricted(TransportNavigation::Point point) const { return restrictPositiveZ && point.z > 0; }
 };
-enum StageModel { ROCK_WALL_MODEL, SHUTTER_MODEL, STONE_WALL_MODEL };
+enum StageModel { ROCK_WALL_MODEL, SHUTTER_MODEL, TEXTURED_WALL_MODEL };
 std::vector<std::pair<StageModel, WallData>> stageModels;
 void drawStageModel(StageModel model, const WallData& data, CMaterial* material = nullptr) {
     stageModels.emplace_back(model, data);
@@ -371,7 +371,7 @@ int main() {
     stageModels.clear();
     scene.m_stageSettings.fixedWalls = {{false}, {true}};
     scene.drawWallModels();
-    assert(stageModels.size() == 2 && stageModels[0].first == STONE_WALL_MODEL && stageModels[1].first == ROCK_WALL_MODEL);
+    assert(stageModels.size() == 3 && stageModels[0].first == TEXTURED_WALL_MODEL && stageModels[1].first == TEXTURED_WALL_MODEL && stageModels[2].first == ROCK_WALL_MODEL);
     scene.m_stageSettings.fixedWalls.clear();
 
     click(scene, "フォロワー/2/object/当たり判定");
@@ -448,20 +448,20 @@ int main() {
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.75f));
     assert(near(wallsDrawn[2].r, 0.55f));
-    assert(stageModels.size() == 1 && stageModels[0].first == ROCK_WALL_MODEL);
+    assert(stageModels.size() == 3 && stageModels[0].first == TEXTURED_WALL_MODEL && stageModels[1].first == TEXTURED_WALL_MODEL && stageModels[2].first == ROCK_WALL_MODEL);
     stageModels.clear();
     scene.m_walls[2]->width = 200.0f;
     scene.m_stageFloor.restrictPositiveZ = true;
     scene.m_stageSettings.pressureGates.push_back({1});
     scene.drawWallModels();
-    assert(stageModels.size() == 3 && stageModels[0].first == SHUTTER_MODEL);
-    assert(stageModels[1].first == ROCK_WALL_MODEL && stageModels[2].first == ROCK_WALL_MODEL);
-    assert(near(stageModels[1].second.width, 100.0f) && near(stageModels[1].second.rot.y, PI));
-    assert(near(stageModels[2].second.pos.x - stageModels[1].second.pos.x, 100.0f));
+    assert(stageModels.size() == 4 && stageModels[0].first == TEXTURED_WALL_MODEL && stageModels[1].first == SHUTTER_MODEL);
+    assert(stageModels[2].first == ROCK_WALL_MODEL && stageModels[3].first == ROCK_WALL_MODEL);
+    assert(near(stageModels[2].second.width, 100.0f) && near(stageModels[2].second.rot.y, PI));
+    assert(near(stageModels[3].second.pos.x - stageModels[2].second.pos.x, 100.0f));
     stageModels.clear();
     scene.m_walls[1]->height = 0;
     scene.drawWallModels();
-    assert(stageModels.size() == 2);
+    assert(stageModels.size() == 3);
     assert(std::none_of(stageModels.begin(), stageModels.end(), [](const auto& draw) {
         return draw.first == SHUTTER_MODEL;
     }));
@@ -479,7 +479,7 @@ int main() {
     assert(wallShapes.empty());
     stageModels.clear();
     scene.drawWallModels();
-    assert(stageModels.empty());
+    assert(stageModels.size() == 1 && stageModels[0].first == TEXTURED_WALL_MODEL);
     std::cout << "Debug overlays passed: default aiming guides, per-object and group controls, active ranges and wall coloring.\n";
 }
 '''

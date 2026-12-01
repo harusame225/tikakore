@@ -67,7 +67,7 @@ void field::init() {
 	m_Material.Create(mtrl);
 
 	// テクスチャロード
-	bool sts = m_Texture.Load("assets/model/kenney-cave/Textures/colormap.png");
+	bool sts = m_Texture.Load("assets/model/kenney-cave/Textures/floor-detail-a.png");
 	assert(sts == true);
 
 	m_planemesh.Init(m_divx, m_divz, 

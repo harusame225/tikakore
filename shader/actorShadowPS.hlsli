@@ -1,8 +1,7 @@
 Buffer<float4> Footprints : register(t3);
 
-float4 main(PS_IN input, float3 world : TEXCOORD1) : SV_Target
+float4 shadeActorShadow(float4 color, float3 world)
 {
-    float4 color = surfaceColor(input);
     const float4 grid = Footprints.Load(0);
     if (grid.w == 0.0) return color;
     const int2 cell = clamp(int2(floor(world.xz * grid.x + grid.y)), 0, int(grid.z) - 1);
@@ -23,3 +22,11 @@ float4 main(PS_IN input, float3 world : TEXCOORD1) : SV_Target
     }
     return float4(color.rgb * (1.0 - opacity), color.a);
 }
+
+
+#ifndef ACTOR_SHADOW_FUNCTION_ONLY
+float4 main(PS_IN input, float3 world : TEXCOORD1) : SV_Target
+{
+    return shadeActorShadow(surfaceColor(input), world);
+}
+#endif

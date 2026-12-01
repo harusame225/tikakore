@@ -311,8 +311,7 @@ namespace {
 	const StageModel ROCK_WALL_MODEL{ "template-wall-top.obj", { 0, 2.25f, 0.563623f }, { 4, 4.5f, 1.127246f } };
 	const StageModel BRIDGE_MODEL{ "template-floor-layer.obj", { 0, 0.25f, 0 }, { 4.023742f, 0.5f, 4 } };
 
-	constexpr char STONE_WALL_DIRECTORY[] = "assets/model/stone-wall";
-	const StageModel STONE_WALL_MODEL{ "stone-wall.obj", { 0, 0, 0 }, { 76, 54, 20 } };
+	const StageModel TEXTURED_WALL_MODEL{ "floor-textured-wall.obj", { 0, 0, 0 }, { 1, 1, 1 } };
 
 	std::array<Load3DInfo, 10> g_loadmodel =
 	{
@@ -338,7 +337,7 @@ namespace {
 				"assets/model/man/man.fbx",		// 収集アイテム用の人型モデル
 				"assets/model/man/"),				// テクスチャのパス
 
-			Load3DInfo(STONE_WALL_MODEL.id, std::string(STONE_WALL_DIRECTORY) + "/" + STONE_WALL_MODEL.id, STONE_WALL_DIRECTORY),
+			Load3DInfo(TEXTURED_WALL_MODEL.id, std::string(CAVE_MODEL_DIRECTORY) + "/" + TEXTURED_WALL_MODEL.id, CAVE_MODEL_DIRECTORY),
 			Load3DInfo(SWITCH_MODEL.id, std::string(FACTORY_MODEL_DIRECTORY) + "/" + SWITCH_MODEL.id, FACTORY_MODEL_DIRECTORY),
 			Load3DInfo(SHUTTER_MODEL.id, std::string(FACTORY_MODEL_DIRECTORY) + "/" + SHUTTER_MODEL.id, FACTORY_MODEL_DIRECTORY),
 			Load3DInfo(ROCK_WALL_MODEL.id, std::string(CAVE_MODEL_DIRECTORY) + "/" + ROCK_WALL_MODEL.id, CAVE_MODEL_DIRECTORY),
@@ -3652,19 +3651,16 @@ void WallScene::draw(uint64_t deltatime)
 			drawStageModel(SHUTTER_MODEL, wallData);
 			continue;
 		}
-		const int fixedSlot = wallIndex - BOUNDARY_WALL_COUNT;
-		if (fixedSlot >= 0 && static_cast<size_t>(fixedSlot) < m_stageSettings.fixedWalls.size() &&
-			m_stageSettings.fixedWalls[fixedSlot].stoneTexture && !highlight)
-		{
-			ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-			drawStageModel(STONE_WALL_MODEL, wallData);
-			continue;
-		}
 		if (breakable)
 			drawRockWall(wallData, MAP_BREAKABLE_WALL_COLOR, m_stageFloor, m_playerRespawnPosition,
 				m_wallModelMaterial);
 		else
-			drawSolidWall(wallData, highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
+        {
+            ShaderManager::Get<CShader>("ShaderStageWall")->SetGPU();
+            m_wallModelMaterial.SetDiffuse(highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
+            m_wallModelMaterial.Update();
+            drawStageModel(TEXTURED_WALL_MODEL, wallData, &m_wallModelMaterial);
+        }
 	}
     drawStagePuzzles();
     ActorShadows::unbind();
@@ -4874,7 +4870,7 @@ void WallScene::init()
 	ShaderManager::Register<CShader>("ShaderStageProps", std::move(propShader));
 
 	auto wallShader = std::make_unique<CShader>();
-	wallShader->Create("shader/actorPropsVS.hlsl", "shader/actorWallPS.hlsl");
+	wallShader->Create("shader/domeFloorVS.hlsl", "shader/actorWallPS.hlsl");
 	ShaderManager::Register<CShader>("ShaderStageWall", std::move(wallShader));
 	MATERIAL wallMaterial{};
 	wallMaterial.Diffuse = MAP_FIXED_WALL_COLOR;
