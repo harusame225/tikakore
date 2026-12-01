@@ -162,6 +162,12 @@
     <ClInclude Include="system\DirectWrite.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\CaramelGlyphs.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
+    <ClInclude Include="system\CaramelFont.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\dx11helper.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -498,6 +504,9 @@
       <Filter>ソース ファイル</Filter>
     </ClCompile>
     <ClCompile Include="system\DirectWrite.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="system\CaramelFont.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="scene\TitleScene.cpp">

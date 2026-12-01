@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "CommonTypes.h"
+#include "CaramelFont.h"
 #include <dcommon.h>
 #include <SimpleMath.h>
 #include <d2d1helper.h>
@@ -36,6 +37,7 @@ namespace FontList
     {
         MelodyLine = 0,
         Google,
+        CaramelHop,
     };
 
     inline constexpr FontName GameFont = FontName::Google; // タイトル・HUD・リザルトで使うフォント
@@ -228,6 +230,8 @@ public:
 
 private:
     HRESULT CreateTextFormat();
+    HRESULT DrawTextOnTarget(ID2D1RenderTarget* target, const std::wstring& text,
+        D2D1_RECT_F rect, ID2D1SolidColorBrush* brush, D2D1_DRAW_TEXT_OPTIONS options) const;
     HRESULT CreateBrushes();
     HRESULT CreateTextLayoutIfNeeded(const std::wstring& text);
     HRESULT DrawCurrentTextLayout(D2D1_POINT_2F pos, D2D1_DRAW_TEXT_OPTIONS options, bool shadow);
@@ -248,6 +252,8 @@ private:
     Microsoft::WRL::ComPtr<IDXGISurface>          m_backBuffer;
     Microsoft::WRL::ComPtr<CustomFontCollectionLoader> m_fontCollectionLoader;
 
+    CaramelFont m_caramelFont;
+    bool m_caramelReady{};
     FontData m_setting;
     std::vector<std::wstring> m_fontNames;
     std::vector<Microsoft::WRL::ComPtr<IDWriteFontFile>> m_fontFiles;

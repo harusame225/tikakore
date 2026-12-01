@@ -173,7 +173,7 @@ namespace D2D1 {
     inline Rect RectF(float left, float top, float right, float bottom) { return {left, top, right, bottom}; }
     struct ColorF { enum Enum { White }; ColorF(Enum) {} };
 }
-namespace FontList { enum class FontName { Google }; constexpr auto GameFont = FontName::Google; }
+namespace FontList { enum class FontName { Google, CaramelHop }; constexpr auto GameFont = FontName::Google; }
 constexpr int DWRITE_FONT_WEIGHT_BOLD = 700, DWRITE_TEXT_ALIGNMENT_CENTER = 2;
 constexpr int DWRITE_TEXT_ALIGNMENT_TRAILING = 1;
 constexpr int DWRITE_PARAGRAPH_ALIGNMENT_CENTER = 1, D2D1_DRAW_TEXT_OPTIONS_NONE = 0;
@@ -185,7 +185,7 @@ struct FontData {
 };
 inline bool FAILED(int status) { return status < 0; }
 struct DirectWrite {
-    struct Draw { std::string text; Rect rect; float fontSize, tilt; int alignment; };
+    struct Draw { std::string text; Rect rect; float fontSize, tilt; int alignment; FontList::FontName face; };
     static inline int loads{}, destructions{};
     static inline int loadingDraws{};
     static inline std::vector<std::string> lines;
@@ -202,10 +202,10 @@ struct DirectWrite {
         else { assert(opacity > 0.0f && opacity < 1.0f); hovered.push_back(rect); }
     }
     void DrawString(const std::string& text, Rect rect, int = 0, bool = false, float tilt = 0.0f) {
-        assert(font.font == FontList::GameFont);
+        assert(font.font == FontList::GameFont || font.font == FontList::FontName::CaramelHop);
         lines.push_back(text);
-        draws.push_back({text, rect, font.fontSize, tilt, font.textAlignment});
-        if (text == "ロード中…") ++loadingDraws;
+        draws.push_back({text, rect, font.fontSize, tilt, font.textAlignment, font.font});
+        if (text == "ローディング…") ++loadingDraws;
     }
 };
 struct TitleTextRun {
@@ -298,6 +298,7 @@ void frame(bool enter, int x = 0, int y = 0, bool click = false, uint64_t elapse
         for (size_t i = 0; i < DirectWrite::draws.size(); ++i) {
             const auto& label = DirectWrite::draws[i];
             const auto& shadow = TitleShadows::glyphs[i];
+            assert(label.face == FontList::FontName::CaramelHop);
             assert(label.text == reinterpret_cast<const char*>(shadow.text));
             assert(label.tilt == shadow.tilt && shadow.heightAboveFloor > 0);
             assert(label.rect.left == shadow.rect.left && label.rect.top == shadow.rect.top);
@@ -483,7 +484,7 @@ void checkCrossings(unsigned width, unsigned height) {
 
 void checkLoading() {
     assert(dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene()));
-    assert(DirectWrite::lines.back() == "ロード中…" && DirectWrite::hovered.empty());
+    assert(DirectWrite::lines.back() == "ローディング…" && DirectWrite::hovered.empty());
     const auto& loading = DirectWrite::draws.back();
     assert(loading.alignment == DWRITE_TEXT_ALIGNMENT_TRAILING);
     assert(loading.rect.left > Application::width / 2 && loading.rect.right < Application::width);

@@ -213,6 +213,8 @@ void DirectWrite::Shutdown()
     m_shadowBrush.Reset();
     m_fontCollectionLoader.Reset();
     m_dwriteFactory.Reset();
+    m_caramelFont = {};
+    m_caramelReady = false;
     m_renderTarget.Reset();
     m_backBuffer.Reset();
     m_d2dFactory.Reset();
@@ -306,6 +308,12 @@ HRESULT DirectWrite::CreateTextFormat()
     m_textLayout.Reset();
     m_currentText.clear();
 
+    if (m_setting.font == FontList::FontName::CaramelHop && !m_caramelReady)
+    {
+        const HRESULT status = m_caramelFont.load(m_renderTarget.Get());
+        if (FAILED(status)) return status;
+        m_caramelReady = true;
+    }
     std::wstring familyName = ResolveFontFamilyName(m_setting.font);
     IDWriteFontCollection* collection = fontCollection.Get();
 
@@ -413,27 +421,35 @@ HRESULT DirectWrite::DrawString(
             rect.right + m_setting.shadowOffset.x,
             rect.bottom + m_setting.shadowOffset.y);
 
-        m_renderTarget->DrawText(
-            text.c_str(),
-            static_cast<UINT32>(text.size()),
-            m_textFormat.Get(),
-            shadowRect,
-            m_shadowBrush.Get(),
-            options);
+        DrawTextOnTarget(m_renderTarget.Get(), text, shadowRect, m_shadowBrush.Get(), options);
     }
 
-    m_renderTarget->DrawText(
-        text.c_str(),
-        static_cast<UINT32>(text.size()),
-        m_textFormat.Get(),
-        rect,
-        m_textBrush.Get(),
-        options);
+    DrawTextOnTarget(m_renderTarget.Get(), text, rect, m_textBrush.Get(), options);
 
     if (rotationDegrees != 0.0f)
         m_renderTarget->SetTransform(previousTransform);
 
     return m_renderTarget->EndDraw();
+}
+
+HRESULT DirectWrite::DrawTextOnTarget(ID2D1RenderTarget* target, const std::wstring& text,
+    D2D1_RECT_F rect, ID2D1SolidColorBrush* brush, D2D1_DRAW_TEXT_OPTIONS options) const
+{
+    if (m_setting.font != FontList::FontName::CaramelHop)
+    {
+        target->DrawText(text.c_str(), static_cast<UINT32>(text.size()), m_textFormat.Get(), rect, brush, options);
+        return S_OK;
+    }
+    if (target == m_renderTarget.Get())
+    {
+        m_caramelFont.draw(target, brush, text, rect, m_setting);
+        return S_OK;
+    }
+    // Glyph shadow masks have their own Direct2D resource domain.
+    CaramelFont maskFont;
+    const HRESULT status = maskFont.load(target);
+    if (SUCCEEDED(status)) maskFont.draw(target, brush, text, rect, m_setting);
+    return status;
 }
 
 ComPtr<ID3D11ShaderResourceView> DirectWrite::CreateGlyphMask(
@@ -462,9 +478,10 @@ ComPtr<ID3D11ShaderResourceView> DirectWrite::CreateGlyphMask(
     target->Clear(D2D1::ColorF(0, 0, 0, 0));
     target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     target->SetTransform(D2D1::Matrix3x2F::Scale(desc.Width / width, desc.Height / height));
-    target->DrawText(glyphs.c_str(), static_cast<UINT32>(glyphs.size()), m_textFormat.Get(),
-        D2D1::RectF(0, 0, width, height), brush.Get());
-    if (FAILED(target->EndDraw())) return {};
+    const HRESULT drawStatus = DrawTextOnTarget(target.Get(), glyphs, D2D1::RectF(0, 0, width, height),
+        brush.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
+    const HRESULT endStatus = target->EndDraw();
+    if (FAILED(drawStatus) || FAILED(endStatus)) return {};
     ComPtr<ID3D11ShaderResourceView> view;
     if (FAILED(device->CreateShaderResourceView(texture.Get(), nullptr, &view))) return {};
     return view;

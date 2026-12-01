@@ -253,6 +253,7 @@ namespace
 	FontData titleFont(float size)
 	{
 		FontData font;
+		font.font = FontList::FontName::CaramelHop;
 		font.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
 		font.fontSize = std::max(1.0f, size);
 		font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
@@ -478,7 +479,7 @@ void TitleScene::draw(uint64_t deltatime)
 	{
 		const float right = width - 44.0f * layout.scale;
 		const float bottom = height - 34.0f * layout.scale;
-		text.back() = {m_loadingText.get(), u8"ロード中…",
+		text.back() = {m_loadingText.get(), u8"ローディング…",
 			D2D1::RectF(right - 270.0f * layout.scale, bottom - 58.0f * layout.scale, right, bottom),
 			0.0f, 2.0f};
 	}

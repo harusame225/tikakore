@@ -400,6 +400,7 @@ void testTitleGlyph(Warp& renderer) {
     ComPtr<IDXGISwapChain> chain;
     check(factory->CreateSwapChain(renderer.device.Get(), &desc, &chain), "title swap chain");
     FontData font;
+    font.font = FontList::FontName::CaramelHop;
     font.fontSize = 32;
     font.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
     font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
@@ -407,6 +408,8 @@ void testTitleGlyph(Warp& renderer) {
     DirectWrite writer(font);
     check(writer.Init(chain.Get()), "title font");
 
+    check(writer.DrawString(reinterpret_cast<const char*>(u8"\u30c1\u30ab\u30b3\u30ec"),
+        D2D1::RectF(0, 0, 64, 64), D2D1_DRAW_TEXT_OPTIONS_NONE, false, 17), "draw title bitmap font");
     TitleShadows shadows;
     expect(shadows.init(), "title shaders");
     TitleTextRuns runs{};

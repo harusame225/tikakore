@@ -217,6 +217,8 @@
     <ClInclude Include="system\CylinderDrawer.h" />
     <ClInclude Include="system\DebugUI.h" />
     <ClInclude Include="system\DirectWrite.h" />
+    <ClInclude Include="system\CaramelGlyphs.h" />
+    <ClInclude Include="system\CaramelFont.h" />
     <ClInclude Include="system\dx11helper.h" />
     <ClInclude Include="system\ActorShadows.h" />
     <ClInclude Include="system\PlayerDepthShadow.h" />
@@ -304,6 +306,7 @@
     <ClCompile Include="system\CylinderDrawer.cpp" />
     <ClCompile Include="system\DebugUI.cpp" />
     <ClCompile Include="system\DirectWrite.cpp" />
+    <ClCompile Include="system\CaramelFont.cpp" />
     <ClCompile Include="system\dx11helper.cpp" />
     <ClCompile Include="system\ActorShadows.cpp" />
     <ClCompile Include="system\PlayerDepthShadow.cpp" />
