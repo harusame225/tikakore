@@ -5,6 +5,7 @@ paths still follow state changes and preserve the depth shader/rasterizer.
 Pixel filtering/projection is exercised separately on Direct3D WARP.
 """
 from pathlib import Path
+import math
 import subprocess
 import tempfile
 
@@ -29,6 +30,36 @@ for call in ("m_playerModel.draw(", "forEachStaticShadowCaster(", "DrawGeometryO
     assert call in spot_pass, f"Spotlight is missing {call}"
 for call in ("drawStageWalls(", "drawStagePuzzles(", "drawRaisedGeometryOnly("):
     assert call not in spot_pass, f"Scenery must not cast spotlight shadows: {call}"
+
+# The shutter uses a closed textured cube, rather than a plane through the
+# middle of a thick collider. Check every face, including the side walls.
+shutter = root / "assets/model/kenney-factory/shutter-wall.obj"
+vertices, faces, texcoords = [], [], []
+for line in shutter.read_text(encoding="utf-8").splitlines():
+    if line.startswith("v "):
+        vertices.append(tuple(map(float, line.split()[1:4])))
+    elif line.startswith("vt "):
+        texcoords.append(tuple(map(float, line.split()[1:3])))
+    elif line.startswith("f "):
+        faces.append([tuple(map(int, v.split("/"))) for v in line.split()[1:]])
+assert vertices and faces and texcoords
+for axis in range(3):
+    assert min(v[axis] for v in vertices) == -0.5
+    assert max(v[axis] for v in vertices) == 0.5
+areas = {}
+for face in faces:
+    assert all(1 <= t <= len(texcoords) for _, t, _ in face)
+    points = [vertices[v - 1] for v, _, _ in face]
+    axis = next(a for a in range(3) if all(abs(p[a] - points[0][a]) < 1e-7 for p in points))
+    side = (axis, points[0][axis])
+    assert abs(side[1]) == 0.5
+    for j in range(1, len(points) - 1):
+        a = [points[j][k] - points[0][k] for k in range(3)]
+        b = [points[j + 1][k] - points[0][k] for k in range(3)]
+        cross = (a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0])
+        areas[side] = areas.get(side, 0) + math.sqrt(sum(c*c for c in cross)) * 0.5
+assert len(areas) == 6 and all(math.isclose(area, 1, abs_tol=1e-6) for area in areas.values())
+assert "map_Kd Textures/colormap.png" in shutter.with_suffix(".mtl").read_text()
 
 stubs = r'''
 #include <algorithm>
@@ -137,6 +168,9 @@ actual = source[models_start:models_end] + "\n" + "\n".join(block(marker) for ma
 
 checks = r'''
 int main() {
+    assert(std::string(SHUTTER_MODEL.id)=="shutter-wall.obj");
+    assert(SHUTTER_MODEL.center.x==0 && SHUTTER_MODEL.center.y==0 && SHUTTER_MODEL.center.z==0);
+    assert(SHUTTER_MODEL.size.x==1 && SHUTTER_MODEL.size.y==1 && SHUTTER_MODEL.size.z==1);
     WallScene scene;
     for (int i=0;i<WALLNUM;++i) {
         scene.m_walls[i]=std::make_shared<Wall>();
@@ -192,4 +226,4 @@ with tempfile.TemporaryDirectory() as temp:
     cpp.write_text(stubs + actual + checks, encoding="utf-8")
     subprocess.run(["g++", "-std=c++20", "-Wall", "-Wextra", "-Werror", str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
-print("Spotlight geometry, wall destruction, shutter movement and bridge delivery passed.")
+print("Actor-only spotlight shadows, solid shutter bounds, wall destruction and bridge delivery passed.")

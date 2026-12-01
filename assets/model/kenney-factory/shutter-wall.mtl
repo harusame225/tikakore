@@ -1,0 +1,4 @@
+# Uses the existing Kenney factory color atlas.
+newmtl colormap
+Kd 1 1 1
+map_Kd Textures/colormap.png

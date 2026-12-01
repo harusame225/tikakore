@@ -307,7 +307,8 @@ namespace {
 
 	// OBJ bounds after Assimp mirrors Z into the game's left-handed coordinates.
 	const StageModel SWITCH_MODEL{ "button-floor-square.obj", { 0, 0.0875f, 0 }, { 1, 0.175f, 1 } };
-	const StageModel SHUTTER_MODEL{ "door-wide-closed.obj", { 0, 0.8f, -0.4f }, { 1.8f, 1.6f, 1 } }; // Flat panel.
+	// Textured solid wall: unit bounds use the collider's center and full depth.
+	const StageModel SHUTTER_MODEL{ "shutter-wall.obj", { 0, 0, 0 }, { 1, 1, 1 } };
 	const StageModel ROCK_WALL_MODEL{ "template-wall-top.obj", { 0, 2.25f, 0.563623f }, { 4, 4.5f, 1.127246f } };
 	const StageModel BRIDGE_MODEL{ "template-floor-layer.obj", { 0, 0.25f, 0 }, { 4.023742f, 0.5f, 4 } };
 
