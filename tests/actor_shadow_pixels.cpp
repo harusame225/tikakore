@@ -383,7 +383,7 @@ void testPlayerSpot(Warp& renderer) {
     PlayerDepthShadow dome, spot;
     expect(dome.create() && spot.create(1024), "create independent dome and spot maps");
     CShader playerShader, caster, receiver;
-    expect(playerShader.Create("shader/playerSpotVS.hlsl", "shader/vertexLightingPS.hlsl"), "spotlit player shader");
+    expect(playerShader.Create("shader/spotActorVS.hlsl", "shader/spotActorPS.hlsl"), "shadow-receiving player shader");
     expect(caster.Create("shader/playerDepthVS.hlsl", ""), "spot caster");
     expect(receiver.Create("shader/domeFloorVS.hlsl", "shader/domeFloorPS.hlsl"), "spot floor");
     receiver.SetGPU();
@@ -399,7 +399,7 @@ void testPlayerSpot(Warp& renderer) {
     HumanActor player;
     player.init();
     player.reset();
-    auto frame = [&](float x, float radius, float intensity, bool cast) {
+    auto frame = [&](float x, float radius, float intensity, bool cast, int actorCount = 0) {
         SRT pose;
         pose.pos.x = x;
         expect(dome.render({-620, 1600, -420}, {1000, 1000}, [] {}), "dome before spot");
@@ -408,6 +408,16 @@ void testPlayerSpot(Warp& renderer) {
                 if (cast) {
                     caster.SetGPU();
                     player.draw(pose, HumanActor::DEFAULT_MODEL_SCALE);
+                }
+                caster.SetGPU();
+                renderer.gpu->IASetInputLayout(renderer.layout.Get());
+                renderer.constants(0, matrix(XMMatrixTranslation(x, 0, 0)));
+                // Separated model-sized silhouettes exercise the shared static-actor
+                // depth pass without requiring the asset import library.
+                for (int i = 0; i < actorCount; ++i) {
+                    const float centerX = -24.0f + 24.0f * i;
+                    renderer.quad((centerX - 4) / 500, (centerX + 4) / 500,
+                        -4.0f / 500, 4.0f / 500, 8);
                 }
             }), "spot pass");
         renderer.constants(0, matrix(XMMatrixIdentity()));
@@ -437,6 +447,22 @@ void testPlayerSpot(Warp& renderer) {
     expect(shaded > 0 && shadow[0] == off[0], "animated player did not occlude the local light");
     expect(frame(0, 40, 0, false) == off, "disabled spot left residual light");
 
+    const auto empty = frame(0, 55, 0.9f, false);
+    const auto threeActors = frame(0, 55, 0.9f, false, 3);
+    const auto oneActor = frame(0, 55, 0.9f, false, 1);
+    for (int i = 0; i < 3; ++i) {
+        const float x = -24.0f + 24.0f * i;
+        const float t = 100.2f / 92.0f;
+        const UINT column = UINT((0.5f + (-36 + (x + 36) * t) / 128) * size);
+        const UINT row = UINT((0.5f - (-30 + 30 * t) / 128) * size);
+        const UINT pixel = row * size + column;
+        expect(threeActors[pixel][0] + 10 < empty[pixel][0], "static actor missed the spotlight shadow");
+        if (i > 0)
+            expect(oneActor[pixel] == empty[pixel], "removed static actor left its shadow");
+    }
+    expect(frame(0, 55, 0.9f, false) == empty, "cleared static actors left shadows");
+    expect(threeActors[0] == empty[0], "static shadow escaped the spotlight");
+
     // All four vertices of this surface lie outside the light. Its center must
     // still brighten for the actor, puzzle-prop and wall material paths.
     CShader actor;
@@ -463,6 +489,59 @@ void testPlayerSpot(Warp& renderer) {
     checkReceiver(actorVS.Get(), actorPS.Get());
     checkReceiver(renderer.propsVS.Get(), renderer.propsPS.Get());
     checkReceiver(renderer.wallVS.Get(), renderer.rockPS.Get());
+
+    // Several independent non-player meshes must occlude the spotlight on
+    // floors, other actors (including the player), puzzle props and walls.
+    // This also checks that removing/moving geometry clears its old shadow.
+    auto checkCasters = [&](ID3D11VertexShader* vertex, ID3D11PixelShader* pixel) {
+        const auto unlit = renderer.draw(vertex, pixel);
+        auto meshFrame = [&](unsigned mask, float firstOffset = 0.0f) {
+            expect(spot.renderSpot({0, 0, 0}, 55, 0.9f, [&] {
+                caster.SetGPU();
+                renderer.gpu->IASetInputLayout(renderer.layout.Get());
+                renderer.constants(0, matrix(XMMatrixIdentity()));
+                for (unsigned i = 0; i < 3; ++i) {
+                    if (!(mask & (1u << i))) continue;
+                    const float x = (float(i) - 1) * 22 + (i == 0 ? firstOffset : 0);
+                    const float z = (float(i) - 1) * 10;
+                    renderer.quad((x - 4) / 500, (x + 4) / 500,
+                        (z - 4) / 500, (z + 4) / 500, 15);
+                }
+            }), "multiple spotlight casters");
+            renderer.constants(0, matrix(XMMatrixIdentity()));
+            renderer.gpu->IASetInputLayout(renderer.layout.Get());
+            const auto result = renderer.draw(vertex, pixel);
+            PlayerDepthShadow::unbindSpot();
+            return result;
+        };
+        const auto clean = meshFrame(0), all = meshFrame(7), firstOnly = meshFrame(1);
+        for (unsigned i = 0; i < 3; ++i) {
+            // Project each mesh center from the actual spotlight lamp to y=-0.2.
+            constexpr float t = 100.2f / 85.0f;
+            const float x = -36 + ((float(i) - 1) * 22 + 36) * t;
+            const float z = -30 + ((float(i) - 1) * 10 + 30) * t;
+            const auto col = UINT((0.5f + x / 128) * size);
+            const auto row = UINT((0.5f - z / 128) * size);
+            const auto index = row * size + col;
+            expect(all[index][0] + 4 < clean[index][0], "non-player spotlight shadow missing");
+            if (i > 0) expect(firstOnly[index] == clean[index], "separated caster shadows overlap");
+        }
+        unsigned softPixels = 0;
+        for (size_t i = 0; i < all.size(); ++i) {
+            const int localLight = int(clean[i][0]) - int(unlit[i][0]);
+            const int blocked = int(clean[i][0]) - int(all[i][0]);
+            if (localLight > 20 && blocked > 2 && blocked < localLight - 3) ++softPixels;
+        }
+        expect(softPixels >= 3, "non-player shadows have no soft PCF edge");
+        expect(all[0] == unlit[0], "caster changed a surface outside the spotlight");
+        expect(meshFrame(7, 12) != all, "moving a non-player mesh did not move its shadow");
+        expect(meshFrame(0) == clean, "removed mesh left a stale spotlight shadow");
+        expect(renderer.draw(vertex, pixel) == unlit, "spot bindings leaked after caster removal");
+    };
+    checkCasters(vs.Get(), ps.Get());
+    checkCasters(actorVS.Get(), actorPS.Get());
+    checkCasters(renderer.propsVS.Get(), renderer.propsPS.Get());
+    checkCasters(renderer.wallVS.Get(), renderer.rockPS.Get());
 }
 
 void testTitleGlyph(Warp& renderer) {

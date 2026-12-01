@@ -256,6 +256,15 @@ void field::draw(CShader& shader) {
 	context->PSSetConstantBuffers(7, 1, &noConstants);
 }
 
+void field::drawRaisedGeometryOnly()
+{
+	if (!m_raisedFloorRenderer) return;
+	Matrix4x4 world = m_srt.GetMatrix();
+	world._42 -= FLOOR_DRAW_OFFSET;
+	Renderer::SetWorldMatrix(&world);
+	m_raisedFloorRenderer->Draw();
+}
+
 void field::dispose() {
 
 }

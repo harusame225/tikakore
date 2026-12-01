@@ -344,7 +344,8 @@ namespace {
 			Load3DInfo(BRIDGE_MODEL.id, std::string(CAVE_MODEL_DIRECTORY) + "/" + BRIDGE_MODEL.id, CAVE_MODEL_DIRECTORY),
 	};
 
-	void drawStageModel(const StageModel& model, const WallData& volume, CMaterial* material = nullptr)
+	void drawStageModel(const StageModel& model, const WallData& volume, CMaterial* material = nullptr,
+		bool depthOnly = false)
 	{
 		SRT pose{};
 		pose.pos = volume.pos;
@@ -353,16 +354,20 @@ namespace {
 		Matrix4x4 world = Matrix4x4::CreateTranslation(-model.center) * pose.GetMatrix();
 		Renderer::SetWorldMatrix(&world);
 		auto* renderer = MeshManager::getRenderer<CStaticMeshRenderer>(model.id);
-		if (material) renderer->Draw(*material);
+		if (depthOnly) renderer->DrawGeometryOnly();
+		else if (material) renderer->Draw(*material);
 		else renderer->Draw();
 	}
 
 	void drawRockWall(const WallData& wallData, const Color& color, const StageFloorMask& floor,
-		const Vector3& roomCenter, CMaterial& material)
+		const Vector3& roomCenter, CMaterial& material, bool depthOnly = false)
 	{
-		ShaderManager::Get<CShader>("ShaderStageWall")->SetGPU();
-		material.SetDiffuse(color);
-		material.Update();
+		if (!depthOnly)
+		{
+			ShaderManager::Get<CShader>("ShaderStageWall")->SetGPU();
+			material.SetDiffuse(color);
+			material.Update();
+		}
 
 		// Repeat the rock profile on long walls and face each section toward playable floor.
 		const int sections = std::max(1, static_cast<int>(std::ceil(wallData.width / 100.0f)));
@@ -383,7 +388,7 @@ namespace {
 			const bool faceBack = frontInside == backInside
 				? forward.Dot(toRoom) < 0.0f : backInside;
 			section.rot.y = faceBack ? yaw + PI : yaw;
-			drawStageModel(ROCK_WALL_MODEL, section, &material);
+			drawStageModel(ROCK_WALL_MODEL, section, &material, depthOnly);
 		}
 	}
 
@@ -3390,7 +3395,7 @@ bool WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 		if (m_stageSettings.playerSpotIntensity > 0)
 		{
 			if (!m_spotReady.has_value())
-				m_spotReady = m_playerSpotShader.Create("shader/playerSpotVS.hlsl", "shader/vertexLightingPS.hlsl")
+				m_spotReady = m_playerSpotShader.Create("shader/spotActorVS.hlsl", "shader/spotActorPS.hlsl")
 					&& m_playerSpotShadow.create(1024);
 			if (*m_spotReady)
 				spotActive = m_playerSpotShadow.renderSpot(pose.pos, m_stageSettings.playerSpotRadius,
@@ -3398,6 +3403,16 @@ bool WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 					{
 						m_playerDepthShader.SetGPU();
 						m_playerModel.draw(pose, m_playerModelScale);
+						forEachStaticShadowCaster([](const char* id, const SRT& actorPose)
+						{
+							Matrix4x4 world = actorPose.GetMatrix();
+							Renderer::SetWorldMatrix(&world);
+							MeshManager::getRenderer<CStaticMeshRenderer>(id)->DrawGeometryOnly();
+						});
+						// Keep the depth shader and two-sided shadow rasterizer active.
+						drawStageWalls(true);
+						drawStagePuzzles(true);
+						m_field->drawRaisedGeometryOnly();
 					});
 		}
 		m_field->draw(m_domeFloorShader);
@@ -3629,65 +3644,7 @@ void WallScene::draw(uint64_t deltatime)
 		player::getThrowSelectionRadius() * BASE_CIRCLE_RADIUS_MULTIPLIER,
 		Color(1.0f, 1.0f, 1.0f, 0.95f));
 
-	Renderer::DisableCulling(false);
-	for (int wallIndex = 0; wallIndex < WALLNUM; ++wallIndex)
-	{
-		// 固定壁の平面とシャッターは両面、岩壁モデルは表面だけを描画する。
-		if (wallIndex == BREAKABLE_WALL_FIRST_INDEX) Renderer::DisableCulling(true);
-		const auto& wall = m_walls[wallIndex];
-		if (!wall || wall->getwidth() <= 0.0f || wall->getheight() <= 0.0f) continue;
-		const int breakableWallSlot = getBreakableWallSlot(wallIndex);
-		const bool breakable = breakableWallSlot >= 0;
-		if (breakable && m_breakableWallHealth[breakableWallSlot] <= 0) continue;
-
-		const auto pose = wall->getSRT();
-		WallData wallData;
-		wallData.pos = pose.pos;
-		wallData.rot = pose.rot;
-		wallData.width = wall->getwidth();
-		wallData.height = wall->getheight();
-		wallData.depth = getWallDepth(wallIndex, m_stageSettings);
-		const bool highlight = m_playerWallCollisionStates[wallIndex] &&
-			m_debugOverlays.fixedWalls.forIndex(wallIndex).wallContact;
-        const bool isPressureGate =
-            std::any_of(m_stageSettings.pressureGates.begin(), m_stageSettings.pressureGates.end(),
-                [wallIndex](const PressureGateSettings& gate)
-                {
-                    return wallIndex == BOUNDARY_WALL_COUNT + gate.fixedWallSlot;
-                });
-        const bool raised =
-            std::any_of(m_stageSettings.raisedFloorAreas.begin(),
-                m_stageSettings.raisedFloorAreas.end(),
-                [&wallData](const RaisedFloorArea& area)
-                {
-                    return area.matchesFootprint(wallData.pos.x, wallData.pos.z, wallData.width, wallData.depth);
-                });
-        if (raised) continue; // The field renders the raised surfaces with its material.
-		if (isPressureGate)
-		{
-			ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
-			drawStageModel(SHUTTER_MODEL, wallData);
-			continue;
-		}
-        if (m_stageNumber == 6)
-        {
-            // field::draw lowers the floor by 0.2. Bury the wall's lower edge
-            // beneath that surface while keeping its top and footprint fixed.
-            constexpr float FLOOR_OVERLAP = 0.5f;
-            wallData.pos.y -= FLOOR_OVERLAP * 0.5f;
-            wallData.height += FLOOR_OVERLAP;
-        }
-		if (breakable)
-			drawRockWall(wallData, MAP_BREAKABLE_WALL_COLOR, m_stageFloor, m_playerRespawnPosition,
-				m_wallModelMaterial);
-		else
-        {
-            ShaderManager::Get<CShader>("ShaderStageWall")->SetGPU();
-            m_wallModelMaterial.SetDiffuse(highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
-            m_wallModelMaterial.Update();
-            drawStageModel(TEXTURED_WALL_MODEL, wallData, &m_wallModelMaterial);
-        }
-	}
+	drawStageWalls();
     drawStagePuzzles();
     if (spotActive) PlayerDepthShadow::unbindSpot();
     ActorShadows::unbind();
@@ -5505,9 +5462,75 @@ void WallScene::updatePressureGates()
     }
 }
 
-void WallScene::drawStagePuzzles()
+void WallScene::drawStageWalls(bool depthOnly)
 {
-    ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
+	if (!depthOnly) Renderer::DisableCulling(false);
+	for (int wallIndex = 0; wallIndex < WALLNUM; ++wallIndex)
+	{
+		// 固定壁の平面とシャッターは両面、岩壁モデルは表面だけを描画する。
+		if (!depthOnly && wallIndex == BREAKABLE_WALL_FIRST_INDEX) Renderer::DisableCulling(true);
+		const auto& wall = m_walls[wallIndex];
+		if (!wall || wall->getwidth() <= 0.0f || wall->getheight() <= 0.0f) continue;
+		const int breakableWallSlot = getBreakableWallSlot(wallIndex);
+		const bool breakable = breakableWallSlot >= 0;
+		if (breakable && m_breakableWallHealth[breakableWallSlot] <= 0) continue;
+
+		const auto pose = wall->getSRT();
+		WallData wallData;
+		wallData.pos = pose.pos;
+		wallData.rot = pose.rot;
+		wallData.width = wall->getwidth();
+		wallData.height = wall->getheight();
+		wallData.depth = getWallDepth(wallIndex, m_stageSettings);
+		const bool highlight = m_playerWallCollisionStates[wallIndex] &&
+			m_debugOverlays.fixedWalls.forIndex(wallIndex).wallContact;
+        const bool isPressureGate =
+            std::any_of(m_stageSettings.pressureGates.begin(), m_stageSettings.pressureGates.end(),
+                [wallIndex](const PressureGateSettings& gate)
+                {
+                    return wallIndex == BOUNDARY_WALL_COUNT + gate.fixedWallSlot;
+                });
+        const bool raised =
+            std::any_of(m_stageSettings.raisedFloorAreas.begin(),
+                m_stageSettings.raisedFloorAreas.end(),
+                [&wallData](const RaisedFloorArea& area)
+                {
+                    return area.matchesFootprint(wallData.pos.x, wallData.pos.z, wallData.width, wallData.depth);
+                });
+        if (raised) continue; // The field renders the raised surfaces with its material.
+		if (isPressureGate)
+		{
+			if (!depthOnly) ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
+			drawStageModel(SHUTTER_MODEL, wallData, nullptr, depthOnly);
+			continue;
+		}
+        if (m_stageNumber == 6)
+        {
+            // field::draw lowers the floor by 0.2. Bury the wall's lower edge
+            // beneath that surface while keeping its top and footprint fixed.
+            constexpr float FLOOR_OVERLAP = 0.5f;
+            wallData.pos.y -= FLOOR_OVERLAP * 0.5f;
+            wallData.height += FLOOR_OVERLAP;
+        }
+		if (breakable)
+			drawRockWall(wallData, MAP_BREAKABLE_WALL_COLOR, m_stageFloor, m_playerRespawnPosition,
+				m_wallModelMaterial, depthOnly);
+		else
+        {
+            if (!depthOnly)
+            {
+                ShaderManager::Get<CShader>("ShaderStageWall")->SetGPU();
+                m_wallModelMaterial.SetDiffuse(highlight ? MAP_WALL_CONTACT_COLOR : MAP_FIXED_WALL_COLOR);
+                m_wallModelMaterial.Update();
+            }
+            drawStageModel(TEXTURED_WALL_MODEL, wallData, &m_wallModelMaterial, depthOnly);
+        }
+	}
+}
+
+void WallScene::drawStagePuzzles(bool depthOnly)
+{
+    if (!depthOnly) ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
 
     for (size_t index = 0; index < m_stageSettings.bridgePuzzles.size(); ++index)
     {
@@ -5524,7 +5547,7 @@ void WallScene::drawStagePuzzles()
             plank.width = 28.0f;
             plank.depth = 30.0f;
             plank.height = 1.5f;
-            drawStageModel(BRIDGE_MODEL, plank);
+            drawStageModel(BRIDGE_MODEL, plank, nullptr, depthOnly);
         }
 
         const int built = std::min(total, m_bridgeDeliveredBoards[index]);
@@ -5539,7 +5562,7 @@ void WallScene::drawStagePuzzles()
             plank.width = 24.8f;
             plank.depth = 24.8f;
             plank.height = 1.6f;
-            drawStageModel(BRIDGE_MODEL, plank);
+            drawStageModel(BRIDGE_MODEL, plank, nullptr, depthOnly);
         }
     }
     for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
@@ -5553,7 +5576,7 @@ void WallScene::drawStagePuzzles()
         carried.width = 13.0f;
         carried.depth = 21.0f;
         carried.height = 1.5f;
-        drawStageModel(BRIDGE_MODEL, carried);
+        drawStageModel(BRIDGE_MODEL, carried, nullptr, depthOnly);
     }
     for (size_t i = 0; i < m_stageSettings.pressureGates.size(); ++i)
     {
@@ -5564,7 +5587,7 @@ void WallScene::drawStagePuzzles()
         pad.depth = surface.depth;
         pad.height = surface.height - surface.center.y;
         pad.pos.y += pad.height * 0.5f;
-        drawStageModel(SWITCH_MODEL, pad);
+        drawStageModel(SWITCH_MODEL, pad, nullptr, depthOnly);
     }
 }
 

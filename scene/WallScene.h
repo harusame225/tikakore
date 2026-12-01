@@ -175,7 +175,8 @@ private:
     RaisedFloorArea getPressureSwitchSurface(size_t gateIndex) const;
     float getFollowerSupportHeight(const Vector3& position) const;
     void updatePressureGates();
-    void drawStagePuzzles();
+    void drawStageWalls(bool depthOnly = false);
+    void drawStagePuzzles(bool depthOnly = false);
     bool bindActorShadows();
     void forEachStaticShadowCaster(const std::function<void(const char*, const SRT&)>& visit) const;
     ActorShadows m_actorShadows;
