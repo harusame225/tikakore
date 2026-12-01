@@ -1,7 +1,7 @@
 """Compile actual wall/puzzle draw paths with a recording renderer.
 
-Check that spotlight depth uses the displayed geometry, follows state changes,
-and keeps the depth shader and two-sided shadow rasterizer active.
+Check that spotlight depth includes actors and excludes scenery. Shared model
+paths still follow state changes and preserve the depth shader/rasterizer.
 Pixel filtering/projection is exercised separately on Direct3D WARP.
 """
 from pathlib import Path
@@ -22,12 +22,13 @@ def block(marker):
     return source[start:end]
 
 
-# Verify the scene actually submits the tested depth paths to the spotlight.
+# Spotlight shadows belong to actors; walls, shutters, bridges and raised
+# floors still receive illumination without blocking the local light.
 spot_pass = block("if (*m_spotReady)")
-for call in ("m_playerModel.draw(", "forEachStaticShadowCaster(",
-             "DrawGeometryOnly()", "drawStageWalls(true)",
-             "drawStagePuzzles(true)", "m_field->drawRaisedGeometryOnly()"):
+for call in ("m_playerModel.draw(", "forEachStaticShadowCaster(", "DrawGeometryOnly()"):
     assert call in spot_pass, f"Spotlight is missing {call}"
+for call in ("drawStageWalls(", "drawStagePuzzles(", "drawRaisedGeometryOnly("):
+    assert call not in spot_pass, f"Scenery must not cast spotlight shadows: {call}"
 
 stubs = r'''
 #include <algorithm>

@@ -3409,10 +3409,7 @@ bool WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 							Renderer::SetWorldMatrix(&world);
 							MeshManager::getRenderer<CStaticMeshRenderer>(id)->DrawGeometryOnly();
 						});
-						// Keep the depth shader and two-sided shadow rasterizer active.
-						drawStageWalls(true);
-						drawStagePuzzles(true);
-						m_field->drawRaisedGeometryOnly();
+						// Scenery receives light, but only actors cast spotlight shadows.
 					});
 		}
 		m_field->draw(m_domeFloorShader);
