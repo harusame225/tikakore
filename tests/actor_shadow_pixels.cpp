@@ -436,6 +436,33 @@ void testPlayerSpot(Warp& renderer) {
         if (shadow[i][0] + 10 < lit[i][0]) ++shaded;
     expect(shaded > 0 && shadow[0] == off[0], "animated player did not occlude the local light");
     expect(frame(0, 40, 0, false) == off, "disabled spot left residual light");
+
+    // All four vertices of this surface lie outside the light. Its center must
+    // still brighten for the actor, puzzle-prop and wall material paths.
+    CShader actor;
+    expect(actor.Create("shader/spotActorVS.hlsl", "shader/spotActorPS.hlsl"), "spotlit actor shaders");
+    actor.SetGPU();
+    ComPtr<ID3D11VertexShader> actorVS;
+    ComPtr<ID3D11PixelShader> actorPS;
+    renderer.gpu->VSGetShader(&actorVS, nullptr, nullptr);
+    renderer.gpu->PSGetShader(&actorPS, nullptr, nullptr);
+    Material neutral;
+    neutral.diffuse = {0.4f, 0.4f, 0.4f, 0.8f};
+    neutral.textured = 0;
+    renderer.constants(3, neutral);
+    auto checkReceiver = [&](ID3D11VertexShader* vertex, ID3D11PixelShader* pixel) {
+        const auto original = renderer.draw(vertex, pixel);
+        expect(spot.renderSpot({0, 0, 0}, 40, 0.9f, [] {}), "bind spot on receiver");
+        const auto illuminated = renderer.draw(vertex, pixel);
+        PlayerDepthShadow::unbindSpot();
+        expect(illuminated[center][0] > original[center][0] + 15, "object did not receive spot");
+        expect(illuminated[0] == original[0] && illuminated[center][3] == original[center][3],
+            "spot altered distant geometry or alpha");
+        expect(renderer.draw(vertex, pixel) == original, "object remained lit after disabling spot");
+    };
+    checkReceiver(actorVS.Get(), actorPS.Get());
+    checkReceiver(renderer.propsVS.Get(), renderer.propsPS.Get());
+    checkReceiver(renderer.wallVS.Get(), renderer.rockPS.Get());
 }
 
 void testTitleGlyph(Warp& renderer) {

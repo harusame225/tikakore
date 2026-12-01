@@ -608,6 +608,9 @@
     <None Include="shader\stageDome.hlsli"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\playerSpot.hlsli"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\playerSpotVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\spotActorVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\spotActorPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\spotSurface.hlsli"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorFloorVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorPropsPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorPropsVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
