@@ -121,8 +121,10 @@ struct StageSettings
     inline static const Vector3 DefaultDomePosition{-620.0f, 1600.0f, -420.0f};
     std::optional<Vector3> playerShadowDomePosition{DefaultDomePosition};
     float playerShadowDomeIntensity{0.4f};
-    float playerSpotRadius{55.0f};
-    float playerSpotIntensity{0.9f};
+
+    // プレイヤーの周囲に置くスポットライト。位置はマップ反転前のワールド座標。
+    float playerSpotRadius{70.0f};
+    float playerSpotIntensity{0.7f};
 };
 
 inline float stageAimSurfaceHeight(const StageSettings& settings,
