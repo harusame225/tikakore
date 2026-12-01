@@ -399,7 +399,7 @@ void testPlayerSpot(Warp& renderer) {
     HumanActor player;
     player.init();
     player.reset();
-    auto frame = [&](float x, float radius, float intensity, bool cast) {
+    auto frame = [&](float x, float radius, float intensity, bool cast, int actorCount = 0) {
         SRT pose;
         pose.pos.x = x;
         expect(dome.render({-620, 1600, -420}, {1000, 1000}, [] {}), "dome before spot");
@@ -408,6 +408,16 @@ void testPlayerSpot(Warp& renderer) {
                 if (cast) {
                     caster.SetGPU();
                     player.draw(pose, HumanActor::DEFAULT_MODEL_SCALE);
+                }
+                caster.SetGPU();
+                renderer.gpu->IASetInputLayout(renderer.layout.Get());
+                renderer.constants(0, matrix(XMMatrixTranslation(x, 0, 0)));
+                // Separated model-sized silhouettes exercise the shared static-actor
+                // depth pass without requiring the asset import library.
+                for (int i = 0; i < actorCount; ++i) {
+                    const float centerX = -24.0f + 24.0f * i;
+                    renderer.quad((centerX - 4) / 500, (centerX + 4) / 500,
+                        -4.0f / 500, 4.0f / 500, 8);
                 }
             }), "spot pass");
         renderer.constants(0, matrix(XMMatrixIdentity()));
@@ -436,6 +446,22 @@ void testPlayerSpot(Warp& renderer) {
         if (shadow[i][0] + 10 < lit[i][0]) ++shaded;
     expect(shaded > 0 && shadow[0] == off[0], "animated player did not occlude the local light");
     expect(frame(0, 40, 0, false) == off, "disabled spot left residual light");
+
+    const auto empty = frame(0, 55, 0.9f, false);
+    const auto threeActors = frame(0, 55, 0.9f, false, 3);
+    const auto oneActor = frame(0, 55, 0.9f, false, 1);
+    for (int i = 0; i < 3; ++i) {
+        const float x = -24.0f + 24.0f * i;
+        const float t = 100.2f / 92.0f;
+        const UINT column = UINT((0.5f + (-36 + (x + 36) * t) / 128) * size);
+        const UINT row = UINT((0.5f - (-30 + 30 * t) / 128) * size);
+        const UINT pixel = row * size + column;
+        expect(threeActors[pixel][0] + 10 < empty[pixel][0], "static actor missed the spotlight shadow");
+        if (i > 0)
+            expect(oneActor[pixel] == empty[pixel], "removed static actor left its shadow");
+    }
+    expect(frame(0, 55, 0.9f, false) == empty, "cleared static actors left shadows");
+    expect(threeActors[0] == empty[0], "static shadow escaped the spotlight");
 
     // All four vertices of this surface lie outside the light. Its center must
     // still brighten for the actor, puzzle-prop and wall material paths.

@@ -3398,6 +3398,12 @@ bool WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 					{
 						m_playerDepthShader.SetGPU();
 						m_playerModel.draw(pose, m_playerModelScale);
+						forEachStaticShadowCaster([](const char* id, const SRT& actorPose)
+						{
+							Matrix4x4 world = actorPose.GetMatrix();
+							Renderer::SetWorldMatrix(&world);
+							MeshManager::getRenderer<CStaticMeshRenderer>(id)->DrawGeometryOnly();
+						});
 					});
 		}
 		m_field->draw(m_domeFloorShader);
