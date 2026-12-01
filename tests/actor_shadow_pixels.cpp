@@ -383,7 +383,7 @@ void testPlayerSpot(Warp& renderer) {
     PlayerDepthShadow dome, spot;
     expect(dome.create() && spot.create(1024), "create independent dome and spot maps");
     CShader playerShader, caster, receiver;
-    expect(playerShader.Create("shader/playerSpotVS.hlsl", "shader/vertexLightingPS.hlsl"), "spotlit player shader");
+    expect(playerShader.Create("shader/spotActorVS.hlsl", "shader/spotActorPS.hlsl"), "shadow-receiving player shader");
     expect(caster.Create("shader/playerDepthVS.hlsl", ""), "spot caster");
     expect(receiver.Create("shader/domeFloorVS.hlsl", "shader/domeFloorPS.hlsl"), "spot floor");
     receiver.SetGPU();
@@ -489,6 +489,59 @@ void testPlayerSpot(Warp& renderer) {
     checkReceiver(actorVS.Get(), actorPS.Get());
     checkReceiver(renderer.propsVS.Get(), renderer.propsPS.Get());
     checkReceiver(renderer.wallVS.Get(), renderer.rockPS.Get());
+
+    // Several independent non-player meshes must occlude the spotlight on
+    // floors, other actors (including the player), puzzle props and walls.
+    // This also checks that removing/moving geometry clears its old shadow.
+    auto checkCasters = [&](ID3D11VertexShader* vertex, ID3D11PixelShader* pixel) {
+        const auto unlit = renderer.draw(vertex, pixel);
+        auto meshFrame = [&](unsigned mask, float firstOffset = 0.0f) {
+            expect(spot.renderSpot({0, 0, 0}, 55, 0.9f, [&] {
+                caster.SetGPU();
+                renderer.gpu->IASetInputLayout(renderer.layout.Get());
+                renderer.constants(0, matrix(XMMatrixIdentity()));
+                for (unsigned i = 0; i < 3; ++i) {
+                    if (!(mask & (1u << i))) continue;
+                    const float x = (float(i) - 1) * 22 + (i == 0 ? firstOffset : 0);
+                    const float z = (float(i) - 1) * 10;
+                    renderer.quad((x - 4) / 500, (x + 4) / 500,
+                        (z - 4) / 500, (z + 4) / 500, 15);
+                }
+            }), "multiple spotlight casters");
+            renderer.constants(0, matrix(XMMatrixIdentity()));
+            renderer.gpu->IASetInputLayout(renderer.layout.Get());
+            const auto result = renderer.draw(vertex, pixel);
+            PlayerDepthShadow::unbindSpot();
+            return result;
+        };
+        const auto clean = meshFrame(0), all = meshFrame(7), firstOnly = meshFrame(1);
+        for (unsigned i = 0; i < 3; ++i) {
+            // Project each mesh center from the actual spotlight lamp to y=-0.2.
+            constexpr float t = 100.2f / 85.0f;
+            const float x = -36 + ((float(i) - 1) * 22 + 36) * t;
+            const float z = -30 + ((float(i) - 1) * 10 + 30) * t;
+            const auto col = UINT((0.5f + x / 128) * size);
+            const auto row = UINT((0.5f - z / 128) * size);
+            const auto index = row * size + col;
+            expect(all[index][0] + 4 < clean[index][0], "non-player spotlight shadow missing");
+            if (i > 0) expect(firstOnly[index] == clean[index], "separated caster shadows overlap");
+        }
+        unsigned softPixels = 0;
+        for (size_t i = 0; i < all.size(); ++i) {
+            const int localLight = int(clean[i][0]) - int(unlit[i][0]);
+            const int blocked = int(clean[i][0]) - int(all[i][0]);
+            if (localLight > 20 && blocked > 2 && blocked < localLight - 3) ++softPixels;
+        }
+        expect(softPixels >= 3, "non-player shadows have no soft PCF edge");
+        expect(all[0] == unlit[0], "caster changed a surface outside the spotlight");
+        expect(meshFrame(7, 12) != all, "moving a non-player mesh did not move its shadow");
+        expect(meshFrame(0) == clean, "removed mesh left a stale spotlight shadow");
+        expect(renderer.draw(vertex, pixel) == unlit, "spot bindings leaked after caster removal");
+    };
+    checkCasters(vs.Get(), ps.Get());
+    checkCasters(actorVS.Get(), actorPS.Get());
+    checkCasters(renderer.propsVS.Get(), renderer.propsPS.Get());
+    checkCasters(renderer.wallVS.Get(), renderer.rockPS.Get());
 }
 
 void testTitleGlyph(Warp& renderer) {

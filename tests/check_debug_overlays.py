@@ -197,7 +197,7 @@ struct StageFloorMask {
 };
 enum StageModel { ROCK_WALL_MODEL, SHUTTER_MODEL, TEXTURED_WALL_MODEL };
 std::vector<std::pair<StageModel, WallData>> stageModels;
-void drawStageModel(StageModel model, const WallData& data, CMaterial* material = nullptr) {
+void drawStageModel(StageModel model, const WallData& data, CMaterial* material = nullptr, bool = false) {
     stageModels.emplace_back(model, data);
     if (material) wallsDrawn.push_back(material->tint);
 }
@@ -271,7 +271,8 @@ struct WallScene {
     void drawDebugOverlays();
     void drawChaseLandingWarnings();
     void drawDebugOverlaySettings();
-    void drawWallModels();
+    void drawStageWalls(bool depthOnly = false);
+    void drawWallModels() { drawStageWalls(); }
 };
 
 OVERLAY_METHODS
@@ -517,7 +518,7 @@ for name in ('LONG_RECALL_EXPAND_TIME_MS', 'LONG_RECALL_MIN_RADIUS_MULTIPLIER', 
                        if name in line and line.strip().startswith(('constexpr ', 'const Color '))))
 methods = '\n'.join(params) + '\n' + block(stage_header, 'inline float stageAimSurfaceHeight(') + '\n' + methods
 stubs = stubs.replace('RAISED_FLOOR_AREA', block(stage_header, 'struct RaisedFloorArea') + ';')
-methods += '\nvoid WallScene::drawWallModels() {\n' + block(draw, 'for (int wallIndex = 0; wallIndex < WALLNUM;') + '\n}\n'
+methods += '\n' + block(scene, 'void WallScene::drawStageWalls(') + '\n'
 
 with tempfile.TemporaryDirectory(prefix='debug-overlays-') as temp:
     source = Path(temp) / 'check.cpp'
