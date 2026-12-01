@@ -372,12 +372,37 @@ void testTitleGlyph(Warp& renderer) {
     };
     const auto floor = frame();
     runs[3] = {&writer, u8"\u30ec", {8, 6, 56, 58}, 0, 9};
+    const auto mask = writer.CreateGlyphMask(renderer.device.Get(), reinterpret_cast<const char*>(runs[3].text), 48, 52);
+    expect(mask.Get() != nullptr, "DirectWrite could not rasterize the title mask");
+    ComPtr<ID3D11Resource> resource;
+    mask->GetResource(&resource);
+    ComPtr<ID3D11Texture2D> source;
+    check(resource.As(&source), "glyph texture");
+    D3D11_TEXTURE2D_DESC maskDesc{};
+    source->GetDesc(&maskDesc);
+    maskDesc.Usage = D3D11_USAGE_STAGING;
+    maskDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    maskDesc.BindFlags = 0;
+    ComPtr<ID3D11Texture2D> staging;
+    check(renderer.device->CreateTexture2D(&maskDesc, nullptr, &staging), "glyph readback texture");
+    renderer.gpu->CopyResource(staging.Get(), source.Get());
+    D3D11_MAPPED_SUBRESOURCE pixels{};
+    check(renderer.gpu->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &pixels), "glyph readback");
+    unsigned opaque = 0;
+    for (UINT y = 0; y < maskDesc.Height; ++y) {
+        const auto row = static_cast<const unsigned char*>(pixels.pData) + y * pixels.RowPitch;
+        for (UINT x = 0; x < maskDesc.Width; ++x) opaque += row[x * 4 + 3] >= 128;
+    }
+    renderer.gpu->Unmap(staging.Get(), 0);
+    std::printf("Glyph mask has %u covered pixels\n", opaque);
+    expect(opaque > 40 && opaque < 1100, "incorrect glyph mask alpha");
     const auto flat = frame();
     size_t ink = 0;
     for (size_t i = 0; i < floor.size(); ++i) {
         expect(floor[i][0] > 45 && floor[i][0] < 80, "title floor lost its dark gray");
         if (flat[i][0] + 12 < floor[i][0]) ++ink;
     }
+    std::printf("Projected glyph has %zu shaded pixels\n", ink);
     expect(ink > 40 && ink < 1100, "missing glyph strokes or opaque text rectangle");
     runs[3].tilt = 17;
     expect(frame() != flat, "letter rotation did not rotate the shadow");

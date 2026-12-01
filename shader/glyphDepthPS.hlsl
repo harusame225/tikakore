@@ -1,6 +1,6 @@
 Texture2D glyph : register(t0);
 
-void main(float2 uv : TEXCOORD0)
+void main(float4 position : SV_Position, float2 uv : TEXCOORD0)
 {
     uint width, height;
     glyph.GetDimensions(width, height);
