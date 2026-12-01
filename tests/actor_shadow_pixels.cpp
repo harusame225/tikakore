@@ -421,13 +421,13 @@ void testPlayerSpot(Warp& renderer) {
     const auto off = frame(0, 40, 0, false);
     const auto lit = frame(0, 40, 0.9f, false);
     const auto dim = frame(0, 40, 0.25f, false);
-    const auto small = frame(0, 12, 0.9f, false);
+    const auto narrowSpot = frame(0, 12, 0.9f, false);
     const auto moved = frame(44, 40, 0.9f, false);
     const auto shadow = frame(0, 40, 0.9f, true);
     constexpr UINT center = (size / 2) * size + size / 2;
     expect(lit[center][0] > dim[center][0] + 10 && dim[center][0] > off[center][0],
         "spot intensity did not change the center");
-    expect(small[center + 10] == off[center + 10] && lit[center + 10][0] > off[center + 10][0],
+    expect(narrowSpot[center + 10] == off[center + 10] && lit[center + 10][0] > off[center + 10][0],
         "spot radius did not change the footprint");
     expect(moved[center] == off[center] && moved[center + 22][0] > off[center + 22][0],
         "spot did not follow its target");
