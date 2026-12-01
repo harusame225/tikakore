@@ -92,7 +92,7 @@ def convert(source, reference, destination):
     obj += ["f " + " ".join(f"{i+1}/{i+1}/{i+1}" for i in indices[j:j+3]) for j in range(0, len(indices), 3)]
     (destination / "follower_ant.obj").write_text("\n".join(obj) + "\n", encoding="utf-8")
     (destination / "follower_ant.mtl").write_text(
-        "newmtl AntAtlas\nKa 0 0 0\nKd 1 1 1\nKs 0 0 0\nd 1\nmap_Kd follower_ant_atlas.png\n", encoding="utf-8")
+        "newmtl AntAtlas\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\nd 1\nmap_Kd follower_ant_atlas.png\n", encoding="utf-8")
     (destination / "follower_ant_atlas.png").write_bytes(png)
     print(f"Follower ant: {len(positions)} vertices, {len(indices)//3} triangles; length {target:.5f}, scale {scale:.6f}")
 

@@ -304,7 +304,9 @@ void testFollowerAnt(Warp& renderer) {
     Light light;
     light.ambient = {1,1,1,1};
     renderer.constants(4, light);
-    renderer.constants(3, Material{});
+    Material antMaterial;
+    antMaterial.ambient = {1,1,1,1}; // Match the imported AntAtlas Ka/Kd material.
+    renderer.constants(3, antMaterial);
     renderer.constants(1, matrix(overheadView()));
     renderer.constants(2, matrix(XMMatrixOrthographicLH(14, 14, 1, 1000)));
     CShader actor, caster, floor;
@@ -336,6 +338,7 @@ void testFollowerAnt(Warp& renderer) {
         if (p[0] > 100 && p[1] > 80 && p[2] < 35) ++yellow;
         if (p[0] > 10 && p[0] < 60 && p[1] < 50 && p[2] < 50) ++eyes;
     }
+    std::printf("Ant: %u yellow pixels, %u eye pixels, rows %u..%u\n", yellow, eyes, firstRow, lastRow);
     expect(yellow > 50 && eyes > 1, "ant body or black eye texture did not render");
     expect(lastRow - firstRow >= 33 && lastRow - firstRow <= 39, "ant no longer matches the old 8-unit follower length");
 
