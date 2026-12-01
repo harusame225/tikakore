@@ -8,14 +8,15 @@ namespace
     {
         DirectX::XMFLOAT4X4 lightViewProjection;
         DirectX::XMFLOAT4 lightPosition;
+        DirectX::XMFLOAT4 strength;
     };
 }
 
-bool PlayerDepthShadow::create()
+bool PlayerDepthShadow::create(UINT resolution)
 {
     auto* device = Renderer::GetDevice();
     D3D11_TEXTURE2D_DESC texture{};
-    texture.Width = texture.Height = Resolution;
+    m_resolution = texture.Width = texture.Height = resolution;
     texture.ArraySize = texture.MipLevels = texture.SampleDesc.Count = 1;
     texture.Format = DXGI_FORMAT_R32_TYPELESS;
     texture.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
@@ -55,26 +56,40 @@ bool PlayerDepthShadow::create()
 bool PlayerDepthShadow::render(const Vector3& light, const Vector2& floorSize,
     const std::function<void()>& drawCaster)
 {
-    using namespace DirectX;
-    if (light.y <= 0 || floorSize.x <= 0 || floorSize.y <= 0) return false;
+    if (floorSize.x <= 0 || floorSize.y <= 0) return false;
+    return renderArea(light, {0, 0, 0}, {floorSize.x * 0.5f + 4, floorSize.y * 0.5f + 4},
+        1.0f, false, drawCaster);
+}
 
-    // Look straight down, with an off-center lens spanning the receiving floor.
-    // Rays from any caster to this floor stay inside the same projection.
-    const float nearZ = std::max(0.1f, light.y * 0.005f);
-    const float farZ = light.y + 100.0f;
-    const float scale = nearZ / light.y;
-    const float halfX = floorSize.x * 0.5f + 4.0f;
-    const float halfZ = floorSize.y * 0.5f + 4.0f;
+bool PlayerDepthShadow::renderSpot(const Vector3& target, float radius, float intensity,
+    const std::function<void()>& drawCaster)
+{
+    if (intensity <= 0 || radius <= 0) return false;
+    // Offset the lamp so the silhouette is visible beside the player's feet.
+    const Vector3 light = target + Vector3(-36, 100, -30);
+    return renderArea(light, target, {radius, radius}, intensity, true, drawCaster);
+}
+
+bool PlayerDepthShadow::renderArea(const Vector3& light, const Vector3& target,
+    const Vector2& halfSize, float intensity, bool spot, const std::function<void()>& drawCaster)
+{
+    using namespace DirectX;
+    const float height = light.y - target.y;
+    if (height <= 0) return false;
+    const float nearZ = std::max(0.1f, height * 0.005f);
+    const float farZ = std::max(light.y, height) + 100.0f;
+    const float scale = nearZ / height;
     const XMMATRIX view = XMMatrixLookToLH(light, XMVectorSet(0, -1, 0, 0), XMVectorSet(0, 0, 1, 0));
     const XMMATRIX projection = XMMatrixPerspectiveOffCenterLH(
-        (-halfX - light.x) * scale, (halfX - light.x) * scale,
-        (-halfZ - light.z) * scale, (halfZ - light.z) * scale, nearZ, farZ);
+        (target.x - light.x - halfSize.x) * scale, (target.x - light.x + halfSize.x) * scale,
+        (target.z - light.z - halfSize.y) * scale, (target.z - light.z + halfSize.y) * scale, nearZ, farZ);
     ShadowConstants constants{};
     XMStoreFloat4x4(&constants.lightViewProjection, XMMatrixTranspose(view * projection));
     // Convert a small world-height bias into projected depth in the receiver shader.
     const float biasFactor = 0.08f * nearZ * farZ / (farZ - nearZ);
     constants.lightPosition = XMFLOAT4(light.x, light.y, light.z, biasFactor);
 
+    constants.strength.x = intensity;
     auto* gpu = Renderer::GetDeviceContext();
     gpu->UpdateSubresource(m_constants.Get(), 0, nullptr, &constants, 0, 0);
     // Renderer and the scene camera use a single color target and viewport.
@@ -89,12 +104,13 @@ bool PlayerDepthShadow::render(const Vector3& light, const Vector2& floorSize,
     gpu->RSGetState(&raster);
     gpu->RSGetViewports(&viewportCount, &viewport);
 
-    unbindFloor();
+    if (spot) unbindSpot();
+    else unbindFloor();
     gpu->OMSetRenderTargets(0, nullptr, m_depth.Get());
     gpu->ClearDepthStencilView(m_depth.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
     gpu->OMSetDepthStencilState(nullptr, 0); // LESS, depth writes enabled.
     gpu->RSSetState(m_raster.Get());
-    const D3D11_VIEWPORT mapViewport{0, 0, float(Resolution), float(Resolution), 0, 1};
+    const D3D11_VIEWPORT mapViewport{0, 0, float(m_resolution), float(m_resolution), 0, 1};
     gpu->RSSetViewports(1, &mapViewport);
     gpu->VSSetConstantBuffers(8, 1, m_constants.GetAddressOf());
     drawCaster();
@@ -105,9 +121,10 @@ bool PlayerDepthShadow::render(const Vector3& light, const Vector2& floorSize,
     gpu->RSSetViewports(viewportCount, &viewport);
     ID3D11Buffer* empty = nullptr;
     gpu->VSSetConstantBuffers(8, 1, &empty);
-    gpu->PSSetConstantBuffers(8, 1, m_constants.GetAddressOf());
-    gpu->PSSetShaderResources(4, 1, m_view.GetAddressOf());
-    gpu->PSSetSamplers(1, 1, m_comparisonSampler.GetAddressOf());
+    gpu->PSSetConstantBuffers(spot ? 9 : 8, 1, m_constants.GetAddressOf());
+    gpu->PSSetShaderResources(spot ? 5 : 4, 1, m_view.GetAddressOf());
+    gpu->PSSetSamplers(spot ? 2 : 1, 1, m_comparisonSampler.GetAddressOf());
+    if (spot) gpu->VSSetConstantBuffers(9, 1, m_constants.GetAddressOf());
     return true;
 }
 
@@ -120,4 +137,16 @@ void PlayerDepthShadow::unbindFloor()
     ID3D11SamplerState* sampler = nullptr;
     gpu->PSSetSamplers(1, 1, &sampler);
     gpu->PSSetConstantBuffers(8, 1, &constants);
+}
+
+void PlayerDepthShadow::unbindSpot()
+{
+    auto* gpu = Renderer::GetDeviceContext();
+    ID3D11ShaderResourceView* view = nullptr;
+    ID3D11Buffer* constants = nullptr;
+    ID3D11SamplerState* sampler = nullptr;
+    gpu->PSSetShaderResources(5, 1, &view);
+    gpu->PSSetSamplers(2, 1, &sampler);
+    gpu->PSSetConstantBuffers(9, 1, &constants);
+    gpu->VSSetConstantBuffers(9, 1, &constants);
 }

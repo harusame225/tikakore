@@ -606,6 +606,8 @@
     <None Include="shader\playerDepthVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\glyphDepthPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\stageDome.hlsli"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\playerSpot.hlsli"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\playerSpotVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorFloorVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorPropsPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorPropsVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>

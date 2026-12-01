@@ -3365,7 +3365,7 @@ void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, 
     }
 }
 
-void WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
+bool WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 {
 	if (!m_domeShadowReady.has_value())
 	{
@@ -3386,10 +3386,26 @@ void WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 			});
 		}))
 	{
+		bool spotActive = false;
+		if (m_stageSettings.playerSpotIntensity > 0)
+		{
+			if (!m_spotReady.has_value())
+				m_spotReady = m_playerSpotShader.Create("shader/playerSpotVS.hlsl", "shader/vertexLightingPS.hlsl")
+					&& m_playerSpotShadow.create(1024);
+			if (*m_spotReady)
+				spotActive = m_playerSpotShadow.renderSpot(pose.pos, m_stageSettings.playerSpotRadius,
+					m_stageSettings.playerSpotIntensity, [&]
+					{
+						m_playerDepthShader.SetGPU();
+						m_playerModel.draw(pose, m_playerModelScale);
+					});
+		}
 		m_field->draw(m_domeFloorShader);
 		PlayerDepthShadow::unbindFloor();
+		return spotActive;
 	}
-	else m_field->draw(deltatime);
+	m_field->draw(deltatime);
+	return false;
 }
 
 void WallScene::draw(uint64_t deltatime)
@@ -3440,14 +3456,17 @@ void WallScene::draw(uint64_t deltatime)
 	const float outsideFloorSize = std::max(MAP_FIELD_SIZE_X, MAP_FIELD_SIZE_Z) + Camera::getSettings().farPlane * 2.0f;
 	PlaneDrawerDraw(Vector3(PI * 0.5f, 0.0f, 0.0f), outsideFloorSize, outsideFloorSize,
 		SCENE_LIGHTING_SETTINGS.backgroundColor, 0.0f, -1.0f, 0.0f);
-	if (dome) drawDomeFloor(*dome, deltatime);
+	bool spotActive = false;
+	if (dome) spotActive = drawDomeFloor(*dome, deltatime);
 	else if (bindActorShadows()) m_field->draw(m_actorFloorShader);
 	else m_field->draw(deltatime);
 	drawStageExit();
 
 	// プレイヤーモデル
-	ShaderManager::Get<CShader>("Shader3D")->SetGPU();
+	if (spotActive) m_playerSpotShader.SetGPU();
+	else ShaderManager::Get<CShader>("Shader3D")->SetGPU();
 	m_playerModel.draw(m_player->getSRT(), m_playerModelScale);
+	if (spotActive) PlayerDepthShadow::unbindSpot();
 
 
 	// 生存中の大型敵だけを描画する。体力0の敵は同じ見た目の収集アイテムへ切り替わる。
@@ -5781,6 +5800,15 @@ void WallScene::drawPlayerSettings()
 			m_requestedPlayerCollisionScale = 1.0f;
 		}
 
+		if (ImGui::CollapsingHeader(utf8(u8"スポットライト")))
+		{
+			ImGui::PushItemWidth(190.0f);
+			ImGui::SliderFloat(utf8(u8"照射半径"), &m_stageSettings.playerSpotRadius,
+				10.0f, 200.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::SliderFloat(utf8(u8"光量##spot"), &m_stageSettings.playerSpotIntensity,
+				0.0f, 3.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::PopItemWidth();
+		}
 		auto& dome = m_stageSettings.playerShadowDomePosition;
 		if (dome && ImGui::CollapsingHeader(utf8(u8"ドームライト")))
 		{

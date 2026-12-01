@@ -380,6 +380,8 @@
     <None Include="shader\playerDepthVS.hlsl" />
     <None Include="shader\glyphDepthPS.hlsl" />
     <None Include="shader\stageDome.hlsli" />
+    <None Include="shader\playerSpot.hlsli" />
+    <None Include="shader\playerSpotVS.hlsl" />
     <None Include="shader\actorFloorVS.hlsl" />
     <None Include="shader\actorPropsPS.hlsl" />
     <None Include="shader\actorPropsVS.hlsl" />

@@ -184,7 +184,10 @@ private:
     CShader m_playerDepthShader;
     CShader m_domeFloorShader;
     std::optional<bool> m_domeShadowReady;
-    void drawDomeFloor(const Vector3& light, uint64_t deltatime);
+    PlayerDepthShadow m_playerSpotShadow;
+    CShader m_playerSpotShader;
+    std::optional<bool> m_spotReady;
+    bool drawDomeFloor(const Vector3& light, uint64_t deltatime);
 	bool startStage(int stageNumber, bool carryFollowers = false);
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;

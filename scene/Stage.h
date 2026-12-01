@@ -121,6 +121,8 @@ struct StageSettings
     inline static const Vector3 DefaultDomePosition{-620.0f, 1600.0f, -420.0f};
     std::optional<Vector3> playerShadowDomePosition{DefaultDomePosition};
     float playerShadowDomeIntensity{0.4f};
+    float playerSpotRadius{55.0f};
+    float playerSpotIntensity{0.9f};
 };
 
 inline float stageAimSurfaceHeight(const StageSettings& settings,

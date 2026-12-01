@@ -379,6 +379,65 @@ void testSoftShadow(Warp& renderer) {
     expect(frame(false, 0) == clean, "removed caster left a soft shadow");
 }
 
+void testPlayerSpot(Warp& renderer) {
+    PlayerDepthShadow dome, spot;
+    expect(dome.create() && spot.create(1024), "create independent dome and spot maps");
+    CShader playerShader, caster, receiver;
+    expect(playerShader.Create("shader/playerSpotVS.hlsl", "shader/vertexLightingPS.hlsl"), "spotlit player shader");
+    expect(caster.Create("shader/playerDepthVS.hlsl", ""), "spot caster");
+    expect(receiver.Create("shader/domeFloorVS.hlsl", "shader/domeFloorPS.hlsl"), "spot floor");
+    receiver.SetGPU();
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps;
+    renderer.gpu->VSGetShader(&vs, nullptr, nullptr);
+    renderer.gpu->PSGetShader(&ps, nullptr, nullptr);
+    Light light;
+    light.ambient = {0.15f, 0.15f, 0.15f, 1};
+    light.diffuse = {0.12f, 0.12f, 0.12f, 1};
+    renderer.constants(4, light);
+    renderer.constants(2, matrix(XMMatrixOrthographicLH(128, 128, 1, 1000)));
+    HumanActor player;
+    player.init();
+    player.reset();
+    auto frame = [&](float x, float radius, float intensity, bool cast) {
+        SRT pose;
+        pose.pos.x = x;
+        expect(dome.render({-620, 1600, -420}, {1000, 1000}, [] {}), "dome before spot");
+        if (intensity > 0)
+            expect(spot.renderSpot(pose.pos, radius, intensity, [&] {
+                if (cast) {
+                    caster.SetGPU();
+                    player.draw(pose, HumanActor::DEFAULT_MODEL_SCALE);
+                }
+            }), "spot pass");
+        renderer.constants(0, matrix(XMMatrixIdentity()));
+        renderer.constants(3, Material{});
+        renderer.gpu->IASetInputLayout(renderer.layout.Get());
+        auto result = renderer.draw(vs.Get(), ps.Get());
+        PlayerDepthShadow::unbindFloor();
+        PlayerDepthShadow::unbindSpot();
+        return result;
+    };
+    const auto off = frame(0, 40, 0, false);
+    const auto lit = frame(0, 40, 0.9f, false);
+    const auto dim = frame(0, 40, 0.25f, false);
+    const auto small = frame(0, 12, 0.9f, false);
+    const auto moved = frame(44, 40, 0.9f, false);
+    const auto shadow = frame(0, 40, 0.9f, true);
+    constexpr UINT center = (size / 2) * size + size / 2;
+    expect(lit[center][0] > dim[center][0] + 10 && dim[center][0] > off[center][0],
+        "spot intensity did not change the center");
+    expect(small[center + 10] == off[center + 10] && lit[center + 10][0] > off[center + 10][0],
+        "spot radius did not change the footprint");
+    expect(moved[center] == off[center] && moved[center + 22][0] > off[center + 22][0],
+        "spot did not follow its target");
+    size_t shaded = 0;
+    for (size_t i = 0; i < lit.size(); ++i)
+        if (shadow[i][0] + 10 < lit[i][0]) ++shaded;
+    expect(shaded > 0 && shadow[0] == off[0], "animated player did not occlude the local light");
+    expect(frame(0, 40, 0, false) == off, "disabled spot left residual light");
+}
+
 void testTitleGlyph(Warp& renderer) {
     // DirectWrite uses the same swap-chain setup and bundled font as the title scene.
     HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, size, size,
@@ -545,6 +604,7 @@ void testScenePixels() {
     testStageOnePlayer(renderer);
     testTitleGlyph(renderer);
     testSoftShadow(renderer);
+    testPlayerSpot(renderer);
 }
 }
 int main() {

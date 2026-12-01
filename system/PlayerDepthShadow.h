@@ -7,13 +7,18 @@
 class PlayerDepthShadow
 {
 public:
-    bool create();
+    bool create(UINT resolution = 2048);
     bool render(const Vector3& light, const Vector2& floorSize,
         const std::function<void()>& drawCaster);
+    bool renderSpot(const Vector3& target, float radius, float intensity,
+        const std::function<void()>& drawCaster);
     static void unbindFloor();
+    static void unbindSpot();
 
 private:
-    static constexpr UINT Resolution = 2048;
+    bool renderArea(const Vector3& light, const Vector3& target, const Vector2& halfSize,
+        float intensity, bool spot, const std::function<void()>& drawCaster);
+    UINT m_resolution{};
     ComPtr<ID3D11DepthStencilView> m_depth;
     ComPtr<ID3D11ShaderResourceView> m_view;
     ComPtr<ID3D11Buffer> m_constants;
