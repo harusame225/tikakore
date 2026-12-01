@@ -436,6 +436,40 @@ HRESULT DirectWrite::DrawString(
     return m_renderTarget->EndDraw();
 }
 
+ComPtr<ID3D11ShaderResourceView> DirectWrite::CreateGlyphMask(
+    ID3D11Device* device, std::string_view text, float width, float height) const
+{
+    if (!device || !m_d2dFactory || !m_textFormat || width <= 0 || height <= 0) return {};
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = static_cast<UINT>(std::ceil(width));
+    desc.Height = static_cast<UINT>(std::ceil(height));
+    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<IDXGISurface> surface;
+    if (FAILED(device->CreateTexture2D(&desc, nullptr, &texture)) ||
+        FAILED(texture.As(&surface))) return {};
+
+    ComPtr<ID2D1RenderTarget> target;
+    const auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+    if (FAILED(m_d2dFactory->CreateDxgiSurfaceRenderTarget(surface.Get(), &props, &target))) return {};
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White), &brush))) return {};
+    const auto glyphs = NormalizeText(Utf8OrAcpToWide(text));
+    target->BeginDraw();
+    target->Clear(D2D1::ColorF(0, 0, 0, 0));
+    target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    target->SetTransform(D2D1::Matrix3x2F::Scale(desc.Width / width, desc.Height / height));
+    target->DrawText(glyphs.c_str(), static_cast<UINT32>(glyphs.size()), m_textFormat.Get(),
+        D2D1::RectF(0, 0, width, height), brush.Get());
+    if (FAILED(target->EndDraw())) return {};
+    ComPtr<ID3D11ShaderResourceView> view;
+    if (FAILED(device->CreateShaderResourceView(texture.Get(), nullptr, &view))) return {};
+    return view;
+}
+
 HRESULT DirectWrite::DrawHealthCircle(D2D1_POINT_2F center, float radius, float ratio)
 {
     if (!m_renderTarget || !m_d2dFactory || !m_textBrush || radius <= 0) return E_FAIL;

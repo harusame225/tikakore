@@ -1,4 +1,5 @@
 ﻿#include "TitleScene.h"
+#include "TitleShadows.h"
 #include "../system/DirectWrite.h"
 #include "../Application.h"
 #include "../gameobject/ChaseEnemy.h"
@@ -204,12 +205,11 @@ namespace
 		mesh.Draw();
 	}
 
-	void drawFollowers(CStaticMeshRenderer& mesh, CShader& shader, const Layout& layout,
+	void drawFollowers(CStaticMeshRenderer& mesh, const Layout& layout,
 		float worldPerPixel, const Vector2& approach, const LetterMotion& motion)
 	{
 		const Vector2 side(-approach.y, approach.x);
 		const float carScale = 4.2f * layout.scale * worldPerPixel;
-		shader.SetGPU();
 		for (const auto& offset : FOLLOWER_OFFSETS)
 		{
 			const Vector2 point = motion.followerCenter + (approach * offset.x + side * offset.y) * layout.scale;
@@ -286,6 +286,8 @@ void TitleScene::init()
 	m_floor = std::make_unique<field>(this);
 	m_floor->setsize(FLOOR_SIZE, FLOOR_SIZE);
 	m_floor->init();
+	m_shadows = std::make_unique<TitleShadows>();
+	if (!m_shadows->init()) m_shadows.reset();
 	m_modelShader = std::make_unique<CShader>();
 	m_modelShader->Create("shader/vertexLightingVS.hlsl", "shader/vertexLightingPS.hlsl");
 	m_followerRenderer = loadCarRenderer("assets/model/car001.x");
@@ -391,8 +393,6 @@ void TitleScene::drawCrossing(float viewWidth, float viewHeight)
 	playerPose.pos = path.start + path.direction * (path.speed * movingSeconds);
 	playerPose.rot.y = std::atan2(-path.direction.x, -path.direction.z);
 
-	setOverheadLight(0.85f, 0.22f);
-	m_modelShader->SetGPU();
 	m_playerModel->draw(playerPose, HumanActor::DEFAULT_MODEL_SCALE);
 	const Vector3 side(-path.direction.z, 0.0f, path.direction.x);
 	const float followerScale = FollowerCar::getSettings().followerScale;
@@ -419,14 +419,11 @@ void TitleScene::draw(uint64_t deltatime)
 	Matrix4x4 projection = DirectX::XMMatrixOrthographicLH(viewWidth, viewHeight, 1.0f, 1000.0f);
 	Renderer::SetViewMatrix(&view);
 	Renderer::SetProjectionMatrix(&projection);
-	// 背景は暗く保ち、黄色い車は照明を分けて見えやすくする。
-	setOverheadLight(0.32f, 0.0f);
-	m_floor->draw(deltatime);
-
 	const Layout layout(width, height);
+	const float worldPerPixel = viewHeight / height;
 	std::array<LetterMotion, TITLE_LETTERS.size()> letters{};
+	std::array<Vector2, TITLE_LETTERS.size()> carrierDirections{};
 	std::size_t visibleCount = 0;
-	if (m_introSeconds < INTRO_SECONDS) setOverheadLight(0.85f, 0.22f);
 	for (; visibleCount < TITLE_LETTERS.size(); ++visibleCount)
 	{
 		const float start = static_cast<float>(visibleCount) * LETTER_INTERVAL_SECONDS;
@@ -442,11 +439,18 @@ void TitleScene::draw(uint64_t deltatime)
 		Vector2 approach = letter.approach;
 		approach.Normalize();
 		letters[visibleCount] = moveLetter(layout, letter, approach, elapsed);
-		if (m_titleText)
-			drawFollowers(*m_followerRenderer, *m_modelShader, layout,
-				viewHeight / height, approach, letters[visibleCount]);
+		carrierDirections[visibleCount] = approach;
 	}
-	if (m_introSeconds >= INTRO_SECONDS) drawCrossing(viewWidth, viewHeight);
+
+	auto drawModels = [&] {
+		for (std::size_t i = 0; i < visibleCount; ++i)
+		{
+			const auto& direction = carrierDirections[i];
+			if (m_titleText && (direction.x != 0 || direction.y != 0))
+				drawFollowers(*m_followerRenderer, layout, worldPerPixel, direction, letters[i]);
+		}
+		if (m_introSeconds >= INTRO_SECONDS) drawCrossing(viewWidth, viewHeight);
+	};
 
 	if (m_textScale != layout.scale)
 	{
@@ -455,30 +459,55 @@ void TitleScene::draw(uint64_t deltatime)
 		if (m_menuText) m_menuText->SetFont(titleFont(MENU_FONT_SIZE * m_textScale));
 		if (m_loadingText) m_loadingText->SetFont(loadingFont(m_textScale));
 	}
-	if (m_titleText)
+	// A single layout drives both the visible text and the shadow silhouettes.
+	TitleTextRuns text{};
+	static_assert(std::tuple_size_v<TitleTextRuns> == TITLE_LETTERS.size() + MENU_BUTTONS.size() + 1);
+	for (std::size_t i = 0; i < visibleCount; ++i)
+		text[i] = {m_titleText.get(), TITLE_LETTERS[i].text, layout.rect(letters[i].position, 312, 420),
+			letters[i].tilt, 9.0f};
+
+	const auto hovered = m_startState == StartState::Idle
+		? hoveredAction(layout, CInputManager::GetInstance()) : MenuAction::None;
+	for (std::size_t i = 0; i < MENU_BUTTONS.size(); ++i)
 	{
-		for (std::size_t i = 0; i < visibleCount; ++i)
-			m_titleText->DrawString(reinterpret_cast<const char*>(TITLE_LETTERS[i].text),
-				layout.rect(letters[i].position, 312.0f, 420.0f),
-				D2D1_DRAW_TEXT_OPTIONS_NONE, false, letters[i].tilt);
+		const auto& button = MENU_BUTTONS[i];
+		text[TITLE_LETTERS.size() + i] = {m_menuText.get(), button.text, buttonRect(layout, button),
+			0.0f, 3.0f, button.action == hovered};
 	}
-	if (m_menuText)
-	{
-		const auto hovered = m_startState == StartState::Idle
-			? hoveredAction(layout, CInputManager::GetInstance()) : MenuAction::None;
-		for (const auto& button : MENU_BUTTONS)
-		{
-			const auto rect = buttonRect(layout, button);
-			if (button.action == hovered) m_menuText->DrawFadedOverlay("", rect, 0.0f, 0.32f);
-			m_menuText->DrawString(reinterpret_cast<const char*>(button.text), rect);
-		}
-	}
-	if (m_startState != StartState::Idle && m_loadingText)
+	if (m_startState != StartState::Idle)
 	{
 		const float right = width - 44.0f * layout.scale;
 		const float bottom = height - 34.0f * layout.scale;
-		m_loadingText->DrawString(reinterpret_cast<const char*>(u8"ロード中…"),
-			D2D1::RectF(right - 270.0f * layout.scale, bottom - 58.0f * layout.scale, right, bottom));
+		text.back() = {m_loadingText.get(), u8"ロード中…",
+			D2D1::RectF(right - 270.0f * layout.scale, bottom - 58.0f * layout.scale, right, bottom),
+			0.0f, 2.0f};
+	}
+
+	if (m_shadows) m_shadows->prepareText(text, layout.scale);
+	if (m_shadows && m_shadows->render({FLOOR_SIZE, FLOOR_SIZE}, [&] {
+		drawModels();
+		m_shadows->drawText(text, {layout.centerX, layout.centerY}, worldPerPixel);
+	}))
+	{
+		setOverheadLight(0.22f, 0.12f);
+		m_floor->draw(m_shadows->floorShader);
+		PlayerDepthShadow::unbindFloor();
+	}
+	else
+	{
+		setOverheadLight(0.32f, 0.0f);
+		m_floor->draw(deltatime);
+	}
+
+	setOverheadLight(0.85f, 0.22f);
+	m_modelShader->SetGPU();
+	drawModels();
+	for (const auto& run : text)
+	{
+		if (!run.font) continue;
+		if (run.hovered) run.font->DrawFadedOverlay("", run.rect, 0.0f, 0.32f);
+		run.font->DrawString(reinterpret_cast<const char*>(run.text), run.rect,
+			D2D1_DRAW_TEXT_OPTIONS_NONE, false, run.tilt);
 	}
 	if (m_startState == StartState::WaitingForDraw)
 	{
@@ -493,6 +522,7 @@ void TitleScene::dispose()
 	m_loadingText.reset();
 	m_menuText.reset();
 	m_titleText.reset();
+	m_shadows.reset();
 	m_chaseRenderer.reset();
 	m_followerRenderer.reset();
 	m_playerModel.reset();

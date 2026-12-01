@@ -2,6 +2,7 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include "../system/ActorShadows.h"
+#include "../scene/TitleShadows.h"
 #include "../system/PlayerDepthShadow.h"
 #include "../system/CShader.h"
 #include "../system/HumanActor.h"
@@ -22,7 +23,7 @@ ComPtr<ID3D11Device> Renderer::m_Device;
 ComPtr<ID3D11DeviceContext> Renderer::m_DeviceContext;
 
 void Renderer::Init() {
-    const HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0,
+    const HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
         D3D11_SDK_VERSION, &m_Device, nullptr, &m_DeviceContext);
     if (FAILED(hr)) throw std::runtime_error("create WARP device");
 }
@@ -318,6 +319,75 @@ void testStageOnePlayer(Warp& renderer) {
     expect(frame(true) == playerOnly, "removed actors left shadows on the floor");
 }
 
+void testTitleGlyph(Warp& renderer) {
+    // DirectWrite uses the same swap-chain setup and bundled font as the title scene.
+    HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, size, size,
+        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    expect(window != nullptr, "create hidden title window");
+    ComPtr<IDXGIDevice> device;
+    ComPtr<IDXGIAdapter> adapter;
+    ComPtr<IDXGIFactory> factory;
+    check(renderer.device.As(&device), "DXGI device");
+    check(device->GetAdapter(&adapter), "DXGI adapter");
+    check(adapter->GetParent(IID_PPV_ARGS(&factory)), "DXGI factory");
+    DXGI_SWAP_CHAIN_DESC desc{};
+    desc.BufferDesc.Width = desc.BufferDesc.Height = size;
+    desc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = desc.BufferCount = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.OutputWindow = window;
+    desc.Windowed = TRUE;
+    ComPtr<IDXGISwapChain> chain;
+    check(factory->CreateSwapChain(renderer.device.Get(), &desc, &chain), "title swap chain");
+    FontData font;
+    font.fontSize = 32;
+    font.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
+    font.textAlignment = DWRITE_TEXT_ALIGNMENT_CENTER;
+    font.paragraphAlignment = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
+    DirectWrite writer(font);
+    check(writer.Init(chain.Get()), "title font");
+
+    TitleShadows shadows;
+    expect(shadows.init(), "title shaders");
+    TitleTextRuns runs{};
+    Light light;
+    light.diffuse = {0.22f, 0.22f, 0.22f, 1};
+    light.ambient = {0.12f, 0.12f, 0.12f, 1};
+    renderer.constants(4, light);
+    renderer.constants(2, matrix(XMMatrixOrthographicLH(size, size, 1, 1000)));
+    auto frame = [&] {
+        shadows.prepareText(runs, 1);
+        expect(shadows.render({1000, 1000}, [&] { shadows.drawText(runs, {32, 32}, 1); }), "title depth map");
+        shadows.floorShader.SetGPU();
+        ComPtr<ID3D11VertexShader> vs;
+        ComPtr<ID3D11PixelShader> ps;
+        renderer.gpu->VSGetShader(&vs, nullptr, nullptr);
+        renderer.gpu->PSGetShader(&ps, nullptr, nullptr);
+        renderer.gpu->IASetInputLayout(renderer.layout.Get());
+        renderer.gpu->PSSetShaderResources(0, 1, renderer.atlas.GetAddressOf());
+        renderer.constants(0, matrix(XMMatrixIdentity()));
+        auto result = renderer.draw(vs.Get(), ps.Get());
+        PlayerDepthShadow::unbindFloor();
+        return result;
+    };
+    const auto floor = frame();
+    runs[3] = {&writer, u8"\u30ec", {8, 6, 56, 58}, 0, 9};
+    const auto flat = frame();
+    size_t ink = 0;
+    for (size_t i = 0; i < floor.size(); ++i) {
+        expect(floor[i][0] > 45 && floor[i][0] < 80, "title floor lost its dark gray");
+        if (flat[i][0] + 12 < floor[i][0]) ++ink;
+    }
+    expect(ink > 40 && ink < 1100, "missing glyph strokes or opaque text rectangle");
+    runs[3].tilt = 17;
+    expect(frame() != flat, "letter rotation did not rotate the shadow");
+    runs[3].rect = {-110, 6, -62, 58};
+    expect(frame() == floor, "shadow remained after the letter moved offscreen");
+    writer.Shutdown();
+    chain.Reset();
+    DestroyWindow(window);
+}
+
 void testScenePixels() {
     Warp renderer;
     Light light;
@@ -385,6 +455,7 @@ void testScenePixels() {
     expect(floor() == clean, "hidden caster left a shadow");
     ActorShadows::unbind();
     testStageOnePlayer(renderer);
+    testTitleGlyph(renderer);
 }
 }
 int main() {

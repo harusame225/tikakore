@@ -9,6 +9,7 @@
 
 #include <Windows.h>
 #include <dxgi.h>
+#include <d3d11.h>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
@@ -146,6 +147,8 @@ public:
     void    Shutdown();
 
     void SetFont(FontData setting);
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> CreateGlyphMask(
+        ID3D11Device* device, std::string_view text, float width, float height) const;
 
     void SetFonts(
         FontList::FontName    fontName,

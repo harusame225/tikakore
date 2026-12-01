@@ -118,7 +118,8 @@ struct StageSettings
     std::vector<PressureGateSettings> pressureGates{};
     std::vector<BoundaryWallSpan> boundaryWallSpans{}; // Empty uses the standard perimeter.
     // ゲームステージ共通のドームライト。位置はマップ反転前のワールド座標。
-    std::optional<Vector3> playerShadowDomePosition{Vector3(-620.0f, 1600.0f, -420.0f)};
+    inline static const Vector3 DefaultDomePosition{-620.0f, 1600.0f, -420.0f};
+    std::optional<Vector3> playerShadowDomePosition{DefaultDomePosition};
     float playerShadowDomeIntensity{0.7f};
 };
 

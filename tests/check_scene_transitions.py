@@ -16,6 +16,8 @@ assert 'SceneManager::SetCurrentScene("TitleScene")' in (root / 'game.cpp').read
 rendering = r'''
 #pragma once
 #include <algorithm>
+#include <array>
+#include <functional>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -104,16 +106,17 @@ struct CStaticMesh {
         asset = filename == "assets/model/car001.x" ? Asset::Follower : Asset::Chase;
     }
 };
+inline bool depthPass{};
 struct CStaticMeshRenderer {
     using Asset = CStaticMesh::Asset;
     struct DrawnCar { Vector2 position; float yaw, scale; Asset asset; };
     static inline int loads{}, disposals{};
-    static inline std::vector<DrawnCar> cars;
+    static inline std::vector<DrawnCar> cars, shadows;
     Asset asset{};
     void Init(CStaticMesh& mesh) { asset = mesh.asset; ++loads; }
     void Draw() {
-        assert(CShader::bound && Renderer::brightness > 0.32f && Renderer::world.scale.x > 0.0f);
-        cars.push_back({Renderer::screenPoint(Renderer::world.position),
+        assert(CShader::bound && (depthPass || Renderer::brightness > 0.32f) && Renderer::world.scale.x > 0.0f);
+        (depthPass ? shadows : cars).push_back({Renderer::screenPoint(Renderer::world.position),
                         Renderer::world.rotation.y, Renderer::world.scale.x, asset});
     }
     ~CStaticMeshRenderer() { ++disposals; }
@@ -130,7 +133,7 @@ struct ChaseEnemy { static float getSizeMultiplier() { return 1.7f; } };
 struct HumanActor {
     PLAYER_MODEL_SCALE_DECLARATION
     struct DrawnPlayer { Vector2 position; float yaw, scale; };
-    static inline std::vector<DrawnPlayer> players;
+    static inline std::vector<DrawnPlayer> players, shadows;
     static inline int loads{}, disposals{};
     static inline float walkSpeed{};
     void init() { ++loads; }
@@ -141,8 +144,8 @@ struct HumanActor {
         return false;
     }
     void draw(const SRT& pose, float modelScale) {
-        assert(CShader::bound && Renderer::brightness > 0.32f);
-        players.push_back({Renderer::screenPoint(pose.pos), pose.rot.y, modelScale});
+        assert(CShader::bound && (depthPass || Renderer::brightness > 0.32f));
+        (depthPass ? shadows : players).push_back({Renderer::screenPoint(pose.pos), pose.rot.y, modelScale});
     }
     ~HumanActor() { ++disposals; }
 };
@@ -155,12 +158,13 @@ struct field {
     void init() { assert(sizeX == 1000.0f && sizeZ == 1000.0f); ++loads; }
     void draw(uint64_t) {
         assert(Renderer::viewSet && Renderer::projection.width <= sizeX && Renderer::projection.height <= sizeZ);
-        assert(Renderer::brightness == 0.32f);
+        assert(Renderer::brightness == 0.32f || Renderer::brightness == 0.22f);
         const float aspect = static_cast<float>(Application::width) / Application::height;
         assert(std::abs(Renderer::projection.width / Renderer::projection.height - aspect) < .001f);
         CShader::bound = false;
         ++draws;
     }
+    void draw(CShader&) { assert(Renderer::brightness == 0.22f); draw(0); }
     void dispose() { ++disposals; }
 };
 struct Rect { float left, top, right, bottom; };
@@ -204,6 +208,29 @@ struct DirectWrite {
         if (text == "ロード中…") ++loadingDraws;
     }
 };
+struct TitleTextRun {
+    DirectWrite* font{}; const char8_t* text{}; Rect rect{}; float tilt{}, heightAboveFloor{}; bool hovered{};
+};
+using TitleTextRuns = std::array<TitleTextRun, 7>;
+struct TitleShadows {
+    CShader floorShader;
+    static inline std::vector<TitleTextRun> glyphs;
+    bool init() { return true; }
+    void prepareText(const TitleTextRuns&, float) {}
+    bool render(Vector2 size, const std::function<void()>& draw) {
+        assert(size.x == 1000 && size.y == 1000);
+        depthPass = true;
+        floorShader.SetGPU();
+        draw();
+        depthPass = false;
+        return true;
+    }
+    void drawText(const TitleTextRuns& text, Vector2, float) {
+        assert(depthPass);
+        for (auto run : text) if (run.font) glyphs.push_back(run);
+    }
+};
+struct PlayerDepthShadow { static void unbindFloor() {} };
 '''.replace('PLAYER_MODEL_SCALE_DECLARATION', player_model_scale_declaration())
 
 test = r'''
@@ -251,10 +278,32 @@ void frame(bool enter, int x = 0, int y = 0, bool click = false, uint64_t elapse
     DirectWrite::draws.clear();
     DirectWrite::lines.clear();
     DirectWrite::hovered.clear();
+    CStaticMeshRenderer::shadows.clear();
+    HumanActor::shadows.clear();
+    TitleShadows::glyphs.clear();
     CStaticMeshRenderer::cars.clear();
     HumanActor::players.clear();
     SceneManager::Update(elapsed);
     SceneManager::Draw(elapsed);
+    if (dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene())) {
+        assert(CStaticMeshRenderer::cars.size() == CStaticMeshRenderer::shadows.size());
+        for (size_t i = 0; i < CStaticMeshRenderer::cars.size(); ++i) {
+            const auto& car = CStaticMeshRenderer::cars[i];
+            const auto& shadow = CStaticMeshRenderer::shadows[i];
+            assert(car.asset == shadow.asset && car.scale == shadow.scale && car.yaw == shadow.yaw);
+            assert(car.position.x == shadow.position.x && car.position.y == shadow.position.y);
+        }
+        assert(HumanActor::players.size() == HumanActor::shadows.size());
+        assert(DirectWrite::draws.size() == TitleShadows::glyphs.size());
+        for (size_t i = 0; i < DirectWrite::draws.size(); ++i) {
+            const auto& label = DirectWrite::draws[i];
+            const auto& shadow = TitleShadows::glyphs[i];
+            assert(label.text == reinterpret_cast<const char*>(shadow.text));
+            assert(label.tilt == shadow.tilt && shadow.heightAboveFloor > 0);
+            assert(label.rect.left == shadow.rect.left && label.rect.top == shadow.rect.top);
+            assert(label.rect.right == shadow.rect.right && label.rect.bottom == shadow.rect.bottom);
+        }
+    }
     SceneManager::GetCurrentScene()->drawDebugUI();
 }
 
@@ -560,7 +609,7 @@ with tempfile.TemporaryDirectory(prefix='scene-transitions-') as tmp:
         dest.write_bytes((root / name).read_bytes())
     (directory / 'gameobject').mkdir()
     (directory / 'system/imgui').mkdir()
-    for name in ('system/renderer.h', 'system/DirectWrite.h', 'system/transform.h',
+    for name in ('scene/TitleShadows.h', 'system/renderer.h', 'system/DirectWrite.h', 'system/transform.h',
                  'system/CShader.h', 'system/CStaticMeshRenderer.h', 'system/HumanActor.h',
                  'gameobject/field.h', 'gameobject/FollowerCar.h', 'gameobject/ChaseEnemy.h'):
         (directory / name).write_text('#include "../rendering.h"\n')

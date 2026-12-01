@@ -264,6 +264,9 @@
     <ClInclude Include="scene\TitleScene.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
+    <ClInclude Include="scene\TitleShadows.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
     <ClInclude Include="scene\ResultScene.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
@@ -500,6 +503,9 @@
     <ClCompile Include="scene\TitleScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
+    <ClCompile Include="scene\TitleShadows.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
     <ClCompile Include="scene\ResultScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
@@ -589,6 +595,7 @@
     <None Include="shader\domeFloorPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\domeFloorVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\playerDepthVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\glyphDepthPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\stageDome.hlsli"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorFloorVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\actorPropsPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>

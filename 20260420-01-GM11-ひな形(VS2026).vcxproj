@@ -161,6 +161,7 @@
     <ClInclude Include="gameobject\wall.h" />
     <ClInclude Include="main.h" />
     <ClInclude Include="scene\TitleScene.h" />
+    <ClInclude Include="scene\TitleShadows.h" />
     <ClInclude Include="scene\WallScene.h" />
     <ClInclude Include="scene\ResultScene.h" />
     <ClInclude Include="scene\Stage.h" />
@@ -263,6 +264,7 @@
     <ClCompile Include="gameobject\wall.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="scene\TitleScene.cpp" />
+    <ClCompile Include="scene\TitleShadows.cpp" />
     <ClCompile Include="scene\WallScene.cpp" />
     <ClCompile Include="scene\ResultScene.cpp" />
     <ClCompile Include="scene\Stage0.cpp" />
@@ -373,6 +375,7 @@
     <None Include="shader\domeFloorPS.hlsl" />
     <None Include="shader\domeFloorVS.hlsl" />
     <None Include="shader\playerDepthVS.hlsl" />
+    <None Include="shader\glyphDepthPS.hlsl" />
     <None Include="shader\stageDome.hlsli" />
     <None Include="shader\actorFloorVS.hlsl" />
     <None Include="shader\actorPropsPS.hlsl" />

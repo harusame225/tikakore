@@ -5,6 +5,7 @@
 #include <random>
 #include "../system/IScene.h"
 
+class TitleShadows;
 class CShader;
 class CStaticMeshRenderer;
 class DirectWrite;
@@ -31,6 +32,7 @@ private:
 	void updateCrossing(float seconds);
 	void drawCrossing(float viewWidth, float viewHeight);
 	std::unique_ptr<field> m_floor;
+	std::unique_ptr<TitleShadows> m_shadows;
 	std::unique_ptr<CShader> m_modelShader;
 	std::unique_ptr<HumanActor> m_playerModel;
 	std::unique_ptr<CStaticMeshRenderer> m_followerRenderer;
