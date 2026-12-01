@@ -102,8 +102,8 @@ struct CStaticMesh {
     Asset asset{};
     void Load(const std::string& filename, const std::string& directory) {
         assert(directory == "assets/model/");
-        assert(filename == "assets/model/car001.x" || filename == "assets/model/car002.x");
-        asset = filename == "assets/model/car001.x" ? Asset::Follower : Asset::Chase;
+        assert(filename == "assets/model/follower_ant.obj" || filename == "assets/model/car002.x");
+        asset = filename == "assets/model/follower_ant.obj" ? Asset::Follower : Asset::Chase;
     }
 };
 inline bool depthPass{};

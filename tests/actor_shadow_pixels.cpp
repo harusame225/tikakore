@@ -10,6 +10,8 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 
 #define STBI_ONLY_PNG
@@ -229,6 +231,9 @@ struct Warp {
         gpu->VSSetShader(vs, nullptr, 0);
         gpu->PSSetShader(ps, nullptr, 0);
         quad(-1, 1, -1, 1, -0.2f, rock);
+        return readFrame();
+    }
+    Frame readFrame() {
         gpu->OMSetRenderTargets(0, nullptr, nullptr);
         gpu->CopyResource(readback.Get(), color.Get());
         D3D11_MAPPED_SUBRESOURCE data{};
@@ -240,6 +245,126 @@ struct Warp {
         return frame;
     }
 };
+
+void testFollowerAnt(Warp& renderer) {
+    // Read the shipped OBJ with the same handedness/UV conversion as Assimp.
+    std::ifstream file("assets/model/follower_ant.obj");
+    expect(bool(file), "follower ant OBJ missing");
+    std::vector<XMFLOAT3> positions, normals;
+    std::vector<XMFLOAT2> uvs;
+    std::vector<Vertex> vertices;
+    std::string line;
+    while (std::getline(file, line)) {
+        std::istringstream row(line);
+        std::string type;
+        row >> type;
+        if (type == "v" || type == "vn") {
+            XMFLOAT3 value{};
+            row >> value.x >> value.y >> value.z;
+            value.z = -value.z;
+            (type == "v" ? positions : normals).push_back(value);
+        } else if (type == "vt") {
+            XMFLOAT2 value{};
+            row >> value.x >> value.y;
+            value.y = 1 - value.y;
+            uvs.push_back(value);
+        } else if (type == "f") {
+            Vertex face[3]{};
+            for (auto& vertex : face) {
+                unsigned p{}, t{}, n{};
+                char slash{};
+                row >> p >> slash >> t >> slash >> n;
+                expect(bool(row), "invalid ant face");
+                vertex = {positions.at(p-1), normals.at(n-1), {1,1,1,1}, uvs.at(t-1)};
+            }
+            for (unsigned i : {0u, 2u, 1u}) vertices.push_back(face[i]);
+        }
+    }
+    expect(vertices.size() == 16620, "ant triangles were lost");
+    D3D11_BUFFER_DESC buffer{};
+    buffer.ByteWidth = UINT(vertices.size() * sizeof(Vertex));
+    buffer.Usage = D3D11_USAGE_IMMUTABLE;
+    buffer.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA data{vertices.data(), 0, 0};
+    ComPtr<ID3D11Buffer> mesh;
+    check(renderer.device->CreateBuffer(&buffer, &data, &mesh), "ant vertex buffer");
+    auto drawMesh = [&] {
+        renderer.constants(0, matrix(XMMatrixScaling(0.4f, 0.4f, 0.4f)));
+        renderer.gpu->IASetInputLayout(renderer.layout.Get());
+        renderer.gpu->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        const UINT stride = sizeof(Vertex), offset = 0;
+        renderer.gpu->IASetVertexBuffers(0, 1, mesh.GetAddressOf(), &stride, &offset);
+        renderer.gpu->Draw(UINT(vertices.size()), 0);
+    };
+    int width{}, height{}, channels{};
+    auto* pixels = stbi_load("assets/model/follower_ant_atlas.png", &width, &height, &channels, 4);
+    expect(pixels != nullptr, "ant atlas missing");
+    auto atlas = renderer.texture(UINT(width), UINT(height), DXGI_FORMAT_R8G8B8A8_UNORM, pixels, UINT(width)*4);
+    stbi_image_free(pixels);
+    Light light;
+    light.ambient = {1,1,1,1};
+    renderer.constants(4, light);
+    renderer.constants(3, Material{});
+    renderer.constants(1, matrix(overheadView()));
+    renderer.constants(2, matrix(XMMatrixOrthographicLH(14, 14, 1, 1000)));
+    CShader actor, caster, floor;
+    expect(actor.Create("shader/spotActorVS.hlsl", "shader/spotActorPS.hlsl"), "ant actor shader");
+    expect(caster.Create("shader/playerDepthVS.hlsl", ""), "ant caster shader");
+    expect(floor.Create("shader/domeFloorVS.hlsl", "shader/domeFloorPS.hlsl"), "ant floor shader");
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = desc.Height = size;
+    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+    desc.Format = DXGI_FORMAT_D32_FLOAT;
+    desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    ComPtr<ID3D11Texture2D> depth;
+    ComPtr<ID3D11DepthStencilView> depthView;
+    check(renderer.device->CreateTexture2D(&desc, nullptr, &depth), "ant depth target");
+    check(renderer.device->CreateDepthStencilView(depth.Get(), nullptr, &depthView), "ant depth view");
+    const float clear[]{0,0,0,0};
+    renderer.gpu->ClearRenderTargetView(renderer.target.Get(), clear);
+    renderer.gpu->ClearDepthStencilView(depthView.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+    renderer.gpu->OMSetRenderTargets(1, renderer.target.GetAddressOf(), depthView.Get());
+    renderer.gpu->OMSetDepthStencilState(nullptr, 0);
+    renderer.gpu->PSSetShaderResources(0, 1, atlas.GetAddressOf());
+    actor.SetGPU();
+    drawMesh();
+    const auto frame = renderer.readFrame();
+    unsigned yellow = 0, eyes = 0, firstRow = size, lastRow = 0;
+    for (unsigned i = 0; i < frame.size(); ++i) {
+        const auto& p = frame[i];
+        if (p[3]) { firstRow = (std::min)(firstRow, i / size); lastRow = (std::max)(lastRow, i / size); }
+        if (p[0] > 100 && p[1] > 80 && p[2] < 35) ++yellow;
+        if (p[0] > 10 && p[0] < 60 && p[1] < 50 && p[2] < 50) ++eyes;
+    }
+    expect(yellow > 50 && eyes > 1, "ant body or black eye texture did not render");
+    expect(lastRow - firstRow >= 33 && lastRow - firstRow <= 39, "ant no longer matches the old 8-unit follower length");
+
+    PlayerDepthShadow spot;
+    expect(spot.create(1024), "ant spot shadow target");
+    floor.SetGPU();
+    ComPtr<ID3D11VertexShader> floorVS;
+    ComPtr<ID3D11PixelShader> floorPS;
+    renderer.gpu->VSGetShader(&floorVS, nullptr, nullptr);
+    renderer.gpu->PSGetShader(&floorPS, nullptr, nullptr);
+    auto shadowFrame = [&](bool cast) {
+        expect(spot.renderSpot({0,0,0}, 55, 0.9f, [&] {
+            if (cast) { caster.SetGPU(); drawMesh(); }
+        }), "ant spotlight pass");
+        renderer.constants(0, matrix(XMMatrixIdentity()));
+        const auto result = renderer.draw(floorVS.Get(), floorPS.Get());
+        PlayerDepthShadow::unbindSpot();
+        return result;
+    };
+    // Keep the added light below saturation so the ant's occlusion is measurable.
+    light.ambient = {0.1f,0.1f,0.1f,1};
+    renderer.constants(4, light);
+    const auto clean = shadowFrame(false), shaded = shadowFrame(true);
+    unsigned shadows = 0;
+    for (unsigned i = 0; i < clean.size(); ++i) if (shaded[i][0] + 10 < clean[i][0]) ++shadows;
+    expect(shadows > 5, "ant mesh did not cast a spotlight shadow");
+    expect(shadowFrame(false) == clean, "removed ant left its shadow");
+    std::puts("Yellow follower ant pixels, car-length size and spotlight silhouette passed.");
+}
 
 void testStageOnePlayer(Warp& renderer) {
     PlayerDepthShadow map;
@@ -711,6 +836,7 @@ void testScenePixels() {
     testTitleGlyph(renderer);
     testSoftShadow(renderer);
     testPlayerSpot(renderer);
+    testFollowerAnt(renderer);
 }
 }
 int main() {

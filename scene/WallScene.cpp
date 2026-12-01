@@ -322,8 +322,8 @@ namespace {
 				"assets/model/"),					// テクスチャのパス
 
 			Load3DInfo(
-				"car001.x",
-				"assets/model/car001.x",			// モデル名
+				"follower_ant.obj",
+				"assets/model/follower_ant.obj",	// 車と全長を揃えた黄色いアリ
 				"assets/model/"),					// テクスチャのパス
 
 			Load3DInfo(
@@ -3352,7 +3352,7 @@ void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, 
 {
     SRT pose;
     for (size_t i = 0; i < m_followerCars.size(); ++i)
-        if (getFollowerDrawSRT(i, pose)) visit("car001.x", pose);
+        if (getFollowerDrawSRT(i, pose)) visit("follower_ant.obj", pose);
     for (size_t i = 0; i < m_enemies.size(); ++i)
     {
         if (!m_enemies[i] || m_bossEnemyHealth[i] <= 0) continue;
@@ -3622,7 +3622,7 @@ void WallScene::draw(uint64_t deltatime)
     }
     Renderer::SetBlendState(BS_ALPHABLEND);
 
-	// フォロワーは納品報酬で増えた車も含め、黄色のcar001.xで統一する。
+	// 納品報酬で増えたフォロワーも、同じ黄色いアリで描画する。
 	for (size_t followerIndex = 0;
 		followerIndex < m_followerCars.size();
 		++followerIndex)
@@ -3634,7 +3634,7 @@ void WallScene::draw(uint64_t deltatime)
 
 		// 直前の体力バー描画から3Dモデル用シェーダへ戻す。
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		MeshManager::getRenderer<CStaticMeshRenderer>("car001.x")->Draw();
+		MeshManager::getRenderer<CStaticMeshRenderer>("follower_ant.obj")->Draw();
 	}
 
 	// 自陣の目印。

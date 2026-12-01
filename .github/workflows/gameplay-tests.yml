@@ -16,6 +16,8 @@ jobs:
           persist-credentials: false
       - name: Stage initialization
         run: python3 tests/check_stage_initialization.py
+      - name: Follower ant asset import
+        run: python3 tests/check_follower_ant.py
       - name: Spotlight caster geometry and puzzle state
         run: python3 tests/check_spotlight_casters.py
       - name: Delivery, goal and follower carry-over
