@@ -368,6 +368,23 @@ int main() {
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.23f));
 
+    // Stage 6's render-only skirt closes the gap to the lowered floor.
+    stageModels.clear();
+    scene.m_stageNumber = 6;
+    scene.drawWallModels();
+    assert(stageModels.size() == 3);
+    for (size_t i = 0; i < stageModels.size(); ++i) {
+        const auto& drawn = stageModels[i].second;
+        const auto pose = scene.m_walls[i]->getSRT();
+        const float collisionHeight = scene.m_walls[i]->getheight();
+        assert(near(drawn.pos.y - drawn.height * 0.5f, pose.pos.y - collisionHeight * 0.5f - 0.5f));
+        assert(near(drawn.pos.y + drawn.height * 0.5f, pose.pos.y + collisionHeight * 0.5f));
+        assert(near(drawn.width, scene.m_walls[i]->getwidth()));
+        assert(near(drawn.pos.x, pose.pos.x) && near(drawn.pos.z, pose.pos.z));
+        assert(near(drawn.rot.y, pose.rot.y));
+    }
+    scene.m_stageNumber = 1;
+
     stageModels.clear();
     scene.m_stageSettings.fixedWalls = {{false}, {true}};
     scene.drawWallModels();
