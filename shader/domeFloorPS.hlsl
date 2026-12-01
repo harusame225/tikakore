@@ -7,7 +7,7 @@ Texture2D<float> ActorDepth : register(t4);
 SamplerComparisonState ShadowSampler : register(s1);
 
 // Spacing in shadow-map texels. Increase for a wider, softer edge.
-static const float SHADOW_SOFTNESS = 2.0;
+static const float SHADOW_SOFTNESS = 3.0;
 static const float SHADOW_WEIGHTS[5] = {1, 4, 6, 4, 1};
 
 float actorVisibility(float3 world)
