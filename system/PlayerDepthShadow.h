@@ -18,4 +18,5 @@ private:
     ComPtr<ID3D11ShaderResourceView> m_view;
     ComPtr<ID3D11Buffer> m_constants;
     ComPtr<ID3D11RasterizerState> m_raster;
+    ComPtr<ID3D11SamplerState> m_comparisonSampler;
 };

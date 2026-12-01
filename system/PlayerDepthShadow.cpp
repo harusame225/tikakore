@@ -36,6 +36,15 @@ bool PlayerDepthShadow::create()
     buffer.ByteWidth = sizeof(ShadowConstants);
     buffer.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     if (FAILED(device->CreateBuffer(&buffer, nullptr, &m_constants))) return false;
+    // Hardware comparison filtering interpolates visibility across depth texels.
+    D3D11_SAMPLER_DESC sampler{};
+    sampler.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+    sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_BORDER;
+    sampler.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
+    std::fill_n(sampler.BorderColor, 4, 1.0f);
+    sampler.MaxLOD = D3D11_FLOAT32_MAX;
+    if (FAILED(device->CreateSamplerState(&sampler, &m_comparisonSampler))) return false;
+
     D3D11_RASTERIZER_DESC raster{};
     raster.FillMode = D3D11_FILL_SOLID;
     raster.CullMode = D3D11_CULL_NONE;
@@ -98,6 +107,7 @@ bool PlayerDepthShadow::render(const Vector3& light, const Vector2& floorSize,
     gpu->VSSetConstantBuffers(8, 1, &empty);
     gpu->PSSetConstantBuffers(8, 1, m_constants.GetAddressOf());
     gpu->PSSetShaderResources(4, 1, m_view.GetAddressOf());
+    gpu->PSSetSamplers(1, 1, m_comparisonSampler.GetAddressOf());
     return true;
 }
 
@@ -107,5 +117,7 @@ void PlayerDepthShadow::unbindFloor()
     ID3D11ShaderResourceView* view = nullptr;
     ID3D11Buffer* constants = nullptr;
     gpu->PSSetShaderResources(4, 1, &view);
+    ID3D11SamplerState* sampler = nullptr;
+    gpu->PSSetSamplers(1, 1, &sampler);
     gpu->PSSetConstantBuffers(8, 1, &constants);
 }

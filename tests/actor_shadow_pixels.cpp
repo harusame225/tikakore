@@ -319,6 +319,58 @@ void testStageOnePlayer(Warp& renderer) {
     expect(frame(true) == playerOnly, "removed actors left shadows on the floor");
 }
 
+void testSoftShadow(Warp& renderer) {
+    PlayerDepthShadow map;
+    expect(map.create(), "create soft shadow target");
+    CShader caster, floor;
+    expect(caster.Create("shader/playerDepthVS.hlsl", ""), "soft shadow caster");
+    expect(floor.Create("shader/domeFloorVS.hlsl", "shader/domeFloorPS.hlsl"), "soft shadow receiver");
+    floor.SetGPU();
+    ComPtr<ID3D11VertexShader> floorVS;
+    ComPtr<ID3D11PixelShader> floorPS;
+    renderer.gpu->VSGetShader(&floorVS, nullptr, nullptr);
+    renderer.gpu->PSGetShader(&floorPS, nullptr, nullptr);
+    Light light;
+    light.diffuse = {0.6f, 0.6f, 0.6f, 1};
+    light.ambient = {0.2f, 0.2f, 0.2f, 1};
+    renderer.constants(4, light);
+    renderer.constants(2, matrix(XMMatrixOrthographicLH(64, 64, 1, 1000)));
+    auto frame = [&](bool drawCaster, float offset) {
+        renderer.gpu->OMSetRenderTargets(1, renderer.target.GetAddressOf(), nullptr);
+        expect(map.render({0, 1600, 0}, {1000, 1000}, [&] {
+            if (!drawCaster) return;
+            caster.SetGPU();
+            renderer.gpu->IASetInputLayout(renderer.layout.Get());
+            renderer.constants(0, matrix(XMMatrixTranslation(offset, 0, 0)));
+            renderer.quad(-0.04f, 0.04f, -0.04f, 0.04f, 15);
+        }), "soft shadow render");
+        renderer.constants(0, matrix(XMMatrixIdentity()));
+        renderer.constants(3, Material{});
+        renderer.gpu->IASetInputLayout(renderer.layout.Get());
+        auto result = renderer.draw(floorVS.Get(), floorPS.Get());
+        PlayerDepthShadow::unbindFloor();
+        ComPtr<ID3D11SamplerState> sampler;
+        renderer.gpu->PSGetSamplers(1, 1, &sampler);
+        expect(sampler.Get() == nullptr, "comparison sampler leaked");
+        return result;
+    };
+    const auto clean = frame(false, 0);
+    const auto soft = frame(true, 0);
+    unsigned transitionPixels = 0;
+    for (UINT x = 0; x < size; ++x) {
+        const auto i = size / 2 * size + x;
+        const int darkening = int(clean[i][0]) - int(soft[i][0]);
+        if (darkening > 8 && darkening < 85) ++transitionPixels;
+    }
+    std::printf("Soft shadow edge has %u intermediate pixels\n", transitionPixels);
+    expect(transitionPixels >= 6, "shadow edge has no soft transition");
+    expect(soft[size / 2 * size + size / 2][0] + 95 < clean[size / 2 * size + size / 2][0],
+        "filter washed out the shadow center");
+    expect(soft[0] == clean[0] && soft.back() == clean.back(), "softness spread over the entire floor");
+    expect(frame(true, 0.25f) != soft, "subtexel movement did not update the soft edge");
+    expect(frame(false, 0) == clean, "removed caster left a soft shadow");
+}
+
 void testTitleGlyph(Warp& renderer) {
     // DirectWrite uses the same swap-chain setup and bundled font as the title scene.
     HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, size, size,
@@ -481,6 +533,7 @@ void testScenePixels() {
     ActorShadows::unbind();
     testStageOnePlayer(renderer);
     testTitleGlyph(renderer);
+    testSoftShadow(renderer);
 }
 }
 int main() {

@@ -4,6 +4,11 @@
 #include "stageDome.hlsli"
 
 Texture2D<float> ActorDepth : register(t4);
+SamplerComparisonState ShadowSampler : register(s1);
+
+// Spacing in shadow-map texels. Increase for a wider, softer edge.
+static const float SHADOW_SOFTNESS = 2.0;
+static const float SHADOW_WEIGHTS[5] = {1, 4, 6, 4, 1};
 
 float actorVisibility(float3 world)
 {
@@ -14,20 +19,22 @@ float actorVisibility(float3 world)
 
     uint width, height;
     ActorDepth.GetDimensions(width, height);
-    int2 size = int2(width, height);
-    int2 center = int2((ndc.xy * float2(0.5, -0.5) + 0.5) * size);
+    float2 texelSize = 1.0 / float2(width, height);
+    float2 uv = ndc.xy * float2(0.5, -0.5) + 0.5;
     float receiverDepth = ndc.z - DepthBiasFactor / (clip.w * clip.w);
     float lit = 0;
-    [unroll] for (int y = -1; y <= 1; ++y)
+    // Weighted 5x5 PCF with bilinear depth comparisons keeps the edge continuous
+    // as actors, the camera and the title letters move between texels.
+    [unroll] for (int y = -2; y <= 2; ++y)
     {
-        [unroll] for (int x = -1; x <= 1; ++x)
+        [unroll] for (int x = -2; x <= 2; ++x)
         {
-            int2 p = center + int2(x, y);
-            if (any(p < 0) || any(p >= size)) lit += 1;
-            else lit += step(receiverDepth, ActorDepth.Load(int3(p, 0)));
+            float2 offset = float2(x, y) * texelSize * SHADOW_SOFTNESS;
+            float weight = SHADOW_WEIGHTS[x + 2] * SHADOW_WEIGHTS[y + 2];
+            lit += weight * ActorDepth.SampleCmpLevelZero(ShadowSampler, uv + offset, receiverDepth);
         }
     }
-    return lit / 9;
+    return lit / 256.0;
 }
 
 float4 main(PS_IN input, float3 world : TEXCOORD1, float3 normal : TEXCOORD2) : SV_Target
