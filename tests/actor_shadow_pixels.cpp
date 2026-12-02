@@ -403,11 +403,11 @@ void testFollowerAnt(Warp& renderer) {
 void testGrassBatch(Warp& renderer) {
     GrassBatch grass;
     const std::vector<GrassPlacement::Instance> plants{
-        {-14,0,0,9,1},{0,0,0.8f,8,1},{14,0,2.0f,10,1}};
+        {-8,0,0,9,1},{0,0,0.8f,8,1},{8,0,2.0f,10,1}};
     expect(grass.create(plants,[](float,float){return -0.18f;}),"grass batch creation");
     renderer.constants(1,matrix(XMMatrixLookAtLH(XMVectorSet(0,35,45,1),
         XMVectorSet(0,0,0,1),XMVectorSet(0,1,0,0))));
-    renderer.constants(2,matrix(XMMatrixOrthographicLH(64,64,1,1000)));
+    renderer.constants(2,matrix(XMMatrixOrthographicLH(32,32,1,1000)));
     Light light; light.ambient={1,1,1,1}; renderer.constants(4,light);
     const float clear[4]{};
     renderer.gpu->OMSetRenderTargets(1,renderer.target.GetAddressOf(),nullptr);
@@ -418,10 +418,11 @@ void testGrassBatch(Warp& renderer) {
     for(const auto& p:frame) if(p[1]>p[0] && p[1]>p[2] && p[1]>20) ++green;
     std::printf("Grass batch has %u green pixels\n",green);
     expect(green>12,"batched grass texture/geometry did not render");
-    for(int center:{18,32,46}) {
+    for(int center:{16,32,48}) {
         unsigned visible=0;
         for(unsigned row=0;row<size;++row) for(int col=center-7;col<=center+7;++col)
             if(frame[row*size+col][1]>20) ++visible;
+        std::printf("Grass cluster at column %d has %u visible pixels\n",center,visible);
         expect(visible>2,"a batched grass placement was lost");
     }
 }
