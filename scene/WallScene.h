@@ -178,7 +178,7 @@ private:
     void drawStageWalls(bool depthOnly = false);
     void drawStagePuzzles(bool depthOnly = false);
     bool bindActorShadows();
-    void forEachStaticShadowCaster(const std::function<void(const char*, const SRT&)>& visit) const;
+    void forEachStaticShadowCaster(const std::function<void(const char*, const SRT&)>& visit, bool animate = false) const;
     ActorShadows m_actorShadows;
     CShader m_actorFloorShader;
     PlayerDepthShadow m_playerDepthShadow;

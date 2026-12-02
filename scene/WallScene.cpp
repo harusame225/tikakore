@@ -1,4 +1,5 @@
-﻿#include    <memory>
+﻿#include "../system/MoleGait.h"
+#include    <memory>
 #include	<string>
 #include	<array>
 #include	<cstdint>
@@ -3349,7 +3350,7 @@ bool WallScene::bindActorShadows()
     return m_actorShadows.bind();
 }
 
-void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, const SRT&)>& visit) const
+void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, const SRT&)>& visit, bool animate) const
 {
     SRT pose;
     for (size_t i = 0; i < m_followerCars.size(); ++i)
@@ -3362,7 +3363,12 @@ void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, 
         visit(m_enemies[i]->meshId(), pose);
     }
     for (const auto& chase : m_chaseEnemies)
-        if (chase && chase->isVisible()) visit("chase_mole.obj", chase->getSRT());
+        if (chase && chase->isVisible())
+        {
+            if (animate) setMoleGait(chase->walkPhase(), chase->walkStrength());
+            visit("chase_mole.obj", chase->getSRT());
+            if (animate) setMoleGait(0, 0);
+        }
     for (const auto& item : m_collectibleItems)
     {
         if (!item || !item->getDrawSRT(pose)) continue;
@@ -3390,7 +3396,7 @@ bool WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 				Matrix4x4 world = actorPose.GetMatrix();
 				Renderer::SetWorldMatrix(&world);
 				MeshManager::getRenderer<CStaticMeshRenderer>(id)->DrawGeometryOnly();
-			});
+			}, true);
 		}))
 	{
 		bool spotActive = false;
@@ -3410,7 +3416,7 @@ bool WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 							Matrix4x4 world = actorPose.GetMatrix();
 							Renderer::SetWorldMatrix(&world);
 							MeshManager::getRenderer<CStaticMeshRenderer>(id)->DrawGeometryOnly();
-						});
+						}, true);
 						// Scenery receives light, but only actors cast spotlight shadows.
 					});
 		}
@@ -3586,7 +3592,9 @@ void WallScene::draw(uint64_t deltatime)
 		Matrix4x4 world = chaseEnemy->getSRT().GetMatrix();
 		Renderer::SetWorldMatrix(&world);
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		MeshManager::getRenderer<CStaticMeshRenderer>("chase_mole.obj")->Draw();
+		setMoleGait(chaseEnemy->walkPhase(), chaseEnemy->walkStrength());
+        MeshManager::getRenderer<CStaticMeshRenderer>("chase_mole.obj")->Draw();
+        setMoleGait(0, 0);
 	}
 
 	// 通常アイテムは人型、倒した敵アイテムは敵と同じ車モデルで描画する。

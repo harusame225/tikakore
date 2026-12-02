@@ -1,4 +1,5 @@
-﻿#include "TitleScene.h"
+﻿#include "../system/MoleGait.h"
+#include "TitleScene.h"
 #include "TitleShadows.h"
 #include "../system/DirectWrite.h"
 #include "../Application.h"
@@ -403,8 +404,10 @@ void TitleScene::drawCrossing(float viewWidth, float viewHeight)
 		drawCar(*m_followerRenderer, position, playerPose.rot.y, followerScale);
 	}
 	const float chaseScale = enemy::getSettings().scale * ChaseEnemy::getSizeMultiplier();
+	setMoleGait(movingSeconds * path.speed / chaseScale * 0.9f, 1.0f);
 	drawCar(*m_chaseRenderer, playerPose.pos - path.direction * CHASE_DISTANCE_BEHIND_PLAYER,
 		playerPose.rot.y, chaseScale);
+	setMoleGait(0, 0);
 }
 
 void TitleScene::draw(uint64_t deltatime)
