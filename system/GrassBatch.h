@@ -62,7 +62,7 @@ public:
     void draw()
     {
         if (!m_ready) return;
-        auto world=Matrix4x4::Identity;
+        auto world=Matrix4x4::CreateScale(1.0f);
         Renderer::SetWorldMatrix(&world);
         m_shader.SetGPU(); m_material.SetGPU(); m_texture.SetGPU();
         m_mesh.Draw();
