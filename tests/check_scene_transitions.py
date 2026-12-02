@@ -23,6 +23,7 @@ rendering = r'''
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "system/GrassPlacement.h"
 
 struct Vector2 {
     float x{}, y{};
@@ -107,6 +108,23 @@ struct CStaticMesh {
     }
 };
 inline bool depthPass{};
+struct GrassBatch {
+    static inline int loads{}, draws{}, disposals{};
+    template<class Ground>
+    bool create(const std::vector<GrassPlacement::Instance>& plants, Ground ground) {
+        assert(!plants.empty());
+        for (const auto& p : plants) {
+            assert(std::abs(p.x)+GrassPlacement::CLEARANCE<500);
+            assert(std::abs(p.z)+GrassPlacement::CLEARANCE<500);
+            assert(p.height>=GrassPlacement::GRASS_MIN_HEIGHT && p.height<=GrassPlacement::GRASS_MAX_HEIGHT);
+            assert(std::abs(ground(p.x,p.z)+0.18f)<0.001f);
+        }
+        ++loads;
+        return true;
+    }
+    void draw() { assert(!depthPass && Renderer::brightness==0.85f); ++draws; }
+    ~GrassBatch() { ++disposals; }
+};
 struct CStaticMeshRenderer {
     using Asset = CStaticMesh::Asset;
     struct DrawnCar { Vector2 position; float yaw, scale; Asset asset; };
@@ -156,6 +174,7 @@ struct field {
     explicit field(IScene*) {}
     void setsize(float width, float height) { sizeX = width; sizeZ = height; }
     void init() { assert(sizeX == 1000.0f && sizeZ == 1000.0f); ++loads; }
+    float GetHeight2(Vector3) { return 0; }
     void draw(uint64_t) {
         assert(Renderer::viewSet && Renderer::projection.width <= sizeX && Renderer::projection.height <= sizeZ);
         assert(Renderer::brightness == 0.32f || Renderer::brightness == 0.22f);
@@ -286,6 +305,7 @@ void frame(bool enter, int x = 0, int y = 0, bool click = false, uint64_t elapse
     SceneManager::Update(elapsed);
     SceneManager::Draw(elapsed);
     if (dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene())) {
+        assert(GrassBatch::loads == 1 && GrassBatch::draws == field::draws);
         assert(CStaticMeshRenderer::cars.size() == CStaticMeshRenderer::shadows.size());
         for (size_t i = 0; i < CStaticMeshRenderer::cars.size(); ++i) {
             const auto& car = CStaticMeshRenderer::cars[i];
@@ -595,6 +615,7 @@ int main() {
     assert(!SceneManager::GetCurrentScene());
     assert(field::disposals == 1 && WallScene::disposals == 1 && DirectWrite::destructions == 4);
     assert(CStaticMeshRenderer::disposals == 2 && HumanActor::disposals == 1);
+    assert(GrassBatch::disposals == 1);
     std::cout << "Scene transitions passed: title deliveries, eight randomized two-second crossings, loading, controls and replay.\n";
 }
 '''
@@ -603,7 +624,7 @@ with tempfile.TemporaryDirectory(prefix='scene-transitions-') as tmp:
     directory = Path(tmp)
     sources = ('system/scenemanager.cpp', 'scene/TitleScene.cpp', 'scene/ResultScene.cpp')
     headers = ('system/IScene.h', 'system/scenemanager.h', 'system/SceneClassFactory.h',
-               'scene/TitleScene.h', 'scene/ResultScene.h')
+               'scene/TitleScene.h', 'scene/ResultScene.h', 'system/GrassPlacement.h')
     for name in (*sources, *headers):
         dest = directory / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -611,7 +632,7 @@ with tempfile.TemporaryDirectory(prefix='scene-transitions-') as tmp:
     (directory / 'gameobject').mkdir()
     (directory / 'system/imgui').mkdir()
     for name in ('scene/TitleShadows.h', 'system/renderer.h', 'system/DirectWrite.h', 'system/transform.h',
-                 'system/CShader.h', 'system/CStaticMeshRenderer.h', 'system/HumanActor.h',
+                 'system/CShader.h', 'system/CStaticMeshRenderer.h', 'system/HumanActor.h', 'system/GrassBatch.h',
                  'gameobject/field.h', 'gameobject/FollowerCar.h', 'gameobject/ChaseEnemy.h'):
         (directory / name).write_text('#include "../rendering.h"\n')
     (directory / 'system/imgui/imgui.h').write_text('''#pragma once

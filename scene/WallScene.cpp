@@ -3342,11 +3342,6 @@ namespace
 
 void WallScene::drawStageGrass()
 {
-    if (m_stageNumber != 1)
-    {
-        m_grass.reset(); m_grassReflection.reset();
-        return;
-    }
     if (!m_grassReflection || *m_grassReflection != m_stageReflection)
     {
         m_grass.reset();
@@ -3366,6 +3361,15 @@ void WallScene::drawStageGrass()
             { return (p.x-c.x)*(p.x-c.x)+(p.z-c.z)*(p.z-c.z)>r*r; };
             if (!away(m_playerRespawnPosition,38) || !away(m_stageExitPosition,m_stageExitRadius+10)) return false;
             for (const auto& item : m_stageSettings.collectibles) if (!away(item,22)) return false;
+            // 板置き場・橋の建設場所・スイッチを草で隠さない。
+            for (const auto& bridge : m_stageSettings.bridgePuzzles)
+            {
+                if (!away(bridge.boardPilePosition,38) || !away(bridge.deliveryPosition,22)) return false;
+                for (const auto& tile : bridge.bridgeTiles)
+                    if (std::abs(p.x-tile.x) <= 25+radius && std::abs(p.z-tile.z) <= 25+radius) return false;
+            }
+            for (const auto& gate : m_stageSettings.pressureGates)
+                if (gate.switchFootprint().contains(p,radius)) return false;
             return true;
         });
         for (auto& plant : plants)
@@ -5024,6 +5028,8 @@ void WallScene::initializeStage6()
 // 配置はステージ別、タイマー・運搬・戦闘・隊列の初期化は共通。
 void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflection)
 {
+	// 同じ反転方向で次のステージへ移動した場合も、草を作り直す。
+	m_grassReflection.reset();
 	m_floorIntro.reset();
 	m_stage = std::move(stage);
 	// 入場・再挑戦・デバッグ移動ごとに一度だけ、各25%で配置を選ぶ。
@@ -5372,6 +5378,8 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 
 void WallScene::rebuildStageFloor()
 {
+	// 橋の建設などで床の形が変わったら、次の描画で配置を更新する。
+	m_grassReflection.reset();
 	std::vector<TransportNavigation::Wall> fixedWalls;
 	fixedWalls.reserve(BREAKABLE_WALL_FIRST_INDEX);
 	for (int i = 0; i < BREAKABLE_WALL_FIRST_INDEX; ++i)
