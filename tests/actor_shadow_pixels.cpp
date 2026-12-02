@@ -6,6 +6,7 @@
 #include "../system/PlayerDepthShadow.h"
 #include "../system/CShader.h"
 #include "../system/HumanActor.h"
+#include "../system/GrassBatch.h"
 #include <wrl/client.h>
 #include <array>
 #include <cstdio>
@@ -36,6 +37,36 @@ void Renderer::SetWorldMatrix(Matrix4x4* world) {
     m_DeviceContext->VSGetConstantBuffers(0, 1, &buffer);
     const auto transposed = world->Transpose();
     m_DeviceContext->UpdateSubresource(buffer.Get(), 0, nullptr, &transposed, 0, 0);
+}
+
+// Test importer for the supplied triangle-only grass OBJ. Production uses
+// Assimp; this preserves its handedness/UV conversion without linking that DLL.
+void CStaticMesh::Load(std::string filename, std::string) {
+    if (filename != "assets/model/grass_small_lite.obj") throw std::runtime_error("unexpected grass asset");
+    std::ifstream file(filename);
+    if (!file) throw std::runtime_error("grass OBJ missing");
+    std::vector<Vector3> positions,normals;
+    std::vector<Vector2> uvs;
+    std::string line;
+    while(std::getline(file,line)) {
+        std::istringstream row(line); std::string kind; row>>kind;
+        if(kind=="v" || kind=="vn") {
+            Vector3 value; row>>value.x>>value.y>>value.z; value.z=-value.z;
+            (kind=="v" ? positions:normals).push_back(value);
+        } else if(kind=="vt") {
+            Vector2 value; row>>value.x>>value.y; value.y=1-value.y; uvs.push_back(value);
+        } else if(kind=="f") {
+            VERTEX_3D face[3]{};
+            for(auto& v:face) {
+                unsigned p{},t{},n{}; char slash{}; row>>p>>slash>>t>>slash>>n;
+                v.Position=positions.at(p-1); v.Normal=normals.at(n-1);
+                v.TexCoord=uvs.at(t-1); v.Diffuse=Color(1,1,1,1);
+            }
+            for(unsigned i:{0u,2u,1u}) {
+                m_indices.push_back(UINT(m_vertices.size())); m_vertices.push_back(face[i]);
+            }
+        }
+    }
 }
 
 namespace {
@@ -367,6 +398,32 @@ void testFollowerAnt(Warp& renderer) {
     expect(shadows > 5, "ant mesh did not cast a spotlight shadow");
     expect(shadowFrame(false) == clean, "removed ant left its shadow");
     std::puts("Yellow follower ant pixels, car-length size and spotlight silhouette passed.");
+}
+
+void testGrassBatch(Warp& renderer) {
+    GrassBatch grass;
+    const std::vector<GrassPlacement::Instance> plants{
+        {-14,0,0,9,1},{0,0,0.8f,8,1},{14,0,2.0f,10,1}};
+    expect(grass.create(plants,[](float,float){return -0.18f;}),"grass batch creation");
+    renderer.constants(1,matrix(XMMatrixLookAtLH(XMVectorSet(0,35,45,1),
+        XMVectorSet(0,0,0,1),XMVectorSet(0,1,0,0))));
+    renderer.constants(2,matrix(XMMatrixOrthographicLH(64,64,1,1000)));
+    Light light; light.ambient={1,1,1,1}; renderer.constants(4,light);
+    const float clear[4]{};
+    renderer.gpu->OMSetRenderTargets(1,renderer.target.GetAddressOf(),nullptr);
+    renderer.gpu->ClearRenderTargetView(renderer.target.Get(),clear);
+    grass.draw();
+    const auto frame=renderer.readFrame();
+    unsigned green=0;
+    for(const auto& p:frame) if(p[1]>p[0] && p[1]>p[2] && p[1]>20) ++green;
+    std::printf("Grass batch has %u green pixels\n",green);
+    expect(green>12,"batched grass texture/geometry did not render");
+    for(int center:{18,32,46}) {
+        unsigned visible=0;
+        for(unsigned row=0;row<size;++row) for(int col=center-7;col<=center+7;++col)
+            if(frame[row*size+col][1]>20) ++visible;
+        expect(visible>2,"a batched grass placement was lost");
+    }
 }
 
 void testStageOnePlayer(Warp& renderer) {
@@ -840,6 +897,7 @@ void testScenePixels() {
     testSoftShadow(renderer);
     testPlayerSpot(renderer);
     testFollowerAnt(renderer);
+    testGrassBatch(renderer);
 }
 }
 int main() {

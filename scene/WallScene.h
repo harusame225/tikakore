@@ -34,6 +34,8 @@
 struct WallData;
 enum class ResultOutcome;
 
+class GrassBatch;
+
 class WallScene : public IScene
 {
 public:
@@ -52,6 +54,7 @@ public:
 	static constexpr int COLLECTIBLE_ITEM_COUNT = 7;
 
 	explicit WallScene();
+	~WallScene() override;
 	void update(uint64_t deltatime) override;
 	void draw(uint64_t deltatime) override;
 	void init() override;
@@ -179,6 +182,9 @@ private:
     void drawStagePuzzles(bool depthOnly = false);
     bool bindActorShadows();
     void forEachStaticShadowCaster(const std::function<void(const char*, const SRT&)>& visit) const;
+    void drawStageGrass();
+    std::unique_ptr<GrassBatch> m_grass;
+    std::optional<StageReflection> m_grassReflection;
     ActorShadows m_actorShadows;
     CShader m_actorFloorShader;
     PlayerDepthShadow m_playerDepthShadow;

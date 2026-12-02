@@ -1,4 +1,5 @@
-﻿#include    <memory>
+﻿#include "../system/GrassBatch.h"
+#include    <memory>
 #include	<string>
 #include	<array>
 #include	<cstdint>
@@ -1296,6 +1297,8 @@ namespace {
 	}
 
 }
+
+WallScene::~WallScene() = default;
 
 WallScene::WallScene()
 {
@@ -3337,6 +3340,48 @@ namespace
 	}
 }
 
+void WallScene::drawStageGrass()
+{
+    if (m_stageNumber != 1)
+    {
+        m_grass.reset(); m_grassReflection.reset();
+        return;
+    }
+    if (!m_grassReflection || *m_grassReflection != m_stageReflection)
+    {
+        m_grass.reset();
+        m_grassReflection=m_stageReflection;
+        const auto volumes=getActiveWalls();
+        std::vector<TransportNavigation::Wall> walls;
+        for (const auto& wall : volumes) walls.push_back(wallFootprint(wall));
+        auto plants=GrassPlacement::generate(m_stageNumber,[&](float x,float z,float radius)
+        {
+            const auto p=reflectStagePosition(Vector3(x,0,z),m_stageReflection);
+            for (float dx : {-radius,0.0f,radius})
+                for (float dz : {-radius,0.0f,radius})
+                    if (m_stageFloor.isRestricted({p.x+dx,p.z+dz})) return false;
+            const TransportNavigation::Point point{p.x,p.z};
+            if (!TransportNavigation::isClear(point,point,radius,walls)) return false;
+            const auto away=[&](Vector3 c,float r)
+            { return (p.x-c.x)*(p.x-c.x)+(p.z-c.z)*(p.z-c.z)>r*r; };
+            if (!away(m_playerRespawnPosition,38) || !away(m_stageExitPosition,m_stageExitRadius+10)) return false;
+            for (const auto& item : m_stageSettings.collectibles) if (!away(item,22)) return false;
+            return true;
+        });
+        for (auto& plant : plants)
+        {
+            const auto p=reflectStagePosition(Vector3(plant.x,0,plant.z),m_stageReflection);
+            plant.x=p.x; plant.z=p.z;
+            auto heading=reflectStagePosition(Vector3(std::sin(plant.yaw),0,std::cos(plant.yaw)),m_stageReflection);
+            plant.yaw=std::atan2(heading.x,heading.z);
+        }
+        m_grass=std::make_unique<GrassBatch>();
+        if (!m_grass->create(plants,[&](float x,float z)
+            { return m_field->GetHeight2({x,0,z})-0.18f; })) m_grass.reset();
+    }
+    if (m_grass) m_grass->draw();
+}
+
 bool WallScene::bindActorShadows()
 {
     m_actorShadows.beginFrame();
@@ -3474,6 +3519,7 @@ void WallScene::draw(uint64_t deltatime)
 	if (dome) spotActive = drawDomeFloor(*dome, deltatime);
 	else if (bindActorShadows()) m_field->draw(m_actorFloorShader);
 	else m_field->draw(deltatime);
+	drawStageGrass();
 	drawStageExit();
 
 	// プレイヤーモデル
