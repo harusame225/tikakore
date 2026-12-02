@@ -52,7 +52,7 @@ class enemy : public gameobject {
 
 public:
     virtual int contactDamage() const;
-    virtual const char* meshId() const { return "car000.x"; }
+    virtual const char* meshId() const { return "normal_beetle.obj"; }
 	// 扇形の視界の距離は enemy.cpp の ENEMY_VISION_RANGE で調整する。
 	static float getVisionRange();
 	// 追跡対象の中心からこの距離を超えると追跡を解除する（XZ平面）。
