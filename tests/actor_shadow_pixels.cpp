@@ -425,6 +425,44 @@ void testGrassBatch(Warp& renderer) {
         std::printf("Grass cluster at column %d has %u visible pixels\n",center,visible);
         expect(visible>2,"a batched grass placement was lost");
     }
+
+    // Use the actual white flower OBJ/PNG and the same batching code as every scene.
+    using Kind=GrassPlacement::Kind;
+    GrassBatch mixed;
+    renderer.constants(1,matrix(XMMatrixLookAtLH(XMVectorSet(0,35,45,1),
+        XMVectorSet(0,8,0,1),XMVectorSet(0,1,0,0))));
+    renderer.constants(2,matrix(XMMatrixOrthographicLH(48,40,1,1000)));
+    auto render=[&](const std::vector<GrassPlacement::Instance>& instances) {
+        expect(mixed.create(instances,[](float,float){return -0.18f;}),"mixed vegetation batch creation");
+        renderer.gpu->ClearRenderTargetView(renderer.target.Get(),clear);
+        mixed.draw();
+        return renderer.readFrame();
+    };
+    const auto grassOnly=render({{0,0,0,20,1,Kind::Grass}});
+    const auto whiteOnly=render({{0,0,0,20,1,Kind::WhiteFlower}});
+    const auto both=render({{-10,0,0,20,1,Kind::Grass},{10,0,0,20,1,Kind::WhiteFlower}});
+    const auto petals=[](const Frame& image) {
+        unsigned count=0;
+        for (const auto& p : image)
+            if (p[0]>140 && p[1]>140 && p[2]>120 &&
+                std::abs(int(p[0])-int(p[1]))<45 && std::abs(int(p[1])-int(p[2]))<45) ++count;
+        return count;
+    };
+    std::printf("White flower pixels: grass=%u flower=%u mixed=%u\n",
+        petals(grassOnly),petals(whiteOnly),petals(both));
+    expect(petals(whiteOnly)>petals(grassOnly)+2,"white petals did not render with the white atlas");
+    expect(petals(both)>2,"flower texture was lost in the mixed batch");
+    // Looking from +Z mirrors world X: the grass at x=-10 is on the right.
+    unsigned greenGrassHalf=0;
+    for (unsigned row=0;row<size;++row) for (unsigned col=size/2;col<size;++col) {
+        const auto& p=both[row*size+col];
+        if (p[1]>p[0] && p[1]>p[2] && p[1]>20) ++greenGrassHalf;
+    }
+    expect(greenGrassHalf>2,"grass was lost in the mixed batch");
+    expect(!mixed.create({},[](float,float){return 0.0f;}),"empty batch should not be ready");
+    renderer.gpu->ClearRenderTargetView(renderer.target.Get(),clear);
+    mixed.draw();
+    expect(renderer.readFrame()==Frame{},"cleared mixed batch still drew old plants");
 }
 
 void testStageOnePlayer(Warp& renderer) {

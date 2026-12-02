@@ -113,6 +113,10 @@ struct GrassBatch {
     template<class Ground>
     bool create(const std::vector<GrassPlacement::Instance>& plants, Ground ground) {
         assert(!plants.empty());
+        const auto flowers=std::count_if(plants.begin(),plants.end(),[](const auto& p) {
+            return p.kind==GrassPlacement::Kind::WhiteFlower;
+        });
+        assert(size_t(flowers)==size_t(std::round(plants.size()*GrassPlacement::WHITE_FLOWER_RATIO)));
         for (const auto& p : plants) {
             assert(std::abs(p.x)+GrassPlacement::CLEARANCE<500);
             assert(std::abs(p.z)+GrassPlacement::CLEARANCE<500);

@@ -19,6 +19,9 @@ namespace GrassPlacement
     // 実際の配置確率はパーリンノイズで変化し、8～90％に制限される
     constexpr float GRASS_DENSITY = 0.5f;
 
+    // 全体の配置数を変えずに、草60％・白い花40％に振り分ける。
+    constexpr float WHITE_FLOWER_RATIO = 0.4f;
+
     // マップ画像の1マス（50×50）を縦横2分割した区画の大きさ
     // ループの区画数と連動しているため、配置数は基本配置密度で調整する
     constexpr float CELL_SIZE = 25.0f;
@@ -30,13 +33,16 @@ namespace GrassPlacement
     // この値を変えると草の配置パターンが変わる
     constexpr uint32_t SEED = 0x51A63u;
 
-    // 草1株分の配置情報
+    enum class Kind { Grass, WhiteFlower };
+
+    // 草または白い花1株分の配置情報
     struct Instance
     {
         float x, z;   // 地面上の位置
         float yaw;    // Y軸まわりの回転角度（ラジアン）
         float height; // 高さ
         float tint;   // 色の明るさの倍率
+        Kind kind{Kind::Grass}; // 使用するモデル
     };
 
     // 整数を混ぜ合わせて、疑似乱数の元になる値を作る
@@ -107,7 +113,29 @@ namespace GrassPlacement
         );
     }
 
-    // 草の配置情報を生成する
+    // 配置を増減せず、固定シードで種類だけをランダムに割り当てる。
+    // 端数は最も近い整数に丸め、各マップで花が約40％になるようにする。
+    inline void assignKinds(std::vector<Instance>& plants, uint32_t seed = SEED)
+    {
+        std::vector<size_t> order;
+        order.reserve(plants.size());
+        for (size_t i = 0; i < plants.size(); ++i)
+        {
+            plants[i].kind = Kind::Grass;
+            order.push_back(i);
+        }
+        std::sort(order.begin(), order.end(), [seed](size_t a, size_t b)
+        {
+            const auto ha = hash(uint32_t(a) ^ seed ^ 0xf10a4u);
+            const auto hb = hash(uint32_t(b) ^ seed ^ 0xf10a4u);
+            return ha == hb ? a < b : ha < hb;
+        });
+        const auto count = static_cast<size_t>(std::round(plants.size() * WHITE_FLOWER_RATIO));
+        for (size_t i = 0; i < count; ++i)
+            plants[order[i]].kind = Kind::WhiteFlower;
+    }
+
+    // 草と白い花の配置情報を生成する
     // allowed(x, z, 余白) は、その場所に草を置ける場合にtrueを返す
     template<class Allowed>
     std::vector<Instance> generate(
@@ -163,6 +191,7 @@ namespace GrassPlacement
             }
         }
 
+        assignKinds(result, seed);
         return result;
     }
 }
