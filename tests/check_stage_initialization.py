@@ -1404,6 +1404,10 @@ int main() {
             assert(GrassBatch::builds==before+1 && scene.m_grass);
             const auto first=scene.m_grass->plants;
             assert(!first.empty());
+            const auto flowers=std::count_if(first.begin(),first.end(),[](const auto& p) {
+                return p.kind==GrassPlacement::Kind::WhiteFlower;
+            });
+            assert(size_t(flowers)==size_t(std::round(first.size()*GrassPlacement::WHITE_FLOWER_RATIO)));
             const auto walls=scene.getActiveWalls();
             for (const auto& p : first) {
                 for (float dx : {-GrassPlacement::CLEARANCE,0.0f,GrassPlacement::CLEARANCE})
@@ -1417,7 +1421,8 @@ int main() {
             scene.rebuildStageFloor();
             scene.drawStageGrass();
             assert(GrassBatch::builds==before+2 && scene.m_grass->plants.size()==first.size());
-            std::cout<<"Grass stage "<<stage<<" reflection "<<reflection<<": "<<first.size()<<" plants\n";
+            std::cout<<"Grass/flower stage "<<stage<<" reflection "<<reflection<<": "
+                <<first.size()-flowers<<" grass + "<<flowers<<" white flowers\n";
         }
     }
     checkSealedFloorAndCasualties();

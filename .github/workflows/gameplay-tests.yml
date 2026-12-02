@@ -18,6 +18,8 @@ jobs:
         run: python3 tests/check_stage_initialization.py
       - name: All-stage Perlin grass placement
         run: python3 tests/check_grass_placement.py
+      - name: White flower asset
+        run: python3 tests/check_white_flower.py
       - name: Follower ant asset import
         run: python3 tests/check_follower_ant.py
       - name: Chase mole asset
