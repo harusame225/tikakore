@@ -20,6 +20,8 @@ jobs:
         run: python3 tests/check_follower_ant.py
       - name: Chase mole asset
         run: python3 tests/check_chase_mole.py
+      - name: Normal beetle asset
+        run: python3 tests/check_normal_beetle.py
       - name: Spotlight caster geometry and puzzle state
         run: python3 tests/check_spotlight_casters.py
       - name: Delivery, goal and follower carry-over

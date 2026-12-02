@@ -1,0 +1,73 @@
+# PBR extension fields Pr/Pm plus traditional OBJ material fields
+newmtl Elytra_Emerald
+Kd 1 1 1
+Ka 1 1 1
+Ks 0.5 0.5 0.4
+Ns 201
+Pr 0.28
+Pm 0.82
+d 1
+illum 2
+map_Kd normal_beetle_carapace_basecolor.png
+
+newmtl Pronotum_Green
+Kd 1 1 1
+Ka 1 1 1
+Ks 0.5 0.5 0.4
+Ns 207
+Pr 0.26
+Pm 0.78
+d 1
+illum 2
+map_Kd normal_beetle_head_basecolor.png
+
+newmtl Head_Olive
+Kd 1 1 1
+Ka 1 1 1
+Ks 0.5 0.5 0.4
+Ns 184
+Pr 0.34
+Pm 0.66
+d 1
+illum 2
+map_Kd normal_beetle_head_basecolor.png
+
+newmtl Legs_Bronze
+Kd 0.12 0.065 0.025
+Ka 0.12 0.065 0.025
+Ks 0.5 0.5 0.4
+Ns 176
+Pr 0.37
+Pm 0.65
+d 1
+illum 2
+
+newmtl Joints_Dark
+Kd 0.025 0.02 0.012
+Ka 0.025 0.02 0.012
+Ks 0.5 0.5 0.4
+Ns 145
+Pr 0.48
+Pm 0.25
+d 1
+illum 2
+
+newmtl Eyes_Black
+Kd 0.008 0.012 0.008
+Ka 0.008 0.012 0.008
+Ks 0.5 0.5 0.4
+Ns 240
+Pr 0.14
+Pm 0.15
+d 1
+illum 2
+
+newmtl Rim_Gold
+Kd 0.2 0.16 0.045
+Ka 0.2 0.16 0.045
+Ks 0.5 0.5 0.4
+Ns 173
+Pr 0.38
+Pm 0.7
+d 1
+illum 2

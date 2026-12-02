@@ -5,6 +5,7 @@
 class WanderEnemy final : public enemy
 {
 public:
+    const char* meshId() const override { return "car000.x"; }
     int contactDamage() const override;
     explicit WanderEnemy(IScene* scene) : enemy(scene) {}
     static const std::vector<std::vector<Vector3>>& getPatrolRoutes(int floor);
