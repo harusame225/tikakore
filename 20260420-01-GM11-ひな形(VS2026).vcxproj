@@ -181,6 +181,8 @@
     <ClInclude Include="system\camera.h" />
     <ClInclude Include="system\Timer.h" />
     <ClInclude Include="system\FloorIntro.h" />
+    <ClInclude Include="system\GrassPlacement.h" />
+    <ClInclude Include="system\GrassBatch.h" />
     <ClInclude Include="system\DeliveryRewardNotice.h" />
     <ClInclude Include="system\CAnimationClip.h" />
     <ClInclude Include="system\CAnimationData.h" />

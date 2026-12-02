@@ -6,6 +6,11 @@
 
 namespace GrassPlacement
 {
+    // Grass size and amount: edit these values, then rebuild and restart the game.
+    constexpr float GRASS_MIN_HEIGHT = 6.5f;
+    constexpr float GRASS_MAX_HEIGHT = 10.0f;
+    constexpr float GRASS_DENSITY = 0.48f; // Higher = more plants; lower = fewer plants.
+
     // The map's 50-unit square is split 2x2: one jittered candidate per 25-unit cell.
     constexpr float CELL_SIZE = 25.0f;
     constexpr float CLEARANCE = 7.0f;
@@ -48,10 +53,11 @@ namespace GrassPlacement
                 const float z = -500 + (row+0.5f)*CELL_SIZE + (random(key+2)-0.5f)*CELL_SIZE*0.8f;
                 // Two octaves create broad patches, with smaller variation inside each patch.
                 const float noise = perlin(x/160,z/160,seed)*0.75f + perlin(x/65,z/65,seed+1)*0.25f;
-                const float density = std::clamp(0.48f + noise*0.8f, 0.08f, 0.90f);
+                const float density = std::clamp(GRASS_DENSITY + noise*0.8f, 0.08f, 0.90f);
                 if (random(key+3) >= density || !allowed(x,z,CLEARANCE)) continue;
                 result.push_back({x,z,random(key+4)*6.283185307f,
-                    6.5f+random(key+5)*3.5f,0.85f+random(key+6)*0.25f});
+                    GRASS_MIN_HEIGHT+random(key+5)*(GRASS_MAX_HEIGHT-GRASS_MIN_HEIGHT),
+                    0.85f+random(key+6)*0.25f});
             }
         return result;
     }
