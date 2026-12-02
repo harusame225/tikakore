@@ -17,7 +17,7 @@ namespace GrassPlacement
 
     // 草の基本配置密度：大きいほど増え、小さいほど減る
     // 実際の配置確率はパーリンノイズで変化し、8～90％に制限される
-    constexpr float GRASS_DENSITY = 0.5f;
+    constexpr float GRASS_DENSITY = 0.05f;
 
     // マップ画像の1マス（50×50）を縦横2分割した区画の大きさ
     // ループの区画数と連動しているため、配置数は基本配置密度で調整する
