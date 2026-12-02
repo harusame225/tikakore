@@ -51,6 +51,12 @@
     <ClInclude Include="system\FloorIntro.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\GrassPlacement.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
+    <ClInclude Include="system\GrassBatch.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\DeliveryRewardNotice.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
