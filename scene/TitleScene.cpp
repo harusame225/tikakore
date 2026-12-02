@@ -292,7 +292,7 @@ void TitleScene::init()
 	m_modelShader = std::make_unique<CShader>();
 	m_modelShader->Create("shader/vertexLightingVS.hlsl", "shader/vertexLightingPS.hlsl");
 	m_followerRenderer = loadCarRenderer("assets/model/follower_ant.obj");
-	m_chaseRenderer = loadCarRenderer("assets/model/car002.x");
+	m_chaseRenderer = loadCarRenderer("assets/model/chase_mole.obj");
 	m_playerModel = std::make_unique<HumanActor>();
 	m_playerModel->init();
 

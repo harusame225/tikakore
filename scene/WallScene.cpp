@@ -327,8 +327,8 @@ namespace {
 				"assets/model/"),					// テクスチャのパス
 
 			Load3DInfo(
-				"car002.x",
-				"assets/model/car002.x",			// モデル名
+				"chase_mole.obj",
+				"assets/model/chase_mole.obj",			// モデル名
 				"assets/model/"),					// テクスチャのパス
 
 			Load3DInfo("car_white.x", "assets/model/car_white.x", "assets/model/"),
@@ -3361,7 +3361,7 @@ void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, 
         visit(m_enemies[i]->meshId(), pose);
     }
     for (const auto& chase : m_chaseEnemies)
-        if (chase && chase->isVisible()) visit("car002.x", chase->getSRT());
+        if (chase && chase->isVisible()) visit("chase_mole.obj", chase->getSRT());
     for (const auto& item : m_collectibleItems)
     {
         if (!item || !item->getDrawSRT(pose)) continue;
@@ -3585,7 +3585,7 @@ void WallScene::draw(uint64_t deltatime)
 		Matrix4x4 world = chaseEnemy->getSRT().GetMatrix();
 		Renderer::SetWorldMatrix(&world);
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		MeshManager::getRenderer<CStaticMeshRenderer>("car002.x")->Draw();
+		MeshManager::getRenderer<CStaticMeshRenderer>("chase_mole.obj")->Draw();
 	}
 
 	// 通常アイテムは人型、倒した敵アイテムは敵と同じ車モデルで描画する。

@@ -102,7 +102,7 @@ struct CStaticMesh {
     Asset asset{};
     void Load(const std::string& filename, const std::string& directory) {
         assert(directory == "assets/model/");
-        assert(filename == "assets/model/follower_ant.obj" || filename == "assets/model/car002.x");
+        assert(filename == "assets/model/follower_ant.obj" || filename == "assets/model/chase_mole.obj");
         asset = filename == "assets/model/follower_ant.obj" ? Asset::Follower : Asset::Chase;
     }
 };
