@@ -17,7 +17,12 @@ def convert(archive, destination=Path("assets/model"), reference=Path("assets/mo
     for line in obj.splitlines():
         if line.startswith("v "):
             vertices.append(tuple(map(float, line.split()[1:4])))
-        elif line.startswith(("vt ", "vn ")):
+        elif line.startswith("vt "):
+            # Supplied OBJ uses glTF UVs; undo Assimp's OBJ V flip so the
+            # original shell/head textures keep their intended orientation.
+            u,v = map(float, line.split()[1:3])
+            attributes.append(f"vt {u:.9g} {1-v:.9g}")
+        elif line.startswith("vn "):
             attributes.append(line)
         elif line.startswith("usemtl "):
             material = line.split()[1]
