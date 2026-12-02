@@ -1,21 +1,23 @@
 #include "common.hlsl"
+#include "moleGait.hlsli"
 
 PS_IN main(in VS_IN In)
 {
+    In = animateMole(In);
     PS_IN Out;
 
 	matrix wvp;
 	wvp = mul(World, View);
 	wvp = mul(wvp, Projection);
 	
-    // –@ü•ÏŠ·s—ñ‚ğŒvZiŠgk¬•ª‚ğæ‚èœ‚­j
+    // æ³•ç·šå¤‰æ›è¡Œåˆ—ã‚’è¨ˆç®—ï¼ˆæ‹¡ç¸®æˆåˆ†ã‚’å–ã‚Šé™¤ãï¼‰
     float3x3 normalMatrix = Inverse3x3(float3x3(World._11, World._12, World._13,
                                              World._21, World._22, World._23,
                                              World._31, World._32, World._33));
-    // “]’u
+    // è»¢ç½®
     normalMatrix = transpose(normalMatrix);
 
-    // –@üƒxƒNƒgƒ‹‚Ì•ûŒü‚ğƒ[ƒ‹ƒhÀ•WŒn‚É•ÏŠ·
+    // æ³•ç·šãƒ™ã‚¯ãƒˆãƒ«ã®æ–¹å‘ã‚’ãƒ¯ãƒ¼ãƒ«ãƒ‰åº§æ¨™ç³»ã«å¤‰æ›
 	float3 worldNormal, normal;
 	normal = In.Normal.xyz;
     

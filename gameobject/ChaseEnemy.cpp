@@ -74,6 +74,7 @@ void ChaseEnemy::enterPhase(Phase phase)
 {
     const auto& settings = getCycleSettings();
     m_phase = phase;
+    m_walkPhase = m_walkStrength = 0;
     // 上昇・再出現をまたいで攻撃の待ち時間を持ち越さない。
     updateFollowerAttack(0, {}, {}, {});
     m_phaseElapsedMicroseconds = 0;
@@ -204,6 +205,7 @@ void ChaseEnemy::chasePlayer(uint64_t delta,
 	setMove(Vector3(move.x, 0.0f, move.z));
 	m_srt.pos.x += move.x;
 	m_srt.pos.z += move.z;
+    updateWalk(delta, std::hypot(move.x, move.z));
 	if (move.x * move.x + move.z * move.z > 0.00000001f)
 	{
 		const float frameScale = std::clamp(
@@ -214,6 +216,16 @@ void ChaseEnemy::chasePlayer(uint64_t delta,
 			std::atan2(-move.x, -move.z) - m_srt.rot.y, PI * 2.0f);
 		m_srt.rot.y = std::remainder(m_srt.rot.y + difference * turnRate, PI * 2.0f);
 	}
+}
+
+void ChaseEnemy::updateWalk(uint64_t delta, float distance)
+{
+    if (delta == 0) return;
+    const float seconds = static_cast<float>(delta) / 1000000.0f;
+    const float target = distance > 0.0001f ? 1.0f : 0.0f;
+    m_walkStrength += (target - m_walkStrength) * (1.0f - std::exp(-seconds * 18.0f));
+    const float modelDistance = distance / std::max(std::abs(m_srt.scale.x), 0.001f);
+    m_walkPhase = std::remainder(m_walkPhase + modelDistance * 0.9f, PI * 2.0f);
 }
 
 bool ChaseEnemy::touchesFollower(

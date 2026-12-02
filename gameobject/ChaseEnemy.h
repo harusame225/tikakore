@@ -38,6 +38,8 @@ public:
     bool isLandingWarningVisible() const;
     const Vector3& getLandingWarningPosition() const { return m_landingWarningPosition; }
     Phase getPhase() const { return m_phase; }
+    float walkPhase() const { return m_walkPhase; }
+    float walkStrength() const { return m_walkStrength; }
     bool isVisible() const { return m_phase != Phase::Hidden; }
     bool canTouchFollowers() const { return m_phase == Phase::Chasing; }
     float groundOffset() const override { return m_flightOffset; }
@@ -61,6 +63,8 @@ public:
 		const std::vector<TransportNavigation::Wall>& walls);
 
 private:
+    void updateWalk(uint64_t delta, float distance);
+    float m_walkPhase{}, m_walkStrength{};
     void enterPhase(Phase phase);
     void beginLandingWarning();
     std::mt19937 m_random;

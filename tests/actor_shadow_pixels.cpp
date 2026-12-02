@@ -6,6 +6,7 @@
 #include "../system/PlayerDepthShadow.h"
 #include "../system/CShader.h"
 #include "../system/HumanActor.h"
+#include "../system/MoleGait.h"
 #include <wrl/client.h>
 #include <array>
 #include <cstdio>
@@ -367,6 +368,85 @@ void testFollowerAnt(Warp& renderer) {
     expect(shadows > 5, "ant mesh did not cast a spotlight shadow");
     expect(shadowFrame(false) == clean, "removed ant left its shadow");
     std::puts("Yellow follower ant pixels, car-length size and spotlight silhouette passed.");
+}
+
+void testMoleGait(Warp& renderer) {
+    std::ifstream file("assets/model/chase_mole.obj");
+    expect(bool(file), "mole OBJ missing");
+    std::vector<XMFLOAT3> positions, normals;
+    std::vector<XMFLOAT2> uvs;
+    std::vector<Vertex> vertices;
+    std::string line;
+    while (std::getline(file, line)) {
+        std::istringstream row(line); std::string type; row >> type;
+        if (type == "v" || type == "vn") {
+            XMFLOAT3 p{}; row >> p.x >> p.y >> p.z; p.z = -p.z;
+            (type == "v" ? positions : normals).push_back(p);
+        } else if (type == "vt") {
+            XMFLOAT2 uv{}; row >> uv.x >> uv.y; uv.y = 1-uv.y; uvs.push_back(uv);
+        } else if (type == "f") {
+            Vertex face[3]{};
+            for (auto& v : face) {
+                unsigned p{},t{},n{}; char slash{};
+                row >> p >> slash >> t >> slash >> n;
+                expect(bool(row), "invalid mole face");
+                v = {positions.at(p-1),normals.at(n-1),{1,1,1,1},uvs.at(t-1)};
+            }
+            for (unsigned i : {0u,2u,1u}) vertices.push_back(face[i]);
+        }
+    }
+    D3D11_BUFFER_DESC desc{};
+    desc.ByteWidth = UINT(vertices.size()*sizeof(Vertex));
+    desc.Usage = D3D11_USAGE_IMMUTABLE; desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA data{vertices.data(),0,0};
+    ComPtr<ID3D11Buffer> mesh;
+    check(renderer.device->CreateBuffer(&desc,&data,&mesh), "mole mesh");
+    auto drawMesh = [&] {
+        renderer.constants(0, matrix(XMMatrixScaling(0.4f,0.4f,0.4f)));
+        renderer.gpu->IASetInputLayout(renderer.layout.Get());
+        const UINT stride=sizeof(Vertex),offset=0;
+        renderer.gpu->IASetVertexBuffers(0,1,mesh.GetAddressOf(),&stride,&offset);
+        renderer.gpu->Draw(UINT(vertices.size()),0);
+    };
+    Material material; material.ambient={1,1,1,1}; material.textured=0;
+    renderer.constants(3,material);
+    Light light; light.ambient={0.4f,0.4f,0.4f,1}; renderer.constants(4,light);
+    renderer.constants(1,matrix(overheadView()));
+    renderer.constants(2,matrix(XMMatrixOrthographicLH(14,14,1,1000)));
+    CShader actor,caster,floor;
+    expect(actor.Create("shader/spotActorVS.hlsl","shader/spotActorPS.hlsl"),"walking mole shader");
+    expect(caster.Create("shader/playerDepthVS.hlsl",""),"walking mole depth");
+    expect(floor.Create("shader/domeFloorVS.hlsl","shader/domeFloorPS.hlsl"),"walking mole floor");
+    auto frame = [&](float phase,float strength) {
+        const float clear[4]{};
+        renderer.gpu->OMSetRenderTargets(1,renderer.target.GetAddressOf(),nullptr);
+        renderer.gpu->ClearRenderTargetView(renderer.target.Get(),clear);
+        actor.SetGPU(); setMoleGait(phase,strength); drawMesh();
+        const auto pixels=renderer.readFrame(); setMoleGait(0,0); return pixels;
+    };
+    const auto rest=frame(0,0),left=frame(XM_PIDIV2,1),right=frame(-XM_PIDIV2,1);
+    expect(left!=rest && right!=rest && left!=right,"mole's four limbs did not animate");
+    expect(frame(0,0)==rest,"stopping left a deformed mole");
+    PlayerDepthShadow spot; expect(spot.create(1024),"walking mole shadow map");
+    floor.SetGPU();
+    ComPtr<ID3D11VertexShader> floorVS; ComPtr<ID3D11PixelShader> floorPS;
+    renderer.gpu->VSGetShader(&floorVS,nullptr,nullptr);
+    renderer.gpu->PSGetShader(&floorPS,nullptr,nullptr);
+    auto shadow = [&](float phase,float strength) {
+        expect(spot.renderSpot({0,0,0},40,0.5f,[&] {
+            caster.SetGPU(); setMoleGait(phase,strength); drawMesh(); setMoleGait(0,0);
+        }),"walking mole shadow pass");
+        renderer.constants(0,matrix(XMMatrixIdentity()));
+        const auto pixels=renderer.draw(floorVS.Get(),floorPS.Get());
+        PlayerDepthShadow::unbindSpot(); return pixels;
+    };
+    const auto idleShadow=shadow(0,0);
+    expect(shadow(XM_PIDIV2,1)!=idleShadow,"mole shadow did not follow its limbs");
+    expect(shadow(0,0)==idleShadow,"walking mole shadow retained its old pose");
+    ComPtr<ID3D11Buffer> gait;
+    renderer.gpu->VSGetConstantBuffers(10,1,&gait);
+    expect(!gait,"mole animation leaked into another model");
+    std::puts("Mole alternating limbs, rest pose and animated shadow pixels passed.");
 }
 
 void testStageOnePlayer(Warp& renderer) {
@@ -840,6 +920,7 @@ void testScenePixels() {
     testSoftShadow(renderer);
     testPlayerSpot(renderer);
     testFollowerAnt(renderer);
+    testMoleGait(renderer);
 }
 }
 int main() {

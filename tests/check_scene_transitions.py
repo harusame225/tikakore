@@ -14,6 +14,8 @@ for project in root.glob('*.vcxproj*'):
 assert 'SceneManager::SetCurrentScene("TitleScene")' in (root / 'game.cpp').read_text(encoding='cp932')
 
 rendering = r'''
+inline void setMoleGait(float, float) {}
+
 #pragma once
 #include <algorithm>
 #include <array>
@@ -611,7 +613,7 @@ with tempfile.TemporaryDirectory(prefix='scene-transitions-') as tmp:
     (directory / 'gameobject').mkdir()
     (directory / 'system/imgui').mkdir()
     for name in ('scene/TitleShadows.h', 'system/renderer.h', 'system/DirectWrite.h', 'system/transform.h',
-                 'system/CShader.h', 'system/CStaticMeshRenderer.h', 'system/HumanActor.h',
+                 'system/CShader.h', 'system/CStaticMeshRenderer.h', 'system/HumanActor.h', 'system/MoleGait.h',
                  'gameobject/field.h', 'gameobject/FollowerCar.h', 'gameobject/ChaseEnemy.h'):
         (directory / name).write_text('#include "../rendering.h"\n')
     (directory / 'system/imgui/imgui.h').write_text('''#pragma once
