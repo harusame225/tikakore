@@ -1,5 +1,6 @@
 ﻿#include "TitleScene.h"
 #include "TitleShadows.h"
+#include "../system/GrassBatch.h"
 #include "../system/DirectWrite.h"
 #include "../Application.h"
 #include "../gameobject/ChaseEnemy.h"
@@ -287,6 +288,15 @@ void TitleScene::init()
 	m_floor = std::make_unique<field>(this);
 	m_floor->setsize(FLOOR_SIZE, FLOOR_SIZE);
 	m_floor->init();
+	// ステージ1と同じモデル・サイズ・密度で、背景の床に一度だけ生成する。
+	const auto plants = GrassPlacement::generate(0, [](float x, float z, float radius)
+	{
+		return std::abs(x) + radius < FLOOR_SIZE * 0.5f &&
+			std::abs(z) + radius < FLOOR_SIZE * 0.5f;
+	});
+	m_grass = std::make_unique<GrassBatch>();
+	if (!m_grass->create(plants, [&](float x, float z)
+		{ return m_floor->GetHeight2({x, 0, z}) - 0.18f; })) m_grass.reset();
 	m_shadows = std::make_unique<TitleShadows>();
 	if (!m_shadows->init()) m_shadows.reset();
 	m_modelShader = std::make_unique<CShader>();
@@ -501,6 +511,7 @@ void TitleScene::draw(uint64_t deltatime)
 	}
 
 	setOverheadLight(0.85f, 0.22f);
+	if (m_grass) m_grass->draw();
 	m_modelShader->SetGPU();
 	drawModels();
 	for (const auto& run : text)
@@ -520,6 +531,7 @@ void TitleScene::draw(uint64_t deltatime)
 
 void TitleScene::dispose()
 {
+	m_grass.reset();
 	m_loadingText.reset();
 	m_menuText.reset();
 	m_titleText.reset();

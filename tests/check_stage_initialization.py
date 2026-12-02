@@ -126,6 +126,7 @@ void applySceneLighting(bool) {}
 #include "scene/Stage5.h"
 #include "scene/Stage6.h"
 #include "scene/StageFloorMask.h"
+#include "system/GrassPlacement.h"
 float lengthXZ(Vector3 v) { return std::hypot(v.x, v.z); }
 Sphere transformBSphere(const Sphere& local,const SRT& srt) {
     return {srt.pos+local.center*srt.scale.x,local.radius*srt.scale.x};
@@ -183,10 +184,23 @@ struct Particles {
         assert(count>0);hits+=count;
     }
 };
+struct GrassBatch {
+    static inline int builds{}, draws{};
+    std::vector<GrassPlacement::Instance> plants;
+    template<class Ground>
+    bool create(const std::vector<GrassPlacement::Instance>& values, Ground ground) {
+        plants=values;
+        for (const auto& p : plants) assert(std::isfinite(ground(p.x,p.z)));
+        ++builds;
+        return !plants.empty();
+    }
+    void draw() { ++draws; }
+};
 struct WallScene : IScene {
 DECLARATIONS
     std::unique_ptr<player> m_player;
     std::unique_ptr<field> m_field;
+    void drawStageGrass();
     Sphere m_carLocalSphere{}, m_localbscollectible{};
     HumanActor m_playerModel;
     GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3&, float) const;
@@ -1379,6 +1393,33 @@ void checkWaterEscapeLifecycle() {
 }
 
 int main() {
+    // 実際の草配置処理を全ステージ・全反転で実行し、生成とキャッシュ更新を確認する。
+    for (int reflection=0;reflection<4;++reflection) {
+        WallScene scene;
+        for (int stage=0;stage<=6;++stage) {
+            if (stage>0) chooseNextReflection(scene,reflection);
+            assert(scene.startStage(stage));
+            const int before=GrassBatch::builds;
+            scene.drawStageGrass();
+            assert(GrassBatch::builds==before+1 && scene.m_grass);
+            const auto first=scene.m_grass->plants;
+            assert(!first.empty());
+            const auto walls=scene.getActiveWalls();
+            for (const auto& p : first) {
+                for (float dx : {-GrassPlacement::CLEARANCE,0.0f,GrassPlacement::CLEARANCE})
+                    for (float dz : {-GrassPlacement::CLEARANCE,0.0f,GrassPlacement::CLEARANCE})
+                        assert(!scene.m_stageFloor.isRestricted({p.x+dx,p.z+dz}));
+                assert(!hasWallCollisionExact(walls,GrassPlacement::CLEARANCE,{p.x,0,p.z}));
+                assert(p.height>=GrassPlacement::GRASS_MIN_HEIGHT && p.height<=GrassPlacement::GRASS_MAX_HEIGHT);
+            }
+            scene.drawStageGrass();
+            assert(GrassBatch::builds==before+1);
+            scene.rebuildStageFloor();
+            scene.drawStageGrass();
+            assert(GrassBatch::builds==before+2 && scene.m_grass->plants.size()==first.size());
+            std::cout<<"Grass stage "<<stage<<" reflection "<<reflection<<": "<<first.size()<<" plants\n";
+        }
+    }
     checkSealedFloorAndCasualties();
     checkStage0Puzzles();
     checkFollowerDisband();
@@ -1741,7 +1782,7 @@ int main() {
 names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COUNT",
          "BREAKABLE_WALL_FIRST_INDEX", "WALLNUM", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "COLLECTIBLE_ITEM_COUNT",
          "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY",
-         "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
+         "m_grass", "m_grassReflection", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
          "m_totalCollectibleItemCount", "m_totalFollowersAdded", "m_isTopDownCamera",
          "m_pendingTopDownCameraWheelSteps", "m_topDownCameraAngleDegrees", "m_playerRespawnPosition",
          "m_walls", "m_breakableWallHealth", "m_enemies", "m_chaseEnemies", "m_enemyChaseRoutes",
@@ -1813,7 +1854,7 @@ configuration += "\n".join(block(scene, marker) for marker in (
     "Vector3 normalizeXZ(", "Vector3 calculateWallDepenetrationMove(", "Vector3 calculateWallSlidingMove(",
     "Vector3 calculatePlayerWallMove(", "bool touchesPlayerCapsule(", "bool calculateSweptWallMove("))
 methods = "\n".join(block(scene, marker) for marker in
-    ("void WallScene::updatePlayerContactDamage", "void WallScene::onEnter()", "void WallScene::startFloorIntroAndTimer()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()", "void WallScene::initializeStage6()",
+    ("void WallScene::drawStageGrass()", "void WallScene::updatePlayerContactDamage", "void WallScene::onEnter()", "void WallScene::startFloorIntroAndTimer()", "void WallScene::initializeStage0()", "void WallScene::initializeStage1()", "void WallScene::initializeStage2()", "void WallScene::initializeStage3()", "void WallScene::initializeStage4()", "void WallScene::initializeStage5()", "void WallScene::initializeStage6()",
      "void WallScene::initializeStage(", "void WallScene::updateGameplayCamera(", "void WallScene::restartCurrentStage()", "bool WallScene::startStage(", "size_t WallScene::getLivingFollowerCount()",
      "void WallScene::startFollowerEscape", "SRT WallScene::getFollowerContactSRT(", "void WallScene::advanceFollowerEscapeTimers", "void WallScene::spawnFollowerCars", "void WallScene::releaseCombatFollower", "void WallScene::damageEnemy",
      "void WallScene::damageBreakableWall", "void WallScene::updateAttachedFollowerAttacks", "void WallScene::removeFollower(",
@@ -1876,7 +1917,7 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         (directory/"system"/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("player.h","CollectibleItem.cpp","CollectibleItem.h","FollowerCar.cpp","FollowerCar.h","enemy.h","WanderEnemy.h","WanderEnemy.cpp","ChaseEnemy.h","ChaseEnemy.cpp","BreathEnemy.h","BreathEnemy.cpp"):
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
-    for name in ("DeliveryRewardNotice.h","Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FollowerEscape.h","FloorIntro.h"):
+    for name in ("GrassPlacement.h","DeliveryRewardNotice.h","Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FollowerEscape.h","FloorIntro.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())
     for name in ("Stage.h","Stage0.h","Stage1.h","Stage2.h","Stage3.h","Stage4.h","Stage5.h","Stage6.h","StageFloorMask.h"):
         (directory/"scene"/name).write_bytes((root/"scene"/name).read_bytes())

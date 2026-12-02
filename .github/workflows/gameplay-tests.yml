@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - name: Stage initialization
         run: python3 tests/check_stage_initialization.py
-      - name: Stage1 Perlin grass placement
+      - name: All-stage Perlin grass placement
         run: python3 tests/check_grass_placement.py
       - name: Follower ant asset import
         run: python3 tests/check_follower_ant.py
