@@ -28,6 +28,24 @@ int main(int argc,char** argv) {
     (void)argc;
     using namespace GrassPlacement;
     static_assert(CELL_SIZE==25);
+    static_assert(WHITE_FLOWER_RATIO==0.4f);
+    for (size_t count : {0u,1u,2u,5u,10u,17u,100u,1600u}) {
+        std::vector<Instance> sample(count);
+        for (size_t i=0;i<count;++i) sample[i]={float(i),float(i+1),0.7f,16,1};
+        const auto before=sample;
+        assignKinds(sample);
+        auto again=before;
+        assignKinds(again);
+        size_t flowers=0;
+        for (size_t i=0;i<count;++i) {
+            const auto& p=sample[i];
+            assert(p.x==before[i].x && p.z==before[i].z && p.yaw==before[i].yaw &&
+                p.height==before[i].height && p.tint==before[i].tint);
+            assert(p.kind==again[i].kind);
+            flowers += p.kind==Kind::WhiteFlower;
+        }
+        assert(flowers==size_t(std::round(count*WHITE_FLOWER_RATIO)));
+    }
     assert(generate(1,[](float,float,float){return false;}).empty());
     const auto all=generate(1,[](float,float,float){return true;});
     const auto repeated=generate(1,[](float,float,float){return true;});
@@ -36,7 +54,7 @@ int main(int argc,char** argv) {
         const auto other=generate(stage,[](float,float,float){return true;});
         assert(other.size()==all.size());
         for (size_t i=0;i<all.size();++i)
-            assert(other[i].x==all[i].x && other[i].z==all[i].z && other[i].height==all[i].height);
+            assert(other[i].x==all[i].x && other[i].z==all[i].z && other[i].height==all[i].height && other[i].kind==all[i].kind);
     }
     std::set<std::pair<int,int>> cells;
     for(size_t i=0;i<all.size();++i) {
@@ -72,6 +90,8 @@ int main(int argc,char** argv) {
         };
         const auto plants=generate(1,allowed);
         assert(!plants.empty());
+        const auto flowers=std::count_if(plants.begin(),plants.end(),[](const auto& p){return p.kind==Kind::WhiteFlower;});
+        assert(size_t(flowers)==size_t(std::round(plants.size()*WHITE_FLOWER_RATIO)));
         std::cout<<"Stage1 reflection "<<reflection<<": "<<plants.size()<<" plants\n";
         for(const auto& p:plants) assert(allowed(p.x,p.z,CLEARANCE));
         if(reflection==0 && argv[1][0]) {
