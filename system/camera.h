@@ -45,6 +45,7 @@ class Camera {
 	float m_followYaw{};
 	float m_followDistanceFraction{1.0f};
 	bool m_rearFollowActive{};
+	uint64_t m_damageShakeRemaining{};
 
 protected:
 	Vector3	m_position{};	// カメラ位置
@@ -72,6 +73,9 @@ public:
 		bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
 		std::span<const CameraWall> walls = {}, bool snap = false);
 
+	// 被ダメージ時の短い揺れ。照準用の行列を変えず、描画時だけ適用する。
+	void StartDamageShake();
+
 	void Init();
 	void Dispose();
 	void Update();
@@ -86,6 +90,8 @@ public:
 
 	Matrix4x4 GetViewMatrix() const { return m_viewmtx; }
 	Matrix4x4 GetProjMatrix() const { return m_projmtx; }
+	// 3Dに追従するラベルには、描画と同じ揺れを反映する。
+	Matrix4x4 GetRenderProjMatrix() const;
 
 	Vector3 GetPosition() const{
 		return m_position;

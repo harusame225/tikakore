@@ -6,6 +6,9 @@
 
 namespace
 {
+	// 画面幅の約0.3%を上限に、0.18秒で減衰する被ダメージ演出。
+	constexpr uint64_t DAMAGE_SHAKE_DURATION_MICROSECONDS = 180000;
+	constexpr float DAMAGE_SHAKE_CLIP_AMPLITUDE = 0.006f;
 	// 通常視点と見下ろし視点の高さ・角度・ホイール感度はここで調整する。
 	// 見下ろし角度は90度に近いほど真上、数値を下げるほど斜めになる。
 	const GameplayCameraSettings GAMEPLAY_CAMERA_SETTINGS
@@ -141,6 +144,10 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 	bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
 	std::span<const CameraWall> walls, bool snap)
 {
+	// ポーズ中は追従更新されないため、揺れの時間も停止する。
+	// ステージ開始・再開時は、前のステージの揺れを持ち越さない。
+	m_damageShakeRemaining = snap ? 0 :
+		m_damageShakeRemaining - std::min(m_damageShakeRemaining, deltaMicroseconds);
 	if (topDown)
 	{
 		m_position = playerPosition + calculateTopDownOffset(angleDegrees);
@@ -199,6 +206,12 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 	Update();
 }
 
+void Camera::StartDamageShake()
+{
+	// 連続被弾でも強さを加算せず、控えめな揺れを最初から再生する。
+	m_damageShakeRemaining = DAMAGE_SHAKE_DURATION_MICROSECONDS;
+}
+
 void Camera::Init()
 {
 	FollowPlayer(Vector3(0.0f, 0.0f, 0.0f), 0.0f,
@@ -251,9 +264,28 @@ void Camera::Update()
 
 }
 
+Matrix4x4 Camera::GetRenderProjMatrix() const
+{
+	// 描画用の射影行列だけをずらし、壁回避・移動・マウス照準には影響させない。
+	Matrix4x4 renderProjection = m_projmtx;
+	if (m_damageShakeRemaining > 0)
+	{
+		const float remaining = static_cast<float>(m_damageShakeRemaining) /
+			static_cast<float>(DAMAGE_SHAKE_DURATION_MICROSECONDS);
+		const float elapsedSeconds = static_cast<float>(
+			DAMAGE_SHAKE_DURATION_MICROSECONDS - m_damageShakeRemaining) * 0.000001f;
+		const float amplitude = DAMAGE_SHAKE_CLIP_AMPLITUDE * remaining * remaining;
+		const float phase = elapsedSeconds * 32.0f * 2.0f * PI;
+		renderProjection._31 += std::sin(phase) * amplitude;
+		renderProjection._32 += std::cos(phase * 1.3f) * amplitude * 0.65f;
+	}
+	return renderProjection;
+}
+
 void Camera::Draw()
 {
 	Update();
 	Renderer::SetViewMatrix(&m_viewmtx);
-	Renderer::SetProjectionMatrix(&m_projmtx);
+	Matrix4x4 renderProjection = GetRenderProjMatrix();
+	Renderer::SetProjectionMatrix(&renderProjection);
 }

@@ -51,7 +51,7 @@ struct Application {
 };
 struct Camera {
     Matrix4x4 GetViewMatrix() const { return {}; }
-    Matrix4x4 GetProjMatrix() const { return {}; }
+    Matrix4x4 GetRenderProjMatrix() const { return {}; }
 };
 namespace DirectX {
     Vector3 XMLoadFloat3(const Vector3* point) { return *point; }

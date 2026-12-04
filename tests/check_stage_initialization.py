@@ -167,7 +167,9 @@ struct Camera {
     uint64_t delta{};
     static const GameplayCameraSettings& getSettings() { return settings; }
     static float clampTopDownAngle(float v) { return v; }
-    void Init() {}
+    int damageShakeStarts{};
+    void StartDamageShake() { ++damageShakeStarts; }
+    void Init() { damageShakeStarts=0; }
     void FollowPlayer(Vector3,float,bool,float,uint64_t dt,std::span<const CameraWall> geometry,bool initialize) {
         walls.assign(geometry.begin(),geometry.end());snap=initialize;delta=dt;
     }
@@ -1007,8 +1009,13 @@ void checkPlayerHealth() {
     scene.m_enemies.clear();scene.m_bossEnemyHealth.clear();
     auto& p=*scene.m_player;p.setSRT(SRT{});
     assert(p.getHealth()==10 && p.getHealthRatio()==1 && !p.isDead());
-    const auto hit=[&](){scene.updatePlayerContactDamage(
-        scene.getPlayerCollisionCapsule(p.getSRT().pos, scene.m_playerCollisionScale),{});};
+    const auto hit=[&](){
+        const int previousHealth=p.getHealth(), previousShakes=scene.m_camera.damageShakeStarts;
+        scene.updatePlayerContactDamage(
+            scene.getPlayerCollisionCapsule(p.getSRT().pos, scene.m_playerCollisionScale),{});
+        // 実際に体力が減ったときだけ1回発生し、無敵中・非接触では発生しない。
+        assert(scene.m_camera.damageShakeStarts==previousShakes+(p.getHealth()<previousHealth ? 1 : 0));
+    };
     scene.m_enemies.push_back(std::make_unique<enemy>(&scene));
     scene.m_enemies[0]->init();scene.m_enemies[0]->setSRT(SRT{});scene.m_bossEnemyHealth.push_back(10);
     const auto followers=scene.getLivingFollowerCount();
@@ -1051,6 +1058,7 @@ void checkPlayerHealth() {
     assert(p.takeContactDamage(1000) && p.isDead() && p.getHealth()==0 && p.getHealthRatio()==0);
     assert(!p.takeContactDamage(1));
     scene.startStage(2,true);assert(scene.m_player->getHealth()==10);
+    assert(scene.m_camera.damageShakeStarts==0);
     assert(std::abs(scene.getPlayerFootprint().radius - HumanActor::bodyRadius()*originalScale*1.5f)<.001f);
     assert(!scene.m_player->takeContactDamage(0) && !scene.m_player->takeContactDamage(-1));
     scene.m_player->takeContactDamage(4);scene.onEnter();assert(scene.m_player->getHealth()==10);

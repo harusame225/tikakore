@@ -78,7 +78,7 @@ struct Vector3 {
     Vector3 operator*(float k) const { return {x*k, y*k, z*k}; }
 };
 struct Color { float r,g,b,a; Color(float w,float x,float y,float z):r(w),g(x),b(y),a(z){} };
-struct Matrix4x4 { float first{}, second{}, third{}, fourth{}; };
+struct Matrix4x4 { float first{}, second{}, third{}, fourth{}; float _31{}, _32{}; };
 namespace DirectX {
     float XMConvertToRadians(float value) { return value * PI / 180.0f; }
     Matrix4x4 XMMatrixLookAtLH(Vector3 eye, Vector3 focus, Vector3) {
@@ -94,7 +94,8 @@ namespace DirectX {
 struct Application { static int GetWidth(){return 1920;} static int GetHeight(){return 1080;} };
 struct Renderer {
     static void SetViewMatrix(const Matrix4x4*){}
-    static void SetProjectionMatrix(const Matrix4x4*){}
+    static inline Matrix4x4 projection;
+    static void SetProjectionMatrix(const Matrix4x4* matrix){projection=*matrix;}
     static void SetWorldViewProjection2D(){}
 };
 '''
@@ -221,8 +222,58 @@ void checkRearCamera() {
     camera.FollowPlayer(focus,0,false,angle,16667);
     assert(near(camera.GetPosition().y,focus.y+rearHeight));
 }
+void checkDamageShake() {
+    const Vector3 focus{10,5,20};
+    for (bool topDown : {false,true}) {
+        Camera camera;
+        camera.FollowPlayer(focus,0,topDown,70,0,{},true);
+        const auto basePosition=camera.GetPosition(), baseLookat=camera.GetLookat();
+        const auto baseView=camera.GetViewMatrix();
+        camera.Draw();
+        assert(Renderer::projection._31==0 && Renderer::projection._32==0);
+        camera.StartDamageShake();camera.Draw();
+        const auto initial=Renderer::projection;
+        assert(std::hypot(initial._31,initial._32)>0);
+        // 描画を繰り返しても時間が進まず、ポーズ中は揺れを保持する。
+        camera.Draw();
+        assert(Renderer::projection._31==initial._31 && Renderer::projection._32==initial._32);
+        for (int frame=1;frame<=18;++frame) {
+            camera.FollowPlayer(focus,0,topDown,70,10000);camera.Draw();
+            const auto render=Renderer::projection;
+            const auto labelProjection=camera.GetRenderProjMatrix();
+            assert(render._31==labelProjection._31 && render._32==labelProjection._32);
+            const float remaining=std::max(0.0f,1.0f-frame/18.0f);
+            assert(std::abs(render._31)<=.006f*remaining*remaining+.000001f);
+            assert(std::abs(render._32)<=.006f*.65f*remaining*remaining+.000001f);
+            assert(camera.GetProjMatrix()._31==0 && camera.GetProjMatrix()._32==0);
+            assert(near(camera.GetViewMatrix().first,baseView.first));
+            assert(near(camera.GetViewMatrix().second,baseView.second));
+            assert(near(camera.GetPosition().x,basePosition.x) && near(camera.GetPosition().y,basePosition.y));
+            assert(near(camera.GetLookat().x,baseLookat.x) && near(camera.GetLookat().y,baseLookat.y));
+        }
+        assert(Renderer::projection._31==0 && Renderer::projection._32==0);
+        camera.StartDamageShake();camera.FollowPlayer(focus,0,topDown,70,90000);camera.Draw();
+        const auto halfway=Renderer::projection;
+        camera.StartDamageShake();camera.StartDamageShake();camera.Draw();
+        assert(Renderer::projection._31==initial._31 && Renderer::projection._32==initial._32);
+        // 同じ経過時間ならフレーム数によって揺れが変わらない。
+        for (int frame=0;frame<9;++frame) camera.FollowPlayer(focus,0,topDown,70,10000);
+        camera.Draw();
+        assert(near(Renderer::projection._31,halfway._31) && near(Renderer::projection._32,halfway._32));
+        camera.FollowPlayer(focus,0,!topDown,70,10000);camera.Draw();
+        assert(std::hypot(Renderer::projection._31,Renderer::projection._32)>0);
+        camera.FollowPlayer(focus,0,topDown,70,0,{},true);camera.Draw();
+        assert(Renderer::projection._31==0 && Renderer::projection._32==0);
+        camera.StartDamageShake();camera.Init();camera.Draw();
+        assert(Renderer::projection._31==0 && Renderer::projection._32==0);
+        camera.StartDamageShake();camera.FollowPlayer(focus,0,topDown,70,UINT64_MAX);camera.Draw();
+        assert(Renderer::projection._31==0 && Renderer::projection._32==0);
+    }
+    std::cout << "Damage shake passed: both camera modes, render-only offset, decay, expiry, pause, retrigger and reset.\n";
+}
 int main() {
     ACCESS_CHECKS
+    checkDamageShake();
     checkRearCamera();
     const auto& throwSettings = player::getThrowSettings();
     const float radius = 11.1733f;
