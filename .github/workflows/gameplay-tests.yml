@@ -14,6 +14,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: First person mouse look and movement
+        run: python3 tests/check_first_person_controls.py
       - name: Stage initialization
         run: python3 tests/check_stage_initialization.py
       - name: All-stage Perlin grass placement
@@ -88,6 +90,12 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          & cl.exe /nologo /std:c++20 /EHsc /c /DNOMINMAX /Idirectxtk\Inc system\camera.cpp "/Fo$env:RUNNER_TEMP\first-person-camera.obj"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl.exe /nologo /std:c++20 /EHsc /c /DNOMINMAX /Idirectxtk\Inc gameobject\player.cpp "/Fo$env:RUNNER_TEMP\first-person-player.obj"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl.exe /nologo /std:c++20 /EHsc /c /DNOMINMAX /Idirectxtk\Inc scene\WallScene.cpp "/Fo$env:RUNNER_TEMP\first-person-scene.obj"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl.exe /nologo /std:c++20 /EHsc /c /DNOMINMAX /Idirectxtk\Inc system\DustParticleSystem.cpp "/Fo$env:RUNNER_TEMP\DustParticleSystem.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl.exe /nologo /std:c++20 /EHsc /O2 /DNOMINMAX /Idirectxtk\Inc tests\actor_shadow_pixels.cpp scene\TitleShadows.cpp system\DirectWrite.cpp system\CaramelFont.cpp system\CPlaneMesh.cpp system\ActorShadows.cpp system\PlayerDepthShadow.cpp system\CShader.cpp system\CTexture.cpp system\dx11helper.cpp system\HumanActor.cpp system\CHumanMesh.cpp system\CHumanSkeleton.cpp system\CAnimationClip.cpp "/Fe$env:RUNNER_TEMP\actor_shadow_pixels.exe" /link /NODEFAULTLIB:directxtk.lib d3d11.lib d3dcompiler.lib user32.lib

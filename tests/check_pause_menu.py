@@ -9,7 +9,7 @@ from enemy_test_support import block
 root = Path(__file__).resolve().parent.parent
 scene = (root / 'scene/WallScene.cpp').read_text(encoding='utf-8-sig')
 update = block(scene, 'void WallScene::update(')
-pause = update.index('if (updatePauseMenu()) return;')
+pause = update.index('if (updatePauseMenu())')
 for marker in ('if (!ImGui::GetIO().WantCaptureKeyboard)', 'if (m_floorIntro.isActive())',
                'if (m_exitConfirmationOpen)', 'm_gameTimer.updateMicroseconds(',
                'm_deliveryRewardNotice.updateMicroseconds(', 'm_player->update(',

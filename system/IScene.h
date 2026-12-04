@@ -10,6 +10,7 @@ public:
 	virtual void draw(uint64_t delta) = 0;
 	virtual void init() = 0;
 	virtual void onEnter() {}
+	virtual void onExit() {}
 	virtual void drawDebugUI() {}
 	virtual bool showsDebugInformation() const { return true; }
 	virtual void dispose() = 0;
