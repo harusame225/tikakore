@@ -79,6 +79,7 @@ void ChaseEnemy::enterPhase(Phase phase)
     m_phaseElapsedMicroseconds = 0;
     m_chaseRoute.reset();
     stopMove();
+    m_walkGait.reset();
     switch (phase)
     {
     case Phase::Chasing:
@@ -204,6 +205,8 @@ void ChaseEnemy::chasePlayer(uint64_t delta,
 	setMove(Vector3(move.x, 0.0f, move.z));
 	m_srt.pos.x += move.x;
 	m_srt.pos.z += move.z;
+    m_walkGait.advance(delta, std::hypot(move.x, move.z) /
+        std::max(std::abs(m_srt.scale.x), 0.0001f));
 	if (move.x * move.x + move.z * move.z > 0.00000001f)
 	{
 		const float frameScale = std::clamp(
@@ -247,3 +250,4 @@ const EnemyAttackSettings& ChaseEnemy::attackSettings() const
 {
     return CHASE_ENEMY_ATTACK_SETTINGS;
 }
+

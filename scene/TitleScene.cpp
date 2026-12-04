@@ -4,6 +4,7 @@
 #include "../system/DirectWrite.h"
 #include "../Application.h"
 #include "../gameobject/ChaseEnemy.h"
+#include "../gameobject/MoleDraw.h"
 #include "../gameobject/FollowerCar.h"
 #include "../gameobject/field.h"
 #include "../system/CShader.h"
@@ -186,7 +187,7 @@ namespace
 			std::atan2(-approach.x, approach.y) + DirectX::XM_PI * turn };
 	}
 
-	std::unique_ptr<CStaticMeshRenderer> loadCarRenderer(const char* path)
+	std::unique_ptr<CStaticMeshRenderer> loadCarRenderer(const std::string& path)
 	{
 		CStaticMesh mesh;
 		mesh.Load(path, "assets/model/");
@@ -302,7 +303,10 @@ void TitleScene::init()
 	m_modelShader = std::make_unique<CShader>();
 	m_modelShader->Create("shader/vertexLightingVS.hlsl", "shader/vertexLightingPS.hlsl");
 	m_followerRenderer = loadCarRenderer("assets/model/follower_ant.obj");
-	m_chaseRenderer = loadCarRenderer("assets/model/chase_mole.obj");
+	for (std::size_t i = 0; i < m_chaseRenderers.size(); ++i)
+	{
+		m_chaseRenderers[i] = loadCarRenderer(std::string("assets/model/") + MoleWalk::PARTS[i].meshId);
+	}
 	m_playerModel = std::make_unique<HumanActor>();
 	m_playerModel->init();
 
@@ -325,6 +329,7 @@ void TitleScene::onEnter()
 	static_assert(CROSSING_ROUTE_COUNT == CROSSING_LINES.size() * 2);
 	std::shuffle(m_crossingOrder.begin(), m_crossingOrder.end(), m_crossingRandom);
 	m_playerModel->reset();
+	m_chaseGait.reset();
 	m_startState = StartState::Idle;
 }
 
@@ -387,12 +392,17 @@ void TitleScene::updateCrossing(float seconds)
 			m_crossingIndex = 0;
 		}
 		m_playerModel->reset();
+		m_chaseGait.reset();
 		return;
 	}
 	const float movingSeconds = std::clamp(m_crossingSeconds - CROSSING_PAUSE_SECONDS, 0.0f, seconds);
 	const auto movingMicroseconds = static_cast<uint64_t>(movingSeconds * 1000000.0f + 0.5f);
 	if (movingMicroseconds != 0)
+	{
 		m_playerModel->update(movingMicroseconds, path.speed * movingSeconds);
+		const float chaseScale = enemy::getSettings().scale * ChaseEnemy::getSizeMultiplier();
+		m_chaseGait.advance(movingMicroseconds, path.speed * movingSeconds / chaseScale);
+	}
 }
 
 void TitleScene::drawCrossing(float viewWidth, float viewHeight)
@@ -413,8 +423,17 @@ void TitleScene::drawCrossing(float viewWidth, float viewHeight)
 		drawCar(*m_followerRenderer, position, playerPose.rot.y, followerScale);
 	}
 	const float chaseScale = enemy::getSettings().scale * ChaseEnemy::getSizeMultiplier();
-	drawCar(*m_chaseRenderer, playerPose.pos - path.direction * CHASE_DISTANCE_BEHIND_PLAYER,
-		playerPose.rot.y, chaseScale);
+	SRT chasePose;
+	chasePose.pos = playerPose.pos - path.direction * CHASE_DISTANCE_BEHIND_PLAYER;
+	chasePose.rot.y = playerPose.rot.y;
+	chasePose.scale = Vector3(chaseScale, chaseScale, chaseScale);
+	std::size_t partIndex = 0;
+	forEachMoleDrawPose(chasePose, m_chaseGait, [&](const char*, const SRT& pose)
+	{
+		Matrix4x4 world = pose.GetMatrix();
+		Renderer::SetWorldMatrix(&world);
+		m_chaseRenderers[partIndex++]->Draw();
+	});
 }
 
 void TitleScene::draw(uint64_t deltatime)
@@ -536,10 +555,11 @@ void TitleScene::dispose()
 	m_menuText.reset();
 	m_titleText.reset();
 	m_shadows.reset();
-	m_chaseRenderer.reset();
+	for (auto& renderer : m_chaseRenderers) renderer.reset();
 	m_followerRenderer.reset();
 	m_playerModel.reset();
 	m_modelShader.reset();
 	m_floor->dispose();
 	m_floor.reset();
 }
+
