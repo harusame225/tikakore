@@ -87,7 +87,7 @@ namespace
 
 	// 進行方向に1台、後ろの左右に1台ずつ並べる。
 	const std::array<Vector2, 3> FOLLOWER_OFFSETS{{
-		{176.0f, 0.0f}, {-66.0f, -155.0f}, {-66.0f, 155.0f},
+		{140.8f, 0.0f}, {-52.8f, -124.0f}, {-52.8f, 124.0f},
 	}};
 
 	struct CrossingLine

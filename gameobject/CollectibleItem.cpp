@@ -11,7 +11,7 @@ namespace
 	{
 		3,		// requiredFollowerCount: 運搬開始に必要な車の台数
 		1.2f,	// playerSizeMultiplier: プレイヤーに対するモデルの大きさ
-		1.8f,	// attachmentRadiusMultiplier: 車を円形配置する半径
+		1.4f,	// attachmentRadiusMultiplier: 車を円形配置する半径
 		2.5f,	// connectionRadiusMultiplier: 黄色い自動接続サークルの半径
 		0.2f,	// transportSpeedMultiplier: フォロワー追従速度に掛ける通常運搬速度倍率
 		1.5f,	// fullCapacitySpeedMultiplier: 最大台数接続時に通常運搬速度へ掛ける倍率
