@@ -120,11 +120,11 @@ struct StageSettings
     // ゲームステージ共通のドームライト。位置はマップ反転前のワールド座標。
     inline static const Vector3 DefaultDomePosition{-620.0f, 1600.0f, -420.0f};
     std::optional<Vector3> playerShadowDomePosition{DefaultDomePosition};
-    float playerShadowDomeIntensity{0.6f};
+    float playerShadowDomeIntensity{0.7f};
 
     // プレイヤーの周囲に置くスポットライト。位置はマップ反転前のワールド座標。
-    float playerSpotRadius{70.0f};
-    float playerSpotIntensity{0.5f};
+    float playerSpotRadius{100.0f};
+    float playerSpotIntensity{0.45f};
 };
 
 inline float stageAimSurfaceHeight(const StageSettings& settings,
