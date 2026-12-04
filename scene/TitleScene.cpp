@@ -10,6 +10,7 @@
 #include "../system/CShader.h"
 #include "../system/CStaticMeshRenderer.h"
 #include "../system/HumanActor.h"
+#include "../system/DustParticleSystem.h"
 #include "../system/Inputmanager.h"
 #include "../system/renderer.h"
 #include "../system/SceneClassFactory.h"
@@ -286,6 +287,8 @@ TitleScene::~TitleScene() = default;
 
 void TitleScene::init()
 {
+	m_dustParticles = std::make_unique<DustParticleSystem>();
+	m_dustParticles->Init();
 	m_floor = std::make_unique<field>(this);
 	m_floor->setsize(FLOOR_SIZE, FLOOR_SIZE);
 	m_floor->init();
@@ -330,11 +333,13 @@ void TitleScene::onEnter()
 	std::shuffle(m_crossingOrder.begin(), m_crossingOrder.end(), m_crossingRandom);
 	m_playerModel->reset();
 	m_chaseGait.reset();
+	m_dustParticles->Clear();
 	m_startState = StartState::Idle;
 }
 
 void TitleScene::update(uint64_t deltatime)
 {
+	m_dustParticles->Update(deltatime);
 	const float seconds = static_cast<float>(deltatime) * 0.000001f;
 	const float crossingSeconds = seconds - (INTRO_SECONDS - m_introSeconds);
 	m_introSeconds = std::min(INTRO_SECONDS, m_introSeconds + seconds);
@@ -393,6 +398,7 @@ void TitleScene::updateCrossing(float seconds)
 		}
 		m_playerModel->reset();
 		m_chaseGait.reset();
+		m_dustParticles->Clear();
 		return;
 	}
 	const float movingSeconds = std::clamp(m_crossingSeconds - CROSSING_PAUSE_SECONDS, 0.0f, seconds);
@@ -402,6 +408,12 @@ void TitleScene::updateCrossing(float seconds)
 		m_playerModel->update(movingMicroseconds, path.speed * movingSeconds);
 		const float chaseScale = enemy::getSettings().scale * ChaseEnemy::getSizeMultiplier();
 		m_chaseGait.advance(movingMicroseconds, path.speed * movingSeconds / chaseScale);
+		// 描画と同じ横断経路からモグラの足元を求め、実際に進んだ区間だけ発生させる。
+		const Vector3 chasePosition = path.start + path.direction *
+			(path.speed * (m_crossingSeconds - CROSSING_PAUSE_SECONDS) - CHASE_DISTANCE_BEHIND_PLAYER);
+		const Vector3 beforeChasePosition = chasePosition - path.direction * (path.speed * movingSeconds);
+		m_dustParticles->EmitTrail(this, beforeChasePosition, chasePosition,
+			MoleWalk::PARTS.front().reach * chaseScale, Dust::MOLE, movingMicroseconds);
 	}
 }
 
@@ -533,6 +545,8 @@ void TitleScene::draw(uint64_t deltatime)
 	if (m_grass) m_grass->draw();
 	m_modelShader->SetGPU();
 	drawModels();
+	// 影用の描画には含めず、通常の3D描画で一度だけ煙を合成する。
+	m_dustParticles->Draw(view);
 	for (const auto& run : text)
 	{
 		if (!run.font) continue;
@@ -550,6 +564,7 @@ void TitleScene::draw(uint64_t deltatime)
 
 void TitleScene::dispose()
 {
+	m_dustParticles.reset();
 	m_grass.reset();
 	m_loadingText.reset();
 	m_menuText.reset();
