@@ -27,7 +27,11 @@ namespace
 		5.0f,	// topDownWheelAngleStepDegrees: ホイール1目盛り当たりの角度変化
 		40.0f,	// fieldOfViewDegrees: カメラの画角
 		1.0f,	// nearPlane: 最も手前の描画距離
-		10000.0f	// farPlane: 最も遠い描画距離
+		10000.0f,	// farPlane: 最も遠い描画距離
+        0.90f, // firstPersonEyeHeightRatio: 身長に対する目の高さ
+        0.0025f, // firstPersonMouseSensitivity: マウス移動量に対する回転角（ラジアン）
+        85.0f, // firstPersonMaxPitchDegrees: 上下を見回せる角度
+        65.0f // firstPersonFieldOfViewDegrees: 一人称の画角
 	};
 
 	float followBlend(float response, float seconds)
@@ -144,6 +148,7 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 	bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
 	std::span<const CameraWall> walls, bool snap)
 {
+	m_firstPersonActive = false;
 	// ポーズ中は追従更新されないため、揺れの時間も停止する。
 	// ステージ開始・再開時は、前のステージの揺れを持ち越さない。
 	m_damageShakeRemaining = snap ? 0 :
@@ -206,6 +211,45 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 	Update();
 }
 
+void Camera::SetFirstPersonView(bool enabled, float playerYaw)
+{
+    if (enabled && !m_firstPersonActive)
+    {
+        m_firstPersonYaw = std::isfinite(playerYaw) ? playerYaw : 0.0f;
+        m_firstPersonPitch = 0.0f;
+    }
+    m_firstPersonActive = enabled;
+    m_rearFollowActive = false;
+}
+
+void Camera::ApplyFirstPersonLook(float deltaX, float deltaY)
+{
+    if (!m_firstPersonActive || !std::isfinite(deltaX) || !std::isfinite(deltaY)) return;
+    const float sensitivity = std::max(GAMEPLAY_CAMERA_SETTINGS.firstPersonMouseSensitivity, 0.0f);
+    m_firstPersonYaw = std::remainder(m_firstPersonYaw + deltaX * sensitivity, 2.0f * PI);
+    const float limit = std::clamp(GAMEPLAY_CAMERA_SETTINGS.firstPersonMaxPitchDegrees, 1.0f, 89.0f) * PI / 180.0f;
+    m_firstPersonPitch = std::clamp(m_firstPersonPitch - deltaY * sensitivity, -limit, limit);
+}
+
+void Camera::FollowFirstPerson(const Vector3& feet, float standingHeight,
+    uint64_t deltaMicroseconds, bool snap)
+{
+    m_damageShakeRemaining = snap ? 0 :
+        m_damageShakeRemaining - std::min(m_damageShakeRemaining, deltaMicroseconds);
+    m_firstPersonActive = true;
+    m_rearFollowActive = false;
+    // 水平位置はプレイヤーの当たり判定の中心に置き、壁を越えて前へ出さない。
+    const float height = std::max(standingHeight * GAMEPLAY_CAMERA_SETTINGS.firstPersonEyeHeightRatio,
+        GAMEPLAY_CAMERA_SETTINGS.nearPlane + 0.1f);
+    m_position = feet + Vector3(0.0f, height, 0.0f);
+    const float horizontal = std::cos(m_firstPersonPitch);
+    const Vector3 forward(-std::sin(m_firstPersonYaw) * horizontal,
+        std::sin(m_firstPersonPitch), -std::cos(m_firstPersonYaw) * horizontal);
+    m_lookat = m_position + forward * 100.0f;
+    m_up = Vector3(0.0f, 1.0f, 0.0f);
+    Update();
+}
+
 void Camera::StartDamageShake()
 {
 	// 連続被弾でも強さを加算せず、控えめな揺れを最初から再生する。
@@ -242,7 +286,8 @@ void Camera::Update()
 
 	//プロジェクション行列の生成
 	const float fieldOfView = DirectX::XMConvertToRadians(
-		std::clamp(GAMEPLAY_CAMERA_SETTINGS.fieldOfViewDegrees, 1.0f, 179.0f));
+		std::clamp(m_firstPersonActive ? GAMEPLAY_CAMERA_SETTINGS.firstPersonFieldOfViewDegrees :
+            GAMEPLAY_CAMERA_SETTINGS.fieldOfViewDegrees, 1.0f, 179.0f));
 	
 	const float aspectRatio = static_cast<float>(Application::GetWidth()) /
 		std::max(static_cast<float>(Application::GetHeight()), 1.0f); // アスペクト比

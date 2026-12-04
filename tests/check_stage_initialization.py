@@ -160,7 +160,16 @@ public:
 };
 CAMERA_WALL
 struct GameplayCameraSettings { bool startTopDown{true}; float topDownInitialAngleDegrees{70}; };
+struct CInputManager {
+    static CInputManager& GetInstance() { static CInputManager input; return input; }
+    void SetMouseLookEnabled(bool) {}
+};
 struct Camera {
+    bool firstPerson{};
+    void SetFirstPersonView(bool value,float) { firstPerson=value; }
+    void FollowFirstPerson(Vector3,float,uint64_t dt,bool initialize) {
+        firstPerson=true;walls.clear();snap=initialize;delta=dt;
+    }
     static inline GameplayCameraSettings settings;
     std::vector<CameraWall> walls;
     bool snap{};
@@ -1069,7 +1078,10 @@ void checkPlayerHealth() {
 void checkPlayerCapsule() {
     using namespace GM31::GE::Collision;
     WallScene scene;
-    assert(scene.m_playerModelScale==.6f && scene.m_playerCollisionScale==.6f);
+    assert(scene.m_playerModelScale==HumanActor::DEFAULT_MODEL_SCALE &&
+        scene.m_playerCollisionScale==HumanActor::DEFAULT_MODEL_SCALE);
+    // 幾何形状の比較は固定した倍率で行い、ゲーム側の初期サイズの調整と分離する。
+    scene.m_playerModelScale=scene.m_playerCollisionScale=.6f;
     const auto capsule = scene.getPlayerCollisionCapsule({0,0,0}, scene.m_playerCollisionScale);
     const auto larger = scene.getPlayerCollisionCapsule({0,0,0}, .9f);
     assert(capsule.startpoint.y-capsule.radius==0);
@@ -1460,6 +1472,9 @@ int main() {
         scene.damageBreakableWall(0,100);
         scene.updateGameplayCamera(16667);
         assert(camera.walls.size()==expected-1);
+        scene.m_isFirstPersonCamera=true;scene.updateGameplayCamera(16667);
+        assert(camera.firstPerson && camera.walls.empty() && camera.delta==16667);
+        scene.m_isFirstPersonCamera=false;
         scene.m_isTopDownCamera=true;scene.updateGameplayCamera(16667);
         assert(camera.walls.empty());
         assert(scene.startStage(0));scene.m_isTopDownCamera=false;scene.updateGameplayCamera(16667);
@@ -1797,7 +1812,7 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
          "BREAKABLE_WALL_FIRST_INDEX", "WALLNUM", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "COLLECTIBLE_ITEM_COUNT",
          "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY",
          "m_grass", "m_grassReflection", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
-         "m_totalCollectibleItemCount", "m_totalFollowersAdded", "m_isTopDownCamera",
+         "m_totalCollectibleItemCount", "m_totalFollowersAdded", "m_isTopDownCamera", "m_isFirstPersonCamera",
          "m_pendingTopDownCameraWheelSteps", "m_topDownCameraAngleDegrees", "m_playerRespawnPosition",
          "m_walls", "m_breakableWallHealth", "m_enemies", "m_chaseEnemies", "m_enemyChaseRoutes",
          "m_playerEnemyCollisionStates", "m_bossEnemyHealth", "m_bossEnemyDamageBarHealth",

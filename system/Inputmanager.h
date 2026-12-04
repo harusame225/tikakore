@@ -40,6 +40,12 @@ private:
 		DWORD lastHoldTime = 0;		// 最後に離された時、何ミリ秒押されていたか
 	};
 
+    bool m_mouseLookEnabled{};
+    bool m_skipNextMouseDelta{};
+    POINT m_cursorBeforeMouseLook{};
+    int m_cursorHideCalls{};
+    int m_mouseDeltaX{}, m_mouseDeltaY{};
+
 	KeyInfo m_keys[256]{};			// キーボード 256 個分
 	KeyInfo m_mouseButtons[8]{};	// マウスボタン 8 個分（使うのは左右中の 3 個）
 
@@ -99,6 +105,12 @@ public:
 		// DirectInput からキー/マウス状態を取得
 		di.GetKeyBuffer();
 		di.GetMouseState();
+        if (m_mouseLookEnabled && (GetForegroundWindow() != Application::GetWindow() ||
+            IsIconic(Application::GetWindow()))) SetMouseLookEnabled(false);
+        if (m_mouseLookEnabled) RefreshMouseLookClip();
+        m_mouseDeltaX = m_skipNextMouseDelta ? 0 : di.GetMouseDeltaX();
+        m_mouseDeltaY = m_skipNextMouseDelta ? 0 : di.GetMouseDeltaY();
+        m_skipNextMouseDelta = false;
 
 		const DWORD now = GetTickCount();
 
@@ -163,6 +175,51 @@ public:
 	//==========================================================================
 	// 【マウス座標】（CDirectInput に丸投げするだけのラッパー）
 	//==========================================================================
+    bool IsMouseLookEnabled() const { return m_mouseLookEnabled; }
+    int GetMouseDeltaX() const { return m_mouseDeltaX; }
+    int GetMouseDeltaY() const { return m_mouseDeltaY; }
+
+    void RefreshMouseLookClip()
+    {
+        RECT client{};
+        if (!GetClientRect(Application::GetWindow(), &client)) return;
+        POINT first{client.left, client.top}, last{client.right, client.bottom};
+        if (!ClientToScreen(Application::GetWindow(), &first) ||
+            !ClientToScreen(Application::GetWindow(), &last)) return;
+        RECT screen{first.x, first.y, last.x, last.y};
+        ClipCursor(&screen);
+    }
+
+    void SetMouseLookEnabled(bool enabled)
+    {
+        const HWND window = Application::GetWindow();
+        enabled = enabled && GetForegroundWindow() == window && !IsIconic(window);
+        if (enabled == m_mouseLookEnabled) return;
+        m_mouseDeltaX = m_mouseDeltaY = 0;
+        // 中央への移動とフォーカス復帰直後の入力は、視線の回転に使わない。
+        m_skipNextMouseDelta = true;
+        m_mouseLookEnabled = enabled;
+        if (enabled)
+        {
+            GetCursorPos(&m_cursorBeforeMouseLook);
+            RefreshMouseLookClip();
+            RECT client{};
+            if (GetClientRect(window, &client))
+            {
+                POINT center{(client.left + client.right) / 2, (client.top + client.bottom) / 2};
+                if (ClientToScreen(window, &center)) SetCursorPos(center.x, center.y);
+            }
+            do { ++m_cursorHideCalls; } while (ShowCursor(FALSE) >= 0);
+        }
+        else
+        {
+            ClipCursor(nullptr);
+            while (m_cursorHideCalls > 0) { ShowCursor(TRUE); --m_cursorHideCalls; }
+            if (GetForegroundWindow() == window)
+                SetCursorPos(m_cursorBeforeMouseLook.x, m_cursorBeforeMouseLook.y);
+        }
+    }
+
 	int GetMouseX() const { return CDirectInput::GetInstance().GetMousePosX(); }
 	int GetMouseY() const { return CDirectInput::GetInstance().GetMousePosY(); }
 };

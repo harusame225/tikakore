@@ -8,6 +8,7 @@ void SceneManager::Init()
 
 void SceneManager::Dispose()
 {
+	if (m_currentScene) m_currentScene->onExit();
 	m_pendingScene = nullptr;
 	m_currentScene = nullptr;
 	for (auto& scene : m_scenes)
@@ -35,6 +36,7 @@ IScene* SceneManager::SetCurrentScene(std::string sceneName)
 void SceneManager::applySceneChange()
 {
 	if (!m_pendingScene) return;
+	if (m_currentScene) m_currentScene->onExit();
 	m_currentScene = std::exchange(m_pendingScene, nullptr);
 	m_currentScene->onEnter();
 }

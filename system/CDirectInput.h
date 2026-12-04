@@ -145,6 +145,9 @@ public:
 			}
 		}
 		else{
+            // フォーカスを失ったとき、直前の移動量や押下を繰り返さない。
+            m_MouseState = {};
+            m_MouseStateTrigger = {};
 			if(hr == DIERR_INPUTLOST){
 				// デバイスの認識
 				hr = m_dimouse->Acquire();
@@ -155,6 +158,10 @@ public:
 	//----------------------------------
 	// マウスＸ座標取得処理
 	//----------------------------------
+    // 相対移動なので、カーソルが画面端にあっても見回しを続けられる。
+    int GetMouseDeltaX() const { return static_cast<int>(m_MouseState.lX); }
+    int GetMouseDeltaY() const { return static_cast<int>(m_MouseState.lY); }
+
 	int GetMousePosX() const{
 		return m_MousePoint.x;
 	}

@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parent.parent
 scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
 update = block(scene, "void WallScene::update(")
 assert update.count("m_dustParticles.EmitTrail(") == 2
-assert update.index("if (updatePauseMenu()) return;") < update.index("m_dustParticles.Update(")
+assert update.index("if (updatePauseMenu())") < update.index("m_dustParticles.Update(")
 assert update.index("if (m_floorIntro.isActive())") < update.index("m_dustParticles.Update(")
 assert update.index("if (m_exitConfirmationOpen)") < update.index("m_dustParticles.Update(")
 assert "m_player.get(), beforePlayerSrt.pos, resolvedPlayerSrt.pos" in update
