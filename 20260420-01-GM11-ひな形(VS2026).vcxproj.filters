@@ -123,6 +123,8 @@
     <ClInclude Include="system\CollisionParticleSystem.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\DustParticles.h"><Filter>ソース ファイル\system</Filter></ClInclude>
+    <ClInclude Include="system\DustParticleSystem.h"><Filter>ソース ファイル\system</Filter></ClInclude>
     <ClInclude Include="system\commontypes.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -422,6 +424,7 @@
     <ClCompile Include="system\CollisionParticleSystem.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
+    <ClCompile Include="system\DustParticleSystem.cpp"><Filter>ソース ファイル\system</Filter></ClCompile>
     <ClCompile Include="system\ConeDrawer.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
@@ -616,6 +619,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="shader\actorFloorPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\dustPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\domeFloorPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\domeFloorVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\playerDepthVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>

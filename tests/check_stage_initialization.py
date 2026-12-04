@@ -210,6 +210,7 @@ DECLARATIONS
     SRT getFollowerContactSRT(size_t followerIndex) const;
     Camera m_camera;
     Particles m_collisionParticles;
+    struct { void Clear() {} } m_dustParticles;
     void syncAttachedEnemies(const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
         for (size_t followerIndex=0;followerIndex<m_followerCars.size();++followerIndex) {
             auto& follower=m_followerCars[followerIndex];

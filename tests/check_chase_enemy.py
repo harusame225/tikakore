@@ -101,7 +101,11 @@ void enemy::draw(uint64_t) {}
 void enemy::dispose() {}
 struct field { float GetHeight2(Vector3) const { return 0; } };
 constexpr int BOSS_TARGET_NONE = -2;
+namespace Dust { constexpr int MOLE = 1; }
 struct WallScene : IScene {
+    struct {
+        void EmitTrail(const void*, Vector3, Vector3, float, int, uint64_t) {}
+    } m_dustParticles;
 DECLARATIONS
     Sphere m_carLocalSphere{{}, 11.1733f};
     SRT getFollowerContactSRT(size_t followerIndex) const;

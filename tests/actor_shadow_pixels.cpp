@@ -941,6 +941,7 @@ void testScenePixels() {
 }
 int main() {
     try {
+        compile(L"shader/dustPS.hlsl", "ps_5_0");
         testScenePixels();
         std::puts("Contact shadows and stage 1 animated player depth pixels passed.");
     } catch (const std::exception& e) {
