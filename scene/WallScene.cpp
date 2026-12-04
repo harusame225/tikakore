@@ -4747,7 +4747,7 @@ void WallScene::drawFollowerCount()
 	const TimerSettings& settings = Timer::getSettings();
 	// 運搬中・待機中も含めた現在の総数を、画面右下に表示する。
 	m_followerCountTextRenderer->DrawString(
-		"車: " + std::to_string(getLivingFollowerCount()),
+		"アリ: " + std::to_string(getLivingFollowerCount()),
 		D2D1::RectF(settings.left, settings.top,
 			static_cast<float>(Application::GetWidth()) - settings.left,
 			static_cast<float>(Application::GetHeight()) - settings.top),
@@ -4782,7 +4782,7 @@ void WallScene::drawDeliveryRewards()
     {
         DWRITE_TEXT_METRICS metrics{};
         if (SUCCEEDED(m_followerCountTextRenderer->MeasureString(
-            "車: " + std::to_string(getLivingFollowerCount()), width - settings.left * 2.0f,
+            "アリ: " + std::to_string(getLivingFollowerCount()), width - settings.left * 2.0f,
             height - settings.top * 2.0f, metrics)))
         {
             // 右下の総数より一行上。同じ右端に揃える。
