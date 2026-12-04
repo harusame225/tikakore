@@ -13,6 +13,7 @@ class CStaticMeshRenderer;
 class DirectWrite;
 class field;
 class HumanActor;
+class DustParticleSystem;
 
 class TitleScene final : public IScene
 {
@@ -41,6 +42,7 @@ private:
 	std::unique_ptr<CStaticMeshRenderer> m_followerRenderer;
 	std::array<std::unique_ptr<CStaticMeshRenderer>, 5> m_chaseRenderers;
 	MoleWalk::Gait m_chaseGait;
+	std::unique_ptr<DustParticleSystem> m_dustParticles;
 	std::unique_ptr<DirectWrite> m_titleText;
 	std::unique_ptr<DirectWrite> m_menuText;
 	std::unique_ptr<DirectWrite> m_loadingText;

@@ -24,6 +24,7 @@ rendering = r'''
 #include <string>
 #include <vector>
 #include "system/GrassPlacement.h"
+#include "system/DustParticles.h"
 
 struct Vector2 {
     float x{}, y{};
@@ -109,6 +110,34 @@ struct CStaticMesh {
     }
 };
 inline bool depthPass{};
+// 描画APIだけ置き換え、砂煙の生成・更新には本体のプールを使用する。
+struct DustParticleSystem {
+    static inline DustParticleSystem* current{};
+    Dust::Pool pool;
+    Vector3 lastPosition{};
+    unsigned drawCalls{}, emissionCalls{};
+    void Init() { current = this; }
+    void Clear() { pool.clear(); emissionCalls = 0; }
+    void Update(uint64_t time) { pool.update(time); }
+    void EmitTrail(const void* source, Vector3 before, Vector3 after,
+        float radius, const Dust::Style& style, uint64_t time) {
+        assert(time > 0 && radius > 0 && style.intervalSeconds == Dust::MOLE.intervalSeconds);
+        assert(before.y == 0 && after.y == 0);
+        lastPosition = after;
+        ++emissionCalls;
+        pool.emitTrail(source, {before.x, before.y, before.z},
+            {after.x, after.y, after.z}, radius, style, time);
+    }
+    void Draw(const Matrix4x4&) {
+        assert(!depthPass && Renderer::viewSet);
+        ++drawCalls;
+    }
+    std::size_t activeCount() const {
+        return std::count_if(pool.particles().begin(), pool.particles().end(),
+            [](const auto& p) { return p.active; });
+    }
+    ~DustParticleSystem() { current = nullptr; }
+};
 struct GrassBatch {
     static inline int loads{}, draws{}, disposals{};
     template<class Ground>
@@ -453,6 +482,8 @@ void checkCrossings(unsigned width, unsigned height) {
     assert(HumanActor::players.empty());
     step(5500000);
     assert(HumanActor::players.empty() && CStaticMeshRenderer::cars.empty());
+    assert(DustParticleSystem::current && DustParticleSystem::current->activeCount() == 0);
+    assert(DustParticleSystem::current->emissionCalls == 0);
     assert(DirectWrite::lines == std::vector<std::string>({"チ", "カ", "コ", "レ", "はじめる", "おわる"}));
 
     std::array<bool, 8> usedRoutes{};
@@ -467,6 +498,16 @@ void checkCrossings(unsigned width, unsigned height) {
         const auto first = sampleCrossing();
         step(200000);
         const auto second = sampleCrossing();
+        const auto* dust = DustParticleSystem::current;
+        assert(dust->activeCount() > 0 && dust->emissionCalls > 0);
+        // 砂煙の発生地点は、後ろを追うモグラの描画位置と一致する。
+        const auto dustPosition = Renderer::screenPoint(dust->lastPosition);
+        assert(near(dustPosition.x, second.cars.back().position.x));
+        assert(near(dustPosition.y, second.cars.back().position.y));
+        const auto drawCalls = dust->drawCalls;
+        const auto emissionCalls = dust->emissionCalls;
+        step(0);
+        assert(dust->drawCalls == drawCalls + 1 && dust->emissionCalls == emissionCalls);
         const auto movement = second.player.position - first.player.position;
         const int route = crossingRoute(first.player.position, movement);
         assert(route != lastRoute);
@@ -506,6 +547,7 @@ void checkCrossings(unsigned width, unsigned height) {
             step();
         }
         assert(HumanActor::players.empty() && CStaticMeshRenderer::cars.empty());
+        assert(DustParticleSystem::current->activeCount() == 0);
         assert(outside(leaving.player.position));
         for (const auto& car : leaving.cars) assert(outside(car.position));
     }
@@ -625,6 +667,7 @@ int main() {
     assert(field::disposals == 1 && WallScene::disposals == 1 && DirectWrite::destructions == 4);
     assert(CStaticMeshRenderer::disposals == 6 && HumanActor::disposals == 1);
     assert(GrassBatch::disposals == 1);
+    assert(DustParticleSystem::current == nullptr);
     std::cout << "Scene transitions passed: title deliveries, eight randomized two-second crossings, loading, controls and replay.\n";
 }
 '''
@@ -635,6 +678,7 @@ with tempfile.TemporaryDirectory(prefix='scene-transitions-') as tmp:
     headers = ('system/IScene.h', 'system/scenemanager.h', 'system/SceneClassFactory.h',
                'scene/TitleScene.h', 'scene/ResultScene.h', 'system/GrassPlacement.h',
                'system/MoleWalk.h', 'system/MoleModelParts.h', 'gameobject/MoleDraw.h')
+    headers += ('system/DustParticles.h',)
     for name in (*sources, *headers):
         dest = directory / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -643,6 +687,7 @@ with tempfile.TemporaryDirectory(prefix='scene-transitions-') as tmp:
     (directory / 'system/imgui').mkdir()
     for name in ('scene/TitleShadows.h', 'system/renderer.h', 'system/DirectWrite.h', 'system/transform.h',
                  'system/CShader.h', 'system/CStaticMeshRenderer.h', 'system/HumanActor.h', 'system/GrassBatch.h',
+                 'system/DustParticleSystem.h',
                  'gameobject/field.h', 'gameobject/FollowerCar.h', 'gameobject/ChaseEnemy.h'):
         (directory / name).write_text('#include "../rendering.h"\n')
     (directory / 'system/imgui/imgui.h').write_text('''#pragma once

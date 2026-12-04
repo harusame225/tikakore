@@ -1,4 +1,4 @@
-"""砂煙の寿命・発生数と、プレイヤーおよび地上のモグラだけへの接続を検証する。"""
+"""砂煙の寿命・発生数と、ゲーム中およびタイトルの対象への接続を検証する。"""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -23,8 +23,18 @@ assert "m_dustParticles.Clear();" in block(scene, "void WallScene::initializeSta
 draw = block(scene, "void WallScene::draw(")
 assert draw.index("drawStagePuzzles();") < draw.index("m_dustParticles.Draw(")
 for path in (root / "scene").glob("*.cpp"):
-    if path.name != "WallScene.cpp":
+    if path.name not in ("WallScene.cpp", "TitleScene.cpp"):
         assert "m_dustParticles" not in path.read_text(encoding="utf-8-sig")
+title = (root / "scene/TitleScene.cpp").read_text(encoding="utf-8-sig")
+crossing = block(title, "void TitleScene::updateCrossing(")
+assert crossing.count("m_dustParticles->EmitTrail(") == 1
+assert "Dust::MOLE" in crossing and "Dust::PLAYER" not in title
+assert "movingMicroseconds != 0" in crossing
+assert "m_dustParticles->Clear();" in block(title, "void TitleScene::onEnter()")
+assert "m_dustParticles->Update(deltatime);" in block(title, "void TitleScene::update(")
+title_draw = block(title, "void TitleScene::draw(")
+assert title_draw.count("m_dustParticles->Draw(view);") == 1
+assert title_draw.index("m_dustParticles->Draw(view);") > title_draw.rindex("drawModels();")
 for path in root.glob("*.vcxproj*"):
     entries = [node.attrib.get("Include") for node in ET.parse(path).iter()]
     for name in ("system\\DustParticles.h", "system\\DustParticleSystem.h",
@@ -37,4 +47,4 @@ with tempfile.TemporaryDirectory(prefix="movement-dust-") as temporary:
                     "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                     str(root / "tests/movement_dust_tests.cpp"), "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
-print("Player and grounded mole dust integration passed")
+print("Gameplay player/mole and title mole dust integration passed")
