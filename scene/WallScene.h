@@ -288,11 +288,11 @@ private:
 	std::vector<std::unique_ptr<FollowerCar>> m_followerCars;
 	std::vector<std::unique_ptr<CollectibleItem>> m_collectibleItems;
 	std::vector<TransportNavigation::Route> m_collectibleTransportRoutes;
-    // The map's lethal void is also a solid obstacle to ground transport.
+    // マップ内の落下すると消滅する奈落は、地上の運搬経路も塞ぐ。
     std::vector<TransportNavigation::Wall> m_abyssTransportWalls;
 
-    // Boards are carried directly from their numbered pile to their bridge.
-    // Each follower transports at most one board; none are delivered to the base.
+    // 板は番号付きの置き場から、対応する橋へ直接運ぶ。
+    // 各フォロワーが運ぶ板は最大1枚とし、拠点には納品しない。
     std::vector<int> m_bridgeDeliveredBoards;
     std::vector<int> m_bridgeReservedBoards;
     std::vector<int> m_pressureGateCounts;
@@ -325,8 +325,8 @@ private:
         uint64_t fleeRemainingMicroseconds{};
 		int attachedCollectibleIndex{ -1 };
         int carryingBoardPuzzleIndex{ -1 };
-        int returningBoardPuzzleIndex{ -1 }; // Returns to the same numbered pile.
-        int attachedPressureGateIndex{ -1 };  // Locked to a switch until recalled.
+        int returningBoardPuzzleIndex{ -1 }; // 同じ番号の板置き場へ戻る。
+        int attachedPressureGateIndex{ -1 };  // 呼び戻されるまでスイッチに固定する。
 		int attachedEnemyIndex{ -1 };
 		int attachedBreakableWallSlot{ -1 };
 		bool attachedOnWallTop{};

@@ -1,8 +1,8 @@
-"""Compile the real stage initializers with rendering/terrain stubs.
+"""描画と地形のスタブを使い、実際の各階の初期化処理をコンパイルする。
 
-Checks map selection, sparse wall slots, enemies, spawn positions and follower
-carry-over through repeated stage changes. Gameplay deliveries are covered by
-check_delivery_rewards.py; actual routes by check_transport_navigation.py.
+階を繰り返し移動し、マップの選択、空きを含む壁の枠、敵、出現位置、
+フォロワーの引き継ぎを確認する。納品処理はcheck_delivery_rewards.py、
+実際の経路はcheck_transport_navigation.pyで確認する。
 """
 from pathlib import Path
 import re
@@ -278,7 +278,7 @@ CONFIGURATION
 METHODS
 
 
-// Seed only the scene RNG so the real initializer exercises each random outcome.
+// シーンの乱数だけにシードを設定し、実際の初期化処理で各乱数結果を確認する。
 void chooseNextReflection(WallScene& scene, int pattern) {
     for(unsigned seed=0;seed<1000;++seed) {
         std::mt19937 probe(seed);
@@ -349,7 +349,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
             assert(getWallDepth(first+static_cast<int>(i),config)==b.depth);
             TransportNavigation::Wall oldWall{{a.position.x,a.position.z},a.rotationY,a.width,a.depth};
             TransportNavigation::Wall newWall{{object.getSRT().pos.x,object.getSRT().pos.z},object.getSRT().rot.y,object.getwidth(),b.depth};
-            // All reflected corners must match the actual collision rectangle, even for diagonal walls.
+            // 斜めの壁も含め、反転後のすべての角が実際の当たり判定の長方形と一致することを確認する。
             for(float x:{-a.width*.5f,a.width*.5f}) for(float z:{-a.depth*.5f,a.depth*.5f}) {
                 const auto oldCorner=TransportNavigation::toWorld({x,z},oldWall);
                 const auto expected=expectedPosition(scene,{oldCorner.x,0,oldCorner.z});
@@ -370,7 +370,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
                 config.breathEnemies[i-config.enemies.size()-config.wanderRoutes.size()].spawnPosition));
     for(size_t i=0;i<scene.m_chaseEnemies.size();++i)
         sameXZ(scene.m_chaseEnemies[i]->getSRT().pos,config.chaseEnemies[i]);
-    // Routes must reach home/exit without crossing fixed walls after gates are broken.
+    // ゲートを破壊した後、固定壁を横切らずに拠点と出口へ到達できることを確認する。
     const auto checkRoute=[&](Vector3 from,Vector3 to,float radius) {
         TransportNavigation::Point current{from.x,from.z},goal{to.x,to.z};
         const auto route=TransportNavigation::Route::plan(current,goal,radius,fixedWalls);
@@ -380,7 +380,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         }
         assert(TransportNavigation::distance(current,goal)<.001f);
     };
-    // Authored puzzle floors block routes until their bridges and gates open.
+    // 仕掛けを配置した階では、橋とゲートを開通するまで経路が塞がる。
     if(config.playableFloorAreas.empty()) for(float radius:{25.0f,40.0f}) {
         for(const auto& item:scene.m_collectibleItems)
             checkRoute(item->getSRT().pos,config.playerStartPosition,radius);
@@ -389,7 +389,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
     }
     if(config.playableFloorAreas.empty())
         checkRoute(config.playerStartPosition,config.exitPosition,scene.getPlayerFootprint().radius);
-    // Compare followers by ID with an unmirrored initialization; randomization never moves them into walls.
+    // 反転なしの初期配置とIDごとに比較し、ランダム化でフォロワーが壁に入らないことを確認する。
     struct SourceStage : Stage {
         StageSettings settings;
         explicit SourceStage(const StageSettings& source):settings(source){}
@@ -421,7 +421,7 @@ void checkSealedFloorAndCasualties() {
     using TransportNavigation::Wall;
     StageFloorMask mask;
     const Wall rotation{{}, PI * 0.25f};
-    // A rotated room with overlapping corners must stay sealed. Removing one side opens it.
+    // 角が重なる回転した部屋を密閉として扱い、1辺を取り除くと開くことを確認する。
     std::vector<Wall> ring{
         {TransportNavigation::toWorld({0, 15}, rotation), rotation.rotationY, 34, 2},
         {TransportNavigation::toWorld({0, -15}, rotation), rotation.rotationY, 34, 2},
@@ -430,7 +430,7 @@ void checkSealedFloorAndCasualties() {
     };
     mask.rebuild(100, 100, {-40, -40}, ring);
     assert(mask.isRestricted({0, 0}) && !mask.isRestricted({-40, -40}));
-    assert(!mask.isRestricted(ring[0].center)); // Touching the wall is handled by wall collision.
+    assert(!mask.isRestricted(ring[0].center)); // 壁に触れる場合は、壁の衝突処理に任せる。
     ring.pop_back();
     mask.rebuild(100, 100, {-40, -40}, ring);
     assert(!mask.isRestricted({0, 0}) && mask.texels().empty());
@@ -444,9 +444,9 @@ void checkSealedFloorAndCasualties() {
         pose.pos = position;
         scene.m_followerCars[index]->setSRT(pose);
     };
-    placeFollower(0, {-275, 0, -250}); // Sealed room.
-    placeFollower(1, {510, 60, 0}); // Airborne outside the perimeter.
-    placeFollower(2, {-375, 0, -225}); // Wall footprint, handled by the existing collision system.
+    placeFollower(0, {-275, 0, -250}); // 密閉された部屋。
+    placeFollower(1, {510, 60, 0}); // 外周の外を空中で移動している。
+    placeFollower(2, {-375, 0, -225}); // 壁の占有範囲は、既存の衝突処理で扱う。
     assert(scene.m_collectibleItems[0]->tryAttachFollower(0));
     scene.m_followerCarStates[0].attachedCollectibleIndex = 0;
     scene.m_followerCarStates[1].isThrown = true;
@@ -454,12 +454,12 @@ void checkSealedFloorAndCasualties() {
     scene.m_isAimingThrow = true;
 
     scene.removeFollowersOnBlackFloor();
-    // Airborne followers survive over the void; the grounded sealed-room car dies.
+    // 奈落上でも空中のフォロワーは生存し、密閉された部屋で接地している車は消滅する。
     assert(scene.getLivingFollowerCount() == 19 && !scene.m_followerCars[0] && scene.m_followerCars[1]);
     assert(scene.m_followerCars[2] && scene.m_collectibleItems[0]->getAttachedFollowerCount() == 0);
     assert(scene.m_aimedFollowerIndex == -1 && !scene.m_isAimingThrow);
     assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers() == 1);
-    placeFollower(1, {510, 0, 0}); // The thrown car finally touches the void.
+    placeFollower(1, {510, 0, 0}); // 投げた車が、ついに奈落の高さに到達する。
     scene.removeFollowersOnBlackFloor();
     assert(scene.getLivingFollowerCount() == 18 && !scene.m_followerCars[1]);
     assert(scene.m_deliveryRewardNotice.followers() == 2);
@@ -638,7 +638,7 @@ void checkBreakableWallConnections() {
     std::vector<TransportNavigation::Wall> navigationWalls;
     for (const auto& data : walls) navigationWalls.push_back(wallFootprint(data));
 
-    // Rotated wall. Each side extends by half the depth beyond its face.
+    // 回転した壁では、各辺をその面から奥行きの半分だけ外側へ広げる。
     place(0, world(10, 0, depth - 0.1f), true);
     place(1, world(-10, 0, -depth + 0.1f), true);
     place(2, world(0, 0, depth + 0.1f), true);
@@ -657,8 +657,8 @@ void checkBreakableWallConnections() {
     assert(!states[4].attachedOnWallTop && !states[4].isWaitingForRecall && recalled.pos.y == 0);
     assert(!hasWallCollisionExact(walls, recalledSphere.radius, recalledSphere.center));
 
-    // The frame ends outside both the thin top slab and the wall footprint.
-    // Use the car's position at the downward crossing of the real top.
+    // フレーム末尾では、薄い天板と壁の占有範囲の両方から外れている。
+    // 実際の上面を下降中に横切った瞬間の車の位置を使う。
     const auto from = world(0, top + 10, depth);
     const auto to = world(0, top - 10, -depth);
     place(6, from, false);
@@ -805,12 +805,12 @@ void checkStage6Map() {
             checkRoute(bridge.boardPilePosition,bridge.deliveryPosition,10.0f,initialWalls);
             checkRoute(bridge.deliveryPosition,bridge.boardPilePosition,10.0f,initialWalls);
         }
-        // The north island is isolated by bridge 3, including at the map perimeter.
+        // 北側の島は、マップ外周を含めて橋3によって分断される。
         const auto northItem=expectedPosition(scene,{100,0,-450});
         assert(TransportNavigation::Route::plan({northItem.x,northItem.z},
             {config.playerStartPosition.x,config.playerStartPosition.z},25.0f,initialWalls).empty());
 
-        // Each numbered pile independently supplies exactly its bridge's quarters.
+        // 各番号の板置き場は、対応する橋の4分割区画に必要な分だけを独立して供給する。
         std::array<bool,4> ids{};
         for(size_t i=0;i<config.bridgePuzzles.size();++i) {
             const auto& bridge=config.bridgePuzzles[i];
@@ -825,7 +825,7 @@ void checkStage6Map() {
             assert(!scene.m_stageFloor.isRestricted({center.x,center.z}));
         }
 
-        // Filling one switch opens only its own wall. The second remains closed.
+        // 1つのスイッチを満たすと対応する壁だけが開き、もう一方は閉じたままとなる。
         for(size_t gateIndex=0;gateIndex<config.pressureGates.size();++gateIndex) {
             const auto& gate=config.pressureGates[gateIndex];
             assert(gate.requiredFollowers==5);
@@ -851,7 +851,7 @@ void checkStage6Map() {
         }
         for(size_t slot=0;slot<config.breakableWalls.size();++slot)
             scene.damageBreakableWall(slot,1000.0f);
-        // The player can follow the east corridor to the goal once gate 2 opens.
+        // ゲート2が開くと、プレイヤーは東側の通路からゴールへ到達できる。
         const auto exitWallGeometry=scene.transportWallsForTest();
         const auto eastTurn=expectedPosition(scene,{440,0,400});
         const auto& base=config.playerStartPosition;
@@ -903,7 +903,7 @@ void checkFutureLayout() {
         assert(walls.fixedWalls[0].rotationY==.37f*sign && walls.breakableWalls[0].rotationY==-.81f*sign);
         checkPosition(scene,walls.wanderRoutes[0][1],{-100,0,-190});
         checkPosition(scene,walls.chaseRespawnPositions[1],{120,2,-90});
-        // Applying to the original source repeatedly never accumulates flips.
+        // 元の配置へ何度適用しても、反転が累積しない。
         const auto again=reflectStageSettings(original,scene.m_stageReflection);
         sameXZ(again.exitPosition,walls.exitPosition);
     }
@@ -955,9 +955,9 @@ void checkDefeatTransportDelay() {
     assert(delay==1000000);
     for(int floor:{1,3}) {
         WallScene scene;scene.startStage(floor);
-        const size_t index=floor==1?0:4; // Normal and Wander use the exact same defeat path.
+        const size_t index=floor==1?0:4; // 通常敵と徘徊敵は、まったく同じ撃破処理を使う。
         assert((dynamic_cast<WanderEnemy*>(scene.m_enemies[index].get())!=nullptr)==(floor==3));
-        assert(scene.m_collectibleItems.front()->isAcceptingFollowers()); // Map cargo stays immediate.
+        assert(scene.m_collectibleItems.front()->isAcceptingFollowers()); // マップに最初から置いた収集物は、即座に運搬できる。
         const auto count=scene.m_collectibleItems.size();
         const auto total=scene.m_totalCollectibleItemCount;
         scene.m_followerCarStates[0].attachedEnemyIndex=static_cast<int>(index);
@@ -972,14 +972,14 @@ void checkDefeatTransportDelay() {
         assert(item.cancelTransportAndReleaseFollowers().empty() && !item.detachFollower(0));
         scene.advanceCollectibleTimers(0);assert(item.isTransportLocked());
         scene.advanceCollectibleTimers(delay-1);assert(item.isTransportLocked() && !item.tryAttachFollower(0));
-        // Repeat damage cannot create another item or restart the countdown.
+        // 繰り返しダメージを与えても、別の収集物を作ったり待機時間をリセットしたりしない。
         scene.damageEnemy(index,100);assert(scene.m_collectibleItems.size()==count+1);
         scene.advanceCollectibleTimers(1);assert(!item.isTransportLocked() && item.isAcceptingFollowers());
         for(int i=0;i<item.getRequiredFollowerCount();++i) assert(item.tryAttachFollower(static_cast<size_t>(i)));
         assert(item.isTransporting());
         scene.advanceCollectibleTimers(UINT64_MAX);assert(item.isTransporting());
         assert(item.updateTransport(pos,{}));assert(item.isDelivered() && !item.tryAttachFollower(50));
-        // Delays are per corpse and begin after the current frame's timer updates.
+        // 待機時間は倒した敵ごとに持ち、現在のフレームのタイマー更新後に計測を始める。
         if(floor==3) {
             scene.damageEnemy(0,100);auto& first=*scene.m_collectibleItems.back();
             scene.advanceCollectibleTimers(delay/2);
@@ -1013,7 +1013,7 @@ void checkPlayerHealth() {
     scene.m_enemies[0]->init();scene.m_enemies[0]->setSRT(SRT{});scene.m_bossEnemyHealth.push_back(10);
     const auto followers=scene.getLivingFollowerCount();
     hit();assert(p.getHealth()==8 && p.getHealthRatio()==.8f);
-    assert(scene.getLivingFollowerCount()==followers); // Contact never bypasses follower attack timing.
+    assert(scene.getLivingFollowerCount()==followers); // 接触しても、フォロワーの攻撃間隔を無視しない。
     hit();assert(p.getHealth()==8);
     p.updateHealth(999999);hit();assert(p.getHealth()==8);
     p.updateHealth(1);hit();assert(p.getHealth()==6);
@@ -1021,17 +1021,17 @@ void checkPlayerHealth() {
     scene.m_enemies[0]->init();scene.m_enemies[0]->setSRT(SRT{});hit();assert(p.getHealth()==9);
     p.resetHealth();scene.m_chaseEnemies.push_back(std::make_unique<ChaseEnemy>(&scene,42));
     auto& chase=*scene.m_chaseEnemies[0];chase.init();chase.setSRT(SRT{});
-    hit();assert(p.getHealth()==6); // Same-frame overlaps take only the highest damage.
+    hit();assert(p.getHealth()==6); // 同じフレームで複数に重なった場合は、最も大きなダメージだけを受ける。
     p.resetHealth();scene.m_bossEnemyHealth[0]=0;
     while(chase.canTouchFollowers())chase.advanceCycle(1000000);
-    hit();assert(p.getHealth()==10); // Flying and hidden ChaseEnemies cannot hurt the player.
+    hit();assert(p.getHealth()==10); // 飛行中と非表示中のチェイス敵は、プレイヤーにダメージを与えない。
     chase.advanceCycle(800000);hit();assert(p.getHealth()==10);
     while(chase.getPhase()==ChaseEnemy::Phase::Hidden)chase.advanceCycle(100000);
     hit();assert(p.getHealth()==10);
-    scene.m_chaseEnemies.clear();hit();assert(p.getHealth()==10); // Defeated enemy cannot hurt.
+    scene.m_chaseEnemies.clear();hit();assert(p.getHealth()==10); // 倒した敵はダメージを与えない。
     scene.m_bossEnemyHealth[0]=8;
     auto pose=scene.m_enemies[0]->getSRT();pose.pos={200,0,0};scene.m_enemies[0]->setSRT(pose);
-    hit();assert(p.getHealth()==10); // No contact, no damage.
+    hit();assert(p.getHealth()==10); // 接触していなければ、ダメージを受けない。
     pose.pos={0,0,0};scene.m_enemies[0]->setSRT(pose);
     scene.m_carLocalSphere.center.y = 4.377325f;
     const auto target = transformBSphere(scene.m_carLocalSphere, pose);
@@ -1040,7 +1040,7 @@ void checkPlayerHealth() {
     pose.pos={-touchingDistance+0.25f,0,0};p.setSRT(pose);
     const auto besideWall = scene.getPlayerCollisionCapsule(pose.pos, originalScale);
     scene.updatePlayerContactDamage(besideWall, {{{-2,0},PI*.5f,100,2}});
-    assert(p.getHealth()==10); // The wall blocks contact with the capsule on the other side.
+    assert(p.getHealth()==10); // 壁の反対側にあるカプセルへの接触は、壁で遮る。
     pose.pos.x = -touchingDistance-0.5f; p.setSRT(pose);
     hit();assert(p.getHealth()==10);
     scene.m_playerCollisionScale=originalScale*1.5f;
@@ -1130,7 +1130,7 @@ void checkStage0Puzzles() {
     for (int slot=0;slot<2;++slot)
         assert(getWallDepth(WallScene::BREAKABLE_WALL_FIRST_INDEX+slot,scene.m_stageSettings)==25.0f);
     assert(scene.m_stageSettings.collectibles.size()==4);
-    assert(scene.m_stageSettings.fixedWalls.size()==28); // 23 black rectangles + 3 raised + gate + stone wall
+    assert(scene.m_stageSettings.fixedWalls.size()==28); // 黒い長方形23個、高台3個、ゲート、石壁
     assert(scene.m_stageSettings.pressureGates.size()==1 &&
         scene.m_stageSettings.pressureGates[0].id==1);
     assert(scene.m_stageSettings.pressureGates[0].requiredFollowers==5);
@@ -1141,8 +1141,8 @@ void checkStage0Puzzles() {
     const auto& stoneWall=*scene.m_walls[stoneIndex];
     sameXZ(stoneWall.getSRT().pos,{188,0,489});
     assert(stoneWall.getwidth()==76 && stoneWall.getheight()==54 && getWallDepth(stoneIndex,scene.m_stageSettings)==20);
-    // Map legend: # fixed wall, H raised, S breakable, P board pile,
-    // B unbuilt bridge, T pressure gate/switch.
+    // マップの凡例：#は固定壁、Hは高台、Sは壊せる壁、Pは板置き場、
+    // Bは未完成の橋、Tは感圧ゲートまたはスイッチ。
     const std::array<const char*,20> mapRows = {
         "....................", "....................",
         "..#######...........", "..#GPHHH#...........",
@@ -1173,8 +1173,8 @@ void checkStage0Puzzles() {
         assert(covering==(mapRows[r][c]=='#'?1:0));
     }
 
-    // Board couriers must be able to reach the bridge bank and return to
-    // their own pile without crossing any of the newly added black walls.
+    // 板の運搬車が、新しく追加した黒い壁を横切らずに橋の岸へ到達し、
+    // 自分の板置き場へ帰還できることを確認する。
     std::vector<TransportNavigation::Wall> puzzleWalls;
     for(const auto& fixed:scene.m_stageSettings.fixedWalls)
         puzzleWalls.push_back({{fixed.position.x,fixed.position.z},
@@ -1191,7 +1191,7 @@ void checkStage0Puzzles() {
     auto inAbyss=[&](float x,float z) {
         return scene.m_stageFloor.isRestricted({x,z});
     };
-    // Before construction both halves of every bridge tile are an abyss.
+    // 建設前は、橋タイルの両半分を奈落として扱う。
     assert(inAbyss(-337.5f,287.5f) && inAbyss(-312.5f,287.5f));
     assert(!inAbyss(-375.0f,475.0f) && !inAbyss(-325.0f,320.0f));
     scene.m_bridgeDeliveredBoards[0]=1;
@@ -1204,7 +1204,7 @@ void checkStage0Puzzles() {
     scene.rebuildStageFloor();
     for(float z:{225.0f,275.0f}) for(float x:{-325.0f,-275.0f})
         assert(!inAbyss(x,z));
-    // Bridge 2 spans one row, with a walkable southern bank in the old second row.
+    // 橋2は1列分とし、従来の2列目を歩ける南岸にする。
     assert(inAbyss(-325.0f,-225.0f) && inAbyss(-275.0f,-225.0f));
     assert(!inAbyss(-325.0f,-175.0f) && !inAbyss(-275.0f,-175.0f));
     scene.m_bridgeDeliveredBoards[1]=7;
@@ -1223,7 +1223,7 @@ void checkStage0Puzzles() {
     assert(!scene.m_followerCarStates[6].isWaitingForRecall);
     assert(scene.m_followerCars[6]->getSRT().pos.y==28.0f);
 
-    // A destroyed carrier releases a reserved board back to its own pile.
+    // 運搬車が倒されたら、予約中の板を元の置き場へ戻す。
     scene.m_bridgeReservedBoards[0]=1;
     scene.m_followerCarStates[0].carryingBoardPuzzleIndex=0;
     scene.removeFollower(0);
@@ -1246,7 +1246,7 @@ void checkStage0Puzzles() {
         scene.m_followerCarStates[index].isThrown = true;
         scene.stepThrowLanding(index, move, switchWalls, navigationWalls);
     };
-    // The car crosses the top at the middle of this frame, before it could travel past the switch.
+    // このフレームの途中で、スイッチを通り越す前に車が上面を横切る。
     throwCar(1, {-30,8,0}, {60,-16,0});
     const auto landed = scene.m_followerCars[1]->getSRT();
     sameXZ(landed.pos,plate.switchPosition);
@@ -1274,10 +1274,10 @@ void checkStage0Puzzles() {
             !scene.m_followerCarStates[i].isWaitingForRecall);
         assert(scene.m_followerCars[i]->getSRT().pos.y==pressed.height);
     }
-    assert(!scene.canThrowFollower(1)); // Attached, not part of formation.
+    assert(!scene.canThrowFollower(1)); // 接続中で、隊列には参加していない。
     assert(gate.getwidth()==0 && gate.getheight()==0);
     scene.updatePressureGates();
-    assert(scene.m_pressureGateCounts[0]==5); // Still attached, no recall.
+    assert(scene.m_pressureGateCounts[0]==5); // 呼び戻されておらず、接続を維持している。
     scene.recall(plate.switchPosition,1,true);
     assert(scene.m_followerCarStates[1].attachedPressureGateIndex<0);
     assert(scene.m_followerCars[1]->getSRT().pos.y==pressed.height);
@@ -1288,7 +1288,7 @@ void checkStage0Puzzles() {
     std::cout<<"Stage 0 puzzle passed: exact black wall tiles, bridge quarters, cargo and switch attachments.\\n";
 }
 
-// The enemy lifecycle test uses its own empty Stage 0 sandbox.
+// 敵の初期化・終了処理のテストでは、専用の空のステージ0を使う。
 void startBreathTestStage(WallScene& scene) {
     struct BreathTestStage : Stage {
         StageSettings settings{};
@@ -1313,7 +1313,7 @@ void checkWaterEscapeLifecycle() {
     assert(std::string(scene.m_enemies[0]->meshId())=="car_white.x");
     const auto deathDelay = BreathEnemy::getFollowerDeathDelayMicroseconds();
     assert(deathDelay > 1);
-    // All attachments must release without losing other carriers or a car immediately.
+    // ほかの運搬車を失ったり、車が直ちに消滅したりせずに、すべての接続を解除する。
     auto item=std::make_unique<CollectibleItem>(&scene,2);item->init();
     assert(item->tryAttachFollower(0) && item->tryAttachFollower(1));
     scene.m_collectibleItems.push_back(std::move(item));
@@ -1332,14 +1332,14 @@ void checkWaterEscapeLifecycle() {
     }
     assert(scene.getLivingFollowerCount()==20 && scene.m_deliveryRewardNotice.followers()==0);
     assert(scene.m_collectibleItems[0]->getAttachedFollowerCount()==1);
-    // Red automatic recall and repeated water cannot cancel or postpone death.
+    // 赤い円の自動呼び戻しと繰り返しの被水では、消滅を解除または延期できない。
     scene.recall(scene.m_followerCars[0]->getSRT().pos,1000,false);
     assert(scene.m_followerCarStates[0].isFleeing);
     const auto firstStep = deathDelay / 2 - 1;
     scene.advanceFollowerEscapeTimers(firstStep);
     scene.startFollowerEscape(0);
     assert(scene.m_followerCarStates[0].fleeRemainingMicroseconds==deathDelay-firstStep);
-    scene.startFollowerEscape(5); // Different first-hit time, independent lifetime.
+    scene.startFollowerEscape(5); // 最初に命中した時刻が異なるため、消滅までの時間も独立する。
     scene.advanceFollowerEscapeTimers(deathDelay-firstStep-1);
     assert(scene.getLivingFollowerCount()==20);
     scene.advanceFollowerEscapeTimers(1);
@@ -1347,17 +1347,17 @@ void checkWaterEscapeLifecycle() {
     assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers()==4);
     scene.advanceFollowerEscapeTimers(firstStep);assert(scene.getLivingFollowerCount()==15);
 
-    // Blue recall rescues at the edge of the car, even just before expiration.
+    // 青い円は車体の端でも救助判定を行い、期限の直前でも救助できる。
     WallScene rescued;startBreathTestStage(rescued);rescued.startFollowerEscape(0);
     rescued.advanceFollowerEscapeTimers(deathDelay-1);
-    rescued.m_carLocalSphere.center={2,0,-3}; // Model origin is not necessarily the car center.
+    rescued.m_carLocalSphere.center={2,0,-3}; // モデルの原点は、車の中心と一致するとは限らない。
     const auto car = transformBSphere(rescued.m_carLocalSphere,rescued.m_followerCars[0]->getSRT());
     rescued.recall(car.center,1000,false);
     assert(rescued.m_followerCarStates[0].isFleeing &&
         rescued.m_followerCarStates[0].fleeRemainingMicroseconds==1);
     const float blueRadius=10;
     rescued.recall(car.center+Vector3(car.radius+blueRadius+.01f,0,0),blueRadius,true);
-    assert(rescued.m_followerCarStates[0].isFleeing); // Entire body outside the blue disk.
+    assert(rescued.m_followerCarStates[0].isFleeing); // 車体全体が青い円の外側にある。
     rescued.recall(car.center+Vector3(car.radius+blueRadius-.01f,0,0),blueRadius,true);
     const auto& saved = rescued.m_followerCarStates[0];
     assert(!saved.isFleeing && saved.fleeRemainingMicroseconds==0);
@@ -1367,14 +1367,14 @@ void checkWaterEscapeLifecycle() {
     rescued.advanceFollowerEscapeTimers(deathDelay+1);
     assert(rescued.getLivingFollowerCount()==20 && rescued.m_followerCars[0]);
     assert(rescued.m_deliveryRewardNotice.followers()==0);
-    // A fresh hit after rescue starts a new full timer, independently of the old one.
+    // 救助後に再び命中すると、前の計測とは独立して、設定時間から新しく計測する。
     rescued.startFollowerEscape(0);
     assert(rescued.m_followerCarStates[0].fleeRemainingMicroseconds==deathDelay);
     rescued.advanceFollowerEscapeTimers(deathDelay-1);assert(rescued.m_followerCars[0]);
     rescued.advanceFollowerEscapeTimers(1);assert(!rescued.m_followerCars[0]);
     startBreathTestStage(scene);assert(scene.getLivingFollowerCount()==20);
     for(const auto& state:scene.m_followerCarStates) assert(!state.isFleeing && state.fleeRemainingMicroseconds==0);
-    // Water striking the held car releases it from the hand's position.
+    // 手に持った車に水が当たったら、手の位置で車を解放する。
     scene.m_throwingFollowerIndex = 0;
     scene.m_heldFollowerPosition = {25,35,-30};
     scene.startFollowerEscape(0);
@@ -1431,7 +1431,7 @@ int main() {
     checkDisbandRecallRange();
     checkBreakableWallConnections();
     checkPlayerCapsule();
-    // The live wall adapter uses actual heights, excludes destroyed walls and starts after initialization.
+    // 実際の壁の参照処理は、初期化後の高さを使い、破壊済みの壁を除外する。
     {
         WallScene scene;
         Camera::settings.startTopDown=false;
@@ -1458,7 +1458,7 @@ int main() {
             scene.m_stageSettings.fixedWalls.size()+scene.m_stageSettings.breakableWalls.size());
     }
 
-    // Retry the real initializer on every floor and reflection, retaining the floor-entry checkpoint.
+    // すべての階と反転配置で実際の初期化をやり直し、階に入った時点の状態を保持する。
     for(int floor=0;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) for(int pattern=0;pattern<4;++pattern) {
         WallScene retry;chooseNextReflection(retry,pattern);assert(retry.startStage(floor));
         const auto& dome = retry.m_stageSettings.playerShadowDomePosition;
@@ -1485,7 +1485,7 @@ int main() {
     }
 
     checkWaterEscapeLifecycle();
-    // Stage 0 puzzle layout resets all objects from a populated floor.
+    // 多数のオブジェクトがある階から、ステージ0の仕掛けを含む全配置を初期化する。
     for (int previous=1;previous<=WallScene::FINAL_STAGE_NUMBER;++previous) {
         WallScene test;test.startStage(previous);
         auto& overlays = test.m_debugOverlays;
@@ -1507,7 +1507,7 @@ int main() {
         test.m_followerCars[0].reset();assert(test.startStage(0,true));
         assert(test.getLivingFollowerCount()==20);
         sameXZ(test.m_player->getSRT().pos,{250,0,400});
-        assert(test.m_stageSettings.fixedWalls.size()==28); // Includes the stone wall at home.
+        assert(test.m_stageSettings.fixedWalls.size()==28); // 拠点の石壁も含む。
         for(size_t i=0;i<test.m_walls.size();++i) {
             const bool active = i<WallScene::BOUNDARY_WALL_COUNT+test.m_stageSettings.fixedWalls.size() ||
                 (i>=WallScene::BREAKABLE_WALL_FIRST_INDEX &&
@@ -1665,7 +1665,7 @@ int main() {
                 }
             }
         }
-        // Defeating all six enemies adds six cargo items without changing the 10-item denominator.
+        // 敵6体をすべて倒すと収集物が6個増えるが、総数の10個は変わらない。
         for(size_t i=0;i<scene.m_enemies.size();++i) scene.damageEnemy(i,1000);
         assert(scene.m_collectibleItems.size()==10 && scene.m_totalCollectibleItemCount==10);
         for(size_t i=6;i<10;++i) {
@@ -1674,7 +1674,7 @@ int main() {
             assert(scene.m_collectibleItems[i]->isTransportLocked());
         }
     }
-    // All passengers detach at takeoff, including a jump completed in one frame.
+    // 1フレームでジャンプが完了する場合も含め、離陸時にすべての接続車を解放する。
     for(uint64_t delta:{16667ULL,1000000ULL}) {
         assert(scene.startStage(3));
         auto* wander=dynamic_cast<WanderEnemy*>(scene.m_enemies[4].get());
@@ -1725,7 +1725,7 @@ int main() {
     scene.updateAttachedFollowerAttacks(699999);
     assert(scene.m_bossEnemyHealth[0]==enemy::getSettings().maxHealth-1 && scene.m_collisionParticles.hits==0);
     scene.updateAttachedFollowerAttacks(1);
-    assert(scene.m_bossEnemyHealth[0]==enemy::getSettings().maxHealth-2 && scene.m_collisionParticles.hits==2); // Two independent half-damage hits.
+    assert(scene.m_bossEnemyHealth[0]==enemy::getSettings().maxHealth-2 && scene.m_collisionParticles.hits==2); // 半分のダメージを、独立して2回与える。
     const auto attackPosition=scene.m_followerCars[0]->getSRT().pos;
     scene.recall(attackPosition,0.01f,false);
     assert(scene.m_followerCarStates[0].attachedEnemyIndex==0);
@@ -1803,7 +1803,7 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
 declarations = block(header, "struct FollowerCarState") + ";\n"
 declarations += "\n".join(block(header, f"struct {name}") + ";" for name in
     ("DebugObjectOverlays", "DebugOverlayGroup", "DebugOverlaySettings")) + "\n"
-# FollowerCarState needs the wall capacity constant first.
+# FollowerCarStateの定義には、先に壁の最大数の定数が必要。
 declarations = declaration("BREAKABLE_WALL_COUNT") + "\n" + declarations
 declarations += "\n".join(declaration(n) for n in names if n != "BREAKABLE_WALL_COUNT")
 declarations += "\nusing StageInitializer = void (WallScene::*)();\n" + declaration("m_stageInitializers")

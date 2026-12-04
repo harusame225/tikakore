@@ -37,7 +37,7 @@ bool PlayerDepthShadow::create(UINT resolution)
     buffer.ByteWidth = sizeof(ShadowConstants);
     buffer.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     if (FAILED(device->CreateBuffer(&buffer, nullptr, &m_constants))) return false;
-    // Hardware comparison filtering interpolates visibility across depth texels.
+    // ハードウェアの深度比較フィルタで、深度テクセル間の可視率を補間する。
     D3D11_SAMPLER_DESC sampler{};
     sampler.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
     sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_BORDER;
@@ -65,7 +65,7 @@ bool PlayerDepthShadow::renderSpot(const Vector3& target, float radius, float in
     const std::function<void()>& drawCaster)
 {
     if (intensity <= 0 || radius <= 0) return false;
-    // Offset the lamp so the silhouette is visible beside the player's feet.
+    // 影の輪郭がプレイヤーの足元の横に見えるよう、ライトの位置をずらす。
     const Vector3 light = target + Vector3(-36, 100, -30);
     return renderArea(light, target, {radius, radius}, intensity, true, drawCaster);
 }
@@ -85,14 +85,14 @@ bool PlayerDepthShadow::renderArea(const Vector3& light, const Vector3& target,
         (target.z - light.z - halfSize.y) * scale, (target.z - light.z + halfSize.y) * scale, nearZ, farZ);
     ShadowConstants constants{};
     XMStoreFloat4x4(&constants.lightViewProjection, XMMatrixTranspose(view * projection));
-    // Convert a small world-height bias into projected depth in the receiver shader.
+    // 受光側のシェーダーで、ワールド座標の小さな高さの補正を投影後の深度へ変換する。
     const float biasFactor = 0.08f * nearZ * farZ / (farZ - nearZ);
     constants.lightPosition = XMFLOAT4(light.x, light.y, light.z, biasFactor);
 
     constants.strength.x = intensity;
     auto* gpu = Renderer::GetDeviceContext();
     gpu->UpdateSubresource(m_constants.Get(), 0, nullptr, &constants, 0, 0);
-    // Renderer and the scene camera use a single color target and viewport.
+    // 描画処理とシーンのカメラは、単一の描画先とビューポートを使う。
     ComPtr<ID3D11RenderTargetView> color;
     ComPtr<ID3D11DepthStencilView> depth;
     ComPtr<ID3D11DepthStencilState> depthState;
@@ -108,7 +108,7 @@ bool PlayerDepthShadow::renderArea(const Vector3& light, const Vector3& target,
     else unbindFloor();
     gpu->OMSetRenderTargets(0, nullptr, m_depth.Get());
     gpu->ClearDepthStencilView(m_depth.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
-    gpu->OMSetDepthStencilState(nullptr, 0); // LESS, depth writes enabled.
+    gpu->OMSetDepthStencilState(nullptr, 0); // 深度比較はLESS、深度の書き込みは有効にする。
     gpu->RSSetState(m_raster.Get());
     const D3D11_VIEWPORT mapViewport{0, 0, float(m_resolution), float(m_resolution), 0, 1};
     gpu->RSSetViewports(1, &mapViewport);

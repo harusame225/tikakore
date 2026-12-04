@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-// Gameplay receivers read only the footprints overlapping their patch of the stage.
+// ゲーム中の受光面は、自身のステージ範囲と重なる接地形状だけを参照する。
 class ActorShadows
 {
 public:

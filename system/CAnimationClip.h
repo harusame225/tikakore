@@ -8,7 +8,7 @@
 class CAnimationClip
 {
 public:
-    // GM31_MOTION 1 uses seconds and the same joint names as the skeleton.
+    // GM31_MOTION 1では秒単位の時間と、骨格と同じ関節名を使う。
     bool load(const std::filesystem::path& path);
     float duration() const { return m_duration; }
     CHumanSkeleton::Pose evaluate(float time) const;

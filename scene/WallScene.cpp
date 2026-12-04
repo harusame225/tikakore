@@ -307,9 +307,9 @@ namespace {
 		Vector3 size;
 	};
 
-	// OBJ bounds after Assimp mirrors Z into the game's left-handed coordinates.
+	// AssimpがZ軸を反転し、ゲームの左手座標系へ変換した後のOBJの範囲。
 	const StageModel SWITCH_MODEL{ "button-floor-square.obj", { 0, 0.0875f, 0 }, { 1, 0.175f, 1 } };
-	// Textured solid wall: unit bounds use the collider's center and full depth.
+	// テクスチャ付きの壁。単位形状の範囲は当たり判定の中心と奥行き全体に合わせる。
 	const StageModel SHUTTER_MODEL{ "shutter-wall.obj", { 0, 0, 0 }, { 1, 1, 1 } };
 	const StageModel ROCK_WALL_MODEL{ "template-wall-top.obj", { 0, 2.25f, 0.563623f }, { 4, 4.5f, 1.127246f } };
 	const StageModel BRIDGE_MODEL{ "template-floor-layer.obj", { 0, 0.25f, 0 }, { 4.023742f, 0.5f, 4 } };
@@ -374,7 +374,7 @@ namespace {
 			material.Update();
 		}
 
-		// Repeat the rock profile on long walls and face each section toward playable floor.
+		// 長い壁では岩の断面を繰り返し、各区間を歩ける床へ向ける。
 		const int sections = std::max(1, static_cast<int>(std::ceil(wallData.width / 100.0f)));
 		WallData section = wallData;
 		section.width /= sections;
@@ -621,7 +621,7 @@ namespace {
 		return safeHorizontalSpeed * flightFrameCount;
 	}
 
-    // Pick the nearest floor or raised top in front of the camera.
+    // カメラの前方にある床と高台の上面から、最も近いものを選ぶ。
     bool intersectStageAimSurface(const StageSettings& stage, const Vector3& origin,
         const Vector3& direction, float groundHeight, Vector3& resultPosition)
     {
@@ -1531,7 +1531,7 @@ void WallScene::update(uint64_t deltatime)
 	SRT resolvedPlayerSrt = afterPlayerSrt;
 	resolvedPlayerSrt.pos.x = beforePlayerSrt.pos.x + playerSlidingMove.x;
 	resolvedPlayerSrt.pos.z = beforePlayerSrt.pos.z + playerSlidingMove.z;
-    // A bridge gap is a real abyss: the player cannot cross unbuilt floor.
+    // 橋の隙間は奈落として扱い、未完成の床をプレイヤーが渡れないようにする。
     if (!m_stageSettings.playableFloorAreas.empty() && m_stageFloor.isRestricted(
         { resolvedPlayerSrt.pos.x, resolvedPlayerSrt.pos.z }))
     {
@@ -1936,7 +1936,7 @@ void WallScene::update(uint64_t deltatime)
 		}
 	}
 
-    // The throw marker stays visible before the left button is pressed.
+    // 左ボタンを押す前から、投擲の着地点マーカーを表示する。
     if (isGameplayMouseInput)
     {
         const Vector3 aim = hasCursorSurface ? cursorSurface :
@@ -2012,8 +2012,8 @@ void WallScene::update(uint64_t deltatime)
 			m_followerCars[followerIndex]->setWallHit(false);
 		}
 	}
-    // A waiting car next to a numbered board pile picks up one board.
-    // Reserved cargo cannot be duplicated by multiple followers.
+    // 番号付きの板置き場の隣で待機する車が、板を1枚受け取る。
+    // 予約済みの板を、複数のフォロワーが重複して取得しないようにする。
     const float boardPickupRadius = collectibleConnectionRadius;
     for (size_t puzzleIndex = 0; puzzleIndex < m_stageSettings.bridgePuzzles.size(); ++puzzleIndex)
     {
@@ -2203,8 +2203,8 @@ void WallScene::update(uint64_t deltatime)
     transportWalls.reserve(walldatas.size() + m_abyssTransportWalls.size());
 	for (const auto& wallData : walldatas)
 	{
-        // In-map abyss cells already include the interior black walls.
-        // Keep the perimeter, including sides whose midpoint is not playable.
+        // マップ内の奈落マスには、内部の黒い壁の領域も含まれている。
+        // 辺の中央が歩ける範囲にない場合も含め、外周壁を維持する。
         const bool boundary = std::any_of(m_walls.begin(), m_walls.begin() + BOUNDARY_WALL_COUNT,
             [&wallData](const auto& wall) { return wall.get() == wallData.pwallobj; });
         if (!m_stageSettings.playableFloorAreas.empty() && !boundary &&
@@ -2269,9 +2269,9 @@ void WallScene::update(uint64_t deltatime)
 			getCollectibleAttachmentRadius(*collectible) +
 				(m_carLocalSphere.radius + lengthXZ(m_carLocalSphere.center)) *
 				followerSettings.followerScale);
-        // A collectible picked up on a plateau can descend from its own
-        // raised top; don't classify that supporting platform as a wall
-        // trapping the object. All actual abysses remain impassable.
+        // 高台上で回収した収集物は、その高台から降りられるようにする。
+        // 収集物を支える高台を、閉じ込める壁として扱わない。
+        // 実際の奈落はすべて通行不可のままとする。
         std::vector<TransportNavigation::Wall> itemWalls = transportWalls;
         if (!m_stageSettings.raisedFloorAreas.empty())
             for (const auto& area : m_stageSettings.raisedFloorAreas)
@@ -2433,8 +2433,8 @@ void WallScene::update(uint64_t deltatime)
 			followerState.isWaitingForRecall = true;
 		}
 
-        // Connected pressure-switch cars remain in place until blue-circle recall
-        // or until they are removed. They never rejoin the normal formation.
+        // 感圧スイッチに接続した車は、青い円で呼び戻すか削除されるまで、
+        // その場に留まる。通常の追従隊列には自動で戻さない。
         if (followerState.attachedPressureGateIndex >= 0)
         {
             follower->setSRT(followerSrt);
@@ -2489,8 +2489,8 @@ void WallScene::update(uint64_t deltatime)
 			continue;
 		}
 
-        // One board at a time: numbered pile -> bridge -> same pile. Keep
-        // automatically repeating until the whole bridge has been built.
+        // 板を1枚ずつ、番号付き置き場から橋へ運び、同じ置き場へ戻る。
+        // 橋全体が完成するまで、この往復を自動で繰り返す。
         if (followerState.carryingBoardPuzzleIndex >= 0 ||
             followerState.returningBoardPuzzleIndex >= 0)
         {
@@ -2510,8 +2510,8 @@ void WallScene::update(uint64_t deltatime)
             const auto& bridge = m_stageSettings.bridgePuzzles[puzzleIndex];
             const int total = static_cast<int>(bridge.bridgeTiles.size()) *
                 bridge.boardsPerTile;
-            // When the final board is placed, workers who were heading back
-            // no longer need to travel to the pile.
+            // 最後の板を設置したら、置き場へ戻る途中の作業車も、
+            // 置き場へ向かう必要はなくなる。
             if (!carryingBoard && m_bridgeDeliveredBoards[puzzleIndex] >= total)
             {
                 followerState.returningBoardPuzzleIndex = -1;
@@ -2551,7 +2551,7 @@ void WallScene::update(uint64_t deltatime)
             {
                 if (carryingBoard)
                 {
-                    // A delivered board fills precisely one quarter of a tile.
+                    // 運んだ板1枚で、タイルのちょうど4分の1を埋める。
                     ++m_bridgeDeliveredBoards[puzzleIndex];
                     --m_bridgeReservedBoards[puzzleIndex];
                     followerState.carryingBoardPuzzleIndex = -1;
@@ -2567,9 +2567,9 @@ void WallScene::update(uint64_t deltatime)
                 }
                 else
                 {
-                    // The pickup loop above takes another board on the next
-                    // update. If all boards are temporarily reserved by other
-                    // workers, wait here without abandoning this puzzle.
+                    // 上の取得ループで、次の更新時にもう1枚の板を受け取る。
+                    // すべての板がほかの作業車に一時的に予約されている場合は、
+                    // この作業を解除せず、その場で待機する。
                     follower->stopMove();
                 }
             }
@@ -2916,8 +2916,8 @@ void WallScene::update(uint64_t deltatime)
         std::vector<WallData> raisedCollisionWalls;
         if (descendingFromRaisedFloor)
         {
-            // A car with its wheels above the top can drive across the platform.
-            // The abyss and taller walls still block its route.
+            // 車輪が高台の上面より高ければ、その上を走行できる。
+            // 奈落と、さらに高い壁は引き続き経路を塞ぐ。
             const auto isBelowCar = [&](const TransportNavigation::Wall& wall)
             {
                 return std::any_of(m_stageSettings.raisedFloorAreas.begin(),
@@ -3463,7 +3463,7 @@ bool WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 							Renderer::SetWorldMatrix(&world);
 							MeshManager::getRenderer<CStaticMeshRenderer>(id)->DrawGeometryOnly();
 						});
-						// Scenery receives light, but only actors cast spotlight shadows.
+						// 背景も光を受けるが、スポットライトの影を落とすのはキャラクターだけとする。
 					});
 		}
 		m_field->draw(m_domeFloorShader);
@@ -3784,8 +3784,8 @@ void WallScene::draw(uint64_t deltatime)
 				true);
 		}
 
-        // Share the collectible count font/projection with the board pile
-        // and the pressure switch. Both show achieved / required.
+        // 板置き場と感圧スイッチに、収集物の台数表示と同じフォントと投影を使う。
+        // どちらも現在数／必要数を表示する。
         const auto drawPuzzleLabel = [&](Vector3 world, const std::string& value)
         {
             const DirectX::XMVECTOR projected = DirectX::XMVector3Project(
@@ -4665,8 +4665,8 @@ void WallScene::removeFollower(size_t followerIndex)
 bool WallScene::removeFollowerOnBlackFloor(size_t followerIndex, const Vector3& position)
 {
 	if (!m_stageFloor.isRestricted({ position.x, position.z })) return false;
-    // Crossing the void in midair must not kill a thrown car. It disappears
-    // only when its body reaches the missing floor's height.
+    // 空中で奈落を横切っただけでは、投げた車を消さない。
+    // 車体が床のない場所の高さまで落ちた時点で消す。
     if (position.y > m_field->GetHeight2(position) + 0.05f) return false;
 	removeFollower(followerIndex);
 	return true;
@@ -5327,7 +5327,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		++collectibleIndex)
 	{
 		Vector3 spawnPosition = stageSettings.collectibles[collectibleIndex];
-        // Stage 0 uses a meaningful authored Y for elevated collectibles.
+        // ステージ0では、高所の収集物に配置データのY座標を使う。
         spawnPosition.y = std::max(spawnPosition.y, m_field->GetHeight2(spawnPosition));
 		auto collectible =
 			std::make_unique<CollectibleItem>(this);
@@ -5403,7 +5403,7 @@ void WallScene::rebuildStageFloor()
         for (size_t i = 0; i < m_stageSettings.bridgePuzzles.size(); ++i)
         {
             const auto& bridge = m_stageSettings.bridgePuzzles[i];
-            // Each 50-unit tile is built with four 25x25 board quarters.
+            // 50単位のタイル1枚を、25×25の板4枚で建設する。
             const int laid = std::min(m_bridgeDeliveredBoards[i],
                 static_cast<int>(bridge.bridgeTiles.size()) * 4);
             for (int board = 0; board < laid; ++board)
@@ -5458,7 +5458,7 @@ void WallScene::updatePressureGates()
         const auto& settings = m_stageSettings.pressureGates[gateIndex];
         const auto surface = getPressureSwitchSurface(gateIndex);
         int attached = 0;
-        // Only cars placed onto this pad connect; formation cars crossing it do not.
+        // この台に置かれた車だけを接続し、隊列で通過する車は接続しない。
         for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
         {
             if (!m_followerCars[followerIndex]) continue;
@@ -5557,7 +5557,7 @@ void WallScene::drawStageWalls(bool depthOnly)
                 {
                     return area.matchesFootprint(wallData.pos.x, wallData.pos.z, wallData.width, wallData.depth);
                 });
-        if (raised) continue; // The field renders the raised surfaces with its material.
+        if (raised) continue; // 高台の上面は、フィールドの材質を使って描画する。
 		if (isPressureGate)
 		{
 			if (!depthOnly) ShaderManager::Get<CShader>("ShaderStageProps")->SetGPU();
@@ -5566,8 +5566,8 @@ void WallScene::drawStageWalls(bool depthOnly)
 		}
         if (m_stageNumber == 6)
         {
-            // field::draw lowers the floor by 0.2. Bury the wall's lower edge
-            // beneath that surface while keeping its top and footprint fixed.
+            // field::drawは床を0.2下げる。壁の上面と占有範囲は維持し、
+            // 下端だけを床面より下へ埋め込む。
             constexpr float FLOOR_OVERLAP = 0.5f;
             wallData.pos.y -= FLOOR_OVERLAP * 0.5f;
             wallData.height += FLOOR_OVERLAP;
@@ -5598,7 +5598,7 @@ void WallScene::drawStagePuzzles(bool depthOnly)
         const int total = static_cast<int>(bridge.bridgeTiles.size()) * 4;
         const int remaining = std::max(0, total - m_bridgeDeliveredBoards[index] -
             m_bridgeReservedBoards[index]);
-        // Each reserved board physically leaves the pile while in transit.
+        // 予約した板は、運搬中に置き場の表示から実際に取り除く。
         for (int plankIndex = 0; plankIndex < remaining; ++plankIndex)
         {
             WallData plank{};

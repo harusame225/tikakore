@@ -12,7 +12,7 @@ float4 shadeActorShadow(float4 color, float3 world)
         const float4 center = Footprints.Load(range.x + i * 2);
         const float4 axes = Footprints.Load(range.x + i * 2 + 1);
         const float height = center.y - world.y;
-        // Small surface tolerances include bridge planks and the soles of animated models.
+        // 橋板やアニメーションするモデルの足裏も含むよう、接地面の判定に小さな余裕を持たせる。
         if (height < -2.0) continue;
         const float2 delta = world.xz - center.xz;
         const float2 local = float2(dot(delta, axes.xy), dot(delta, axes.zw));

@@ -30,7 +30,7 @@ cbuffer MaterialBuffer : register(b3)
 struct LIGHT
 {
 	bool Enable;					// 使用するか否か
-	bool3 Dummy;					// PADDING
+	bool3 Dummy;					// 配置調整用の余白
 	float4 Direction;				// 方向
 	float4 Diffuse;					// 拡散反射用の光の強さ
 	float4 Ambient;					// 環境光用の光の強さ

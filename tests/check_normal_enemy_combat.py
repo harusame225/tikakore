@@ -1,7 +1,7 @@
-"""Compile real normal-enemy targeting/attacks and scene casualty integration.
+"""実際の通常敵の対象選択と攻撃、およびシーン内の被害処理をコンパイルする。
 
-Only DirectX and legacy enemy movement/rendering are stubbed. Run with Python 3
-and g++; covers microsecond timing, nearest victims, walls, reset and transport.
+DirectXと従来の敵の移動・描画だけをスタブ化する。Python 3とg++で実行し、
+マイクロ秒単位の時間、最も近い被害車、壁、初期化、運搬を確認する。
 """
 from pathlib import Path
 import ast
@@ -26,7 +26,7 @@ def block(source, marker):
     return source[start:end]
 
 
-# Share the existing engine test doubles without executing its test runner.
+# 既存のエンジン用テストダブルを、そのテスト本体を実行せずに共有する。
 module = ast.parse((root / 'tests/check_chase_enemy.py').read_text())
 engine = next(ast.literal_eval(n.value) for n in module.body
               if isinstance(n, ast.Assign) and any(
@@ -124,15 +124,15 @@ void targeting() {
     const float vision = enemy::getVisionRange();
     Targets cars{{3,{{vision * .7f,0,0},0}}, {8,{{vision * .6f,0,0},0}}};
     assert(enemy::selectChaseTarget(-2, {}, -PI*.5f, player, cars) == 8);
-    assert(enemy::selectChaseTarget(-1, {}, -PI*.5f, player, cars) == 8); // Preempt nearer player.
-    assert(enemy::selectChaseTarget(3, {}, -PI*.5f, player, cars) == 8); // Switch to nearer follower.
+    assert(enemy::selectChaseTarget(-1, {}, -PI*.5f, player, cars) == 8); // より近いプレイヤーよりも優先する。
+    assert(enemy::selectChaseTarget(3, {}, -PI*.5f, player, cars) == 8); // より近いフォロワーに切り替える。
     cars[0].sphere.center.x = 1000;
     assert(enemy::selectChaseTarget(3, {}, -PI*.5f, player, cars) == 8);
-    assert(enemy::selectChaseTarget(99, {}, -PI*.5f, player, cars) == 8); // Deleted target.
+    assert(enemy::selectChaseTarget(99, {}, -PI*.5f, player, cars) == 8); // 対象が削除されている。
     cars.erase(cars.begin()+1);
     cars[0].sphere.center.x=(vision + enemy::getChaseReleaseDistance())*.5f;
-    assert(enemy::selectChaseTarget(3, {}, -PI*.5f, player, cars) == 3); // Keep known target outside vision.
-    assert(enemy::selectChaseTarget(8, {}, -PI*.5f, player, cars) == -1); // No visible survivor.
+    assert(enemy::selectChaseTarget(3, {}, -PI*.5f, player, cars) == 3); // 視野外でも、把握済みの対象を維持する。
+    assert(enemy::selectChaseTarget(8, {}, -PI*.5f, player, cars) == -1); // 視野内に生存車がいない。
     assert(enemy::selectChaseTarget(-2, {}, -PI*.5f, player, {}) == -1);
     assert(enemy::selectChaseTarget(-2, {}, -PI*.5f, {{1000,0,0},0}, {}) == -2);
     assert(enemy::selectChaseTarget(-1, {}, -PI*.5f, {{1000,0,0},0}, {}) == -2);
@@ -154,7 +154,7 @@ void attacks() {
     Targets cars{{0,{{30,0,0},0}}, {7,{{10,0,0},0}}, {9,{{20,0,0},0}}};
     assert(boss.updateFollowerAttack(1499999, {}, cars, {}) == -1);
     assert(boss.updateFollowerAttack(1, {}, cars, {}) == 7);
-    assert(other.updateFollowerAttack(1, {}, cars, {}) == -1); // Timers are per enemy.
+    assert(other.updateFollowerAttack(1, {}, cars, {}) == -1); // タイマーは敵ごとに独立する。
     cars.erase(cars.begin()+1);
     assert(boss.updateFollowerAttack(1499999, {}, cars, {}) == -1);
     assert(boss.updateFollowerAttack(1, {}, cars, {}) == 9);
@@ -163,22 +163,22 @@ void attacks() {
     for (int frame=0; frame<89; ++frame) assert(boss.updateFollowerAttack(16667, {}, cars, {}) == -1);
     assert(boss.updateFollowerAttack(16667, {}, cars, {}) == 9);
     assert(boss.updateFollowerAttack(1000000, {}, cars, {}) == -1);
-    assert(boss.updateFollowerAttack(1000000, {}, {}, {}) == -1); // Leaving resets windup.
+    assert(boss.updateFollowerAttack(1000000, {}, {}, {}) == -1); // 範囲外に出たら、攻撃前の待ち時間をリセットする。
     assert(boss.updateFollowerAttack(1499999, {}, cars, {}) == -1);
     assert(boss.updateFollowerAttack(1, {}, cars, {}) == 9);
-    assert(boss.updateFollowerAttack(100000000, {}, cars, {}) == 9); // Max one per update.
+    assert(boss.updateFollowerAttack(100000000, {}, cars, {}) == 9); // 1回の更新で最大1台とする。
     assert(boss.updateFollowerAttack(0, {}, cars, {}) == -1);
     boss.updateFollowerAttack(1000000, {}, cars, {});
     boss.init();
     assert(boss.updateFollowerAttack(500000, {}, cars, {}) == -1);
     boss.init();
     Targets edge{{4,{{settings.range+2,0,0},2}}};
-    assert(boss.updateFollowerAttack(1500000, {}, edge, {}) == 4); // Body touches boundary.
+    assert(boss.updateFollowerAttack(1500000, {}, edge, {}) == 4); // 車体が範囲の境界に触れている。
     edge[0].sphere.center.x += .01f;
     assert(boss.updateFollowerAttack(1500000, {}, edge, {}) == -1);
     std::vector<TransportNavigation::Wall> walls{{{5,0}, PI*.5f, 100, 2}};
     assert(boss.updateFollowerAttack(1500000, {}, cars, walls) == -1);
-    assert(boss.updateFollowerAttack(1500000, {}, cars, {}) == 9); // Wall destroyed.
+    assert(boss.updateFollowerAttack(1500000, {}, cars, {}) == 9); // 壁が破壊されている。
 }
 void attackAnimation() {
     enemy boss(nullptr);boss.init();
@@ -195,7 +195,7 @@ void attackAnimation() {
     assert(std::abs(boss.attackSpinAngle()-PI*.5f)<.0001f);
     boss.updateAttackAnimation(0);
     assert(std::abs(boss.attackSpinAngle()-PI*.5f)<.0001f);
-    boss.beginReturnHome(); // A killed/disappearing target must not cancel a spin mid-turn.
+    boss.beginReturnHome(); // 対象が倒されたり消えたりしても、回転途中の動作を取り消さない。
     boss.updateAttackAnimation(duration/2);
     assert(std::abs(boss.attackSpinAngle()-PI*1.5f)<.0001f);
     boss.updateAttackAnimation(duration/4-1);
@@ -210,7 +210,7 @@ void attackAnimation() {
     boss.init();boss.updateFollowerAttack(1500000,{},cars,{});boss.init();
     assert(!boss.isAttackSpinning());
     boss.updateFollowerAttack(1500000,{},cars,{{{5,0},PI*.5f,100,2}});
-    assert(!boss.isAttackSpinning()); // Wall blocks attack detection and animation.
+    assert(!boss.isAttackSpinning()); // 壁で攻撃の検知とアニメーションの開始を遮る。
     struct MissEnemy : enemy {
         using enemy::enemy;
         const EnemyAttackSettings& attackSettings()const override {
@@ -218,7 +218,7 @@ void attackAnimation() {
         }
     } miss(nullptr);
     miss.init();assert(miss.updateFollowerAttack(1500000,{},cars,{})==-1);
-    assert(miss.isAttackSpinning()); // Attack fired even though no follower was in damage range.
+    assert(miss.isAttackSpinning()); // ダメージ範囲にフォロワーがいなくても、攻撃は発動している。
 }
 void integration() {
     WallScene s;
@@ -250,8 +250,8 @@ void integration() {
     assert(s.getLivingFollowerCount()==2 && s.m_bossEnemyTargetIndices[0]==-2);
     s.m_bossEnemyHealth[0]=5; s.m_enemies[0]->init();
     s.combat(1500000); s.combat(1500000);
-    assert(s.getLivingFollowerCount()==0); // Existing result logic consumes this count.
-    s.combat(1500000); // No stale target access.
+    assert(s.getLivingFollowerCount()==0); // 既存のリザルト処理で、この数を使用する。
+    s.combat(1500000); // 削除済みの対象へアクセスしない。
 }
 void returning() {
     enemy boss(nullptr); boss.init();
@@ -282,13 +282,13 @@ void returning() {
     assert(s.m_enemies[0]->isReturningHome() && s.m_bossEnemyTargetIndices[0]==-2);
     assert(s.m_enemies[0]->getSRT().pos.x<50);
     pose.pos={51,0,0};s.m_player->setSRT(pose);
-    s.combat(16667); // Nearby player cannot interrupt return.
+    s.combat(16667); // 近くにプレイヤーがいても、帰還を中断しない。
     assert(s.m_bossEnemyTargetIndices[0]==-2);
     for(int frame=0;frame<200 && s.m_enemies[0]->isReturningHome();++frame) s.combat(16667);
     assert(!s.m_enemies[0]->isReturningHome() && std::abs(s.m_enemies[0]->getSRT().pos.x)<.001f);
     pose.pos={-51,0,0};s.m_player->setSRT(pose);
     s.combat(16667);
-    assert(s.m_bossEnemyTargetIndices[0]==-1); // Sight detection resumes at home.
+    assert(s.m_bossEnemyTargetIndices[0]==-1); // 元の位置に戻ると、視野の検知を再開する。
     s.m_enemies[0]->beginReturnHome();s.m_bossEnemyHealth[0]=0;
     const auto deadPosition=s.m_enemies[0]->getSRT().pos;
     s.combat(16667);assert(s.m_enemies[0]->getSRT().pos.x==deadPosition.x);
@@ -305,7 +305,7 @@ void breathCombatDispatch() {
     s.combat(1);s.combat(300000);
     assert(s.m_followerCarStates[0].isFleeing && s.getLivingFollowerCount()==1);
     assert(!s.m_enemies[0]->isAttackSpinning());
-    // Once all followers escape, the player is still excluded from this enemy's pursuit.
+    // 全フォロワーが逃げても、この敵は引き続きプレイヤーを追跡しない。
     s.combat(0);assert(s.m_bossEnemyTargetIndices[0]==-2);
 }
 void attachedFollowerFacing(bool breath) {
@@ -328,7 +328,7 @@ void attachedFollowerFacing(bool breath) {
     const float frontYaw=std::atan2(-6.0f,12.0f);
     float previousError=std::abs(frontYaw);
     for (int frame=0;frame<45;++frame) {
-        // Distance ordering alternates, but the selected attachment and enemy position stay fixed.
+        // 距離の順位が入れ替わっても、選択した接続車と敵の位置を維持する。
         auto rear=s.m_followerCars[0]->getSRT(); rear.pos.z=frame%2 ? 8.0f : 16.0f;
         s.m_followerCars[0]->setSRT(rear);
         s.combat(16667);
@@ -343,14 +343,14 @@ void attachedFollowerFacing(bool breath) {
         assert(static_cast<BreathEnemy&>(boss).phase()==BreathEnemy::Phase::Windup);
     } else {
         s.removeFollower(1);
-        // A car attached at the center during a jump must not outrank a real direction.
+        // ジャンプ中に中心へ接続した車を、方向を持つ接続車より優先しない。
         s.m_followerCarStates[2].attachedEnemyIndex=0;
         s.m_followerCarStates[2].combatAttachmentOffset={};
         auto center=s.m_followerCars[2]->getSRT(); center.pos={};
         s.m_followerCars[2]->setSRT(center);
         s.combat(16667);
         assert(s.m_bossEnemyTargetIndices[0]==0 && boss.getSRT().pos.z==0);
-        // Once only one attachment remains, resume ordinary chase.
+        // 接続車が1台だけになると、通常の追跡を再開する。
         s.removeFollower(2);
         s.combat(16667);
         assert(s.m_bossEnemyTargetIndices[0]==0 && boss.getSRT().pos.z>0);
@@ -421,7 +421,7 @@ with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
              str(directory/'gameobject/CollectibleItem.cpp'),str(directory/'gameobject/BreathEnemy.cpp'),'-o',str(executable)]
     subprocess.run(command,check=True)
     subprocess.run([str(executable)],check=True)
-    # Change just the cpp tuning values: detection and damage radii must remain independent.
+    # cppの調整値だけを変更し、検知半径とダメージ半径が独立していることを確認する。
     configured = re.sub(r'const EnemyAttackSettings ENEMY_ATTACK_SETTINGS\s*\{[^}]+\}',
                         'const EnemyAttackSettings ENEMY_ATTACK_SETTINGS {0.25f, 20.0f, 60.0f}',
                         harness, count=1)
@@ -434,7 +434,7 @@ int main() {
     const auto settings = enemy::getAttackSettings();
     assert(settings.intervalSeconds == .25f && settings.range == 20 && settings.detectionRange == 60);
     Targets cars{{0,{{50,0,0},0}}};
-    assert(boss.updateFollowerAttack(250000, {}, cars, {}) == -1); // Detected, out of damage radius.
+    assert(boss.updateFollowerAttack(250000, {}, cars, {}) == -1); // 検知されるが、ダメージ半径の外側にいる。
     cars[0].sphere.center.x = 10;
     assert(boss.updateFollowerAttack(249999, {}, cars, {}) == -1);
     assert(boss.updateFollowerAttack(1, {}, cars, {}) == 0);

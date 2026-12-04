@@ -1,6 +1,6 @@
-"""Import the lite beetle from the user ZIP, matching the old normal enemy model length.
+"""ユーザー提供ZIPから軽量版のコガネムシを読み込み、従来の通常敵モデルと長さを揃える。
 
-Run from the project root: python3 tools/import_normal_beetle.py gold_beetle_game_asset.zip
+プロジェクトのルートで実行：python3 tools/import_normal_beetle.py gold_beetle_game_asset.zip
 """
 from pathlib import Path
 import argparse
@@ -18,8 +18,8 @@ def convert(archive, destination=Path("assets/model"), reference=Path("assets/mo
         if line.startswith("v "):
             vertices.append(tuple(map(float, line.split()[1:4])))
         elif line.startswith("vt "):
-            # Supplied OBJ uses glTF UVs; undo Assimp's OBJ V flip so the
-            # original shell/head textures keep their intended orientation.
+            # 提供されたOBJはglTFのUVを使うため、AssimpによるOBJのV反転を打ち消す。
+            # 甲羅と頭の元のテクスチャが、意図した向きを保つようにする。
             u,v = map(float, line.split()[1:3])
             attributes.append(f"vt {u:.9g} {1-v:.9g}")
         elif line.startswith("vn "):
@@ -45,7 +45,7 @@ def convert(archive, destination=Path("assets/model"), reference=Path("assets/mo
            "mtllib normal_beetle.mtl", "o NormalBeetle"]
     out += ["v " + " ".join(f"{c:.9g}" for c in ((x-center[0])*scale, (y-low[1])*scale, (z-center[2])*scale)) for x,y,z in vertices]
     out += attributes
-    # Keep one batch per material in the lite model.
+    # 軽量モデルでは、材質ごとに1つの描画単位を保つ。
     for name, faces in groups.items():
         out += [f"usemtl {name}"] + faces
     destination.mkdir(parents=True, exist_ok=True)

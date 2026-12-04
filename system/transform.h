@@ -46,9 +46,9 @@ struct SRTQ :public SRT{
 	Quaternion	quat = { 0.0f,0.0f,0.0f,1.0f };
 
 	SRTQ(){
-		scale = Vector3(1, 1, 1);		// scale
-		pos = Vector3(0, 0, 0);			// pos
-		rot = Vector3(0, 0, 0);			// rot
-		quat = Quaternion(0, 0, 0, 1);	// quat
+		scale = Vector3(1, 1, 1);		// 拡大率
+		pos = Vector3(0, 0, 0);			// 位置
+		rot = Vector3(0, 0, 0);			// 回転
+		quat = Quaternion(0, 0, 0, 1);	// 回転を表すクォータニオン
 	};
 };

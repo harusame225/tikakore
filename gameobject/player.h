@@ -41,7 +41,7 @@ class player : public gameobject {
 	static constexpr float RATE_ROTATE_MODEL = 0.4f;			// 回転割合
 	static constexpr float RATE_MOVE_MODEL = 0.2f;					// 移動減衰割合
 	*/
-	// debug用
+	// デバッグ用
 public:
 	inline static float VALUE_MOVE_MODEL = 0.5f;				// 移動量
 	inline static float VALUE_ROTATE_MODEL = PI * 0.002f;		// 回転量

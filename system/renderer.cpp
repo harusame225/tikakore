@@ -73,7 +73,7 @@ void Renderer::Init()
         &m_FeatureLevel,
         m_DeviceContext.GetAddressOf());
 
-    // Fullscreen is controlled by the window's F shortcut, not DXGI Alt+Enter.
+    // 全画面の切り替えはウィンドウのFキーで制御し、DXGIのAlt+Enterは使わない。
     ComPtr<IDXGIFactory> factory;
     if (m_SwapChain && SUCCEEDED(m_SwapChain->GetParent(IID_PPV_ARGS(factory.GetAddressOf()))))
     {

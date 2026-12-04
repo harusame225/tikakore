@@ -1,6 +1,6 @@
-"""Run the C++ transport/enemy regression tests with map values from WallScene.cpp.
+"""WallScene.cppのマップ設定を使い、運搬と敵のC++回帰テストを実行する。
 
-Requires Python 3 and g++; no DirectX or generated files in the project tree.
+Python 3とg++が必要。DirectXやプロジェクト内の生成ファイルは不要。
 """
 from pathlib import Path
 import math
@@ -77,7 +77,7 @@ fixture = "\n".join([
     f"const Point mapExit{{ {exit_x}f, {exit_z}f }};",
 ])
 
-# Stage 1 uses its own wall and spawn data with the same planner.
+# ステージ1固有の壁と出現位置のデータを、共通の経路探索で使用する。
 fixture += "\n".join([
     "\nconst std::vector<Wall> stage1FixedWalls{ " + ",\n".join(walls("STAGE1_FIXED_WALL_SETTINGS")) + " };",
     "const std::vector<Wall> stage1BreakableWalls{ " + ",".join(walls("STAGE1_BREAKABLE_WALL_SETTINGS")) + " };",
@@ -119,7 +119,7 @@ with tempfile.TemporaryDirectory(prefix="transport-check-") as temporary:
         ], check=True)
         subprocess.run([str(executable)], check=True)
 
-    # Compile the actual follower class with only the engine base stubbed.
+    # エンジンの基底部分だけをスタブ化し、実際のフォロワークラスをコンパイルする。
     (directory/'gameobject').mkdir(); (directory/'system').mkdir()
     (directory/'gameobject/gameobject.h').write_text('''
 #pragma once

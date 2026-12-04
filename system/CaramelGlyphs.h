@@ -1,6 +1,6 @@
 #pragma once
 #include <cstdint>
-// Rasterized from YDW caramel hop at 128 pixels per em.
+// YDW caramel hopを1emあたり128ピクセルで画像化したもの。
 namespace CaramelGlyphs {
 struct Glyph { uint32_t code; int x, y, width, height; float advance, left, top; };
 inline constexpr Glyph Table[] = {

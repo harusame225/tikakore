@@ -52,8 +52,8 @@ public:
 		if (std::find(m_texels.begin(), m_texels.end(), SEALED) == m_texels.end()) m_texels.clear();
 	}
 
-    // Stage 0 uses a deliberately disconnected set of safe floor islands.
-    // The same mask drives rendering and follower abyss deaths.
+    // ステージ0は、安全な床の島が意図的に分断された構成とする。
+    // 描画とフォロワーの奈落落下判定に同じマスクを使う。
     void rebuildFromAreas(float width, float depth,
         std::span<const PlayableFloorArea> areas)
     {
@@ -84,9 +84,9 @@ public:
         }
     }
 
-    // Convert void tiles into rectangular XZ obstacles for transport routes.
-    // Sampling at 25 units also represents all four quarters of a bridge tile.
-    // Adjacent unsafe cells are merged so the waypoint planner stays small.
+    // 奈落タイルを、運搬経路を塞ぐXZ平面上の長方形に変換する。
+    // 25単位ごとに調べ、橋タイルの4分の1の区画も表現する。
+    // 隣接する危険なマスをまとめ、経由点を使う経路探索の規模を抑える。
     std::vector<TransportNavigation::Wall> restrictedNavigationWalls(float step = 25.0f) const
     {
         std::vector<TransportNavigation::Wall> obstacles;

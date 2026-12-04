@@ -3,11 +3,11 @@
 #include <array>
 #include <cassert>
 
-// Exact 20x20 layout of the latest Stage 0 drawing; one cell = 50 world units.
-// X runs left->right, Z top->bottom, both from -500 to +500.
-// # fixed wall, G walkable land, H raised land, P numbered board pile,
-// B unbuilt bridge, S destructible wall, T pressure gate/switch,
-// . void. The home circle is on ordinary G land.
+// 最新のステージ0の図を20×20マスで再現する。1マスはワールド座標の50単位。
+// Xは左から右、Zは上から下へ進み、どちらも-500から+500の範囲とする。
+// #：固定壁、G：歩ける地面、H：高台、P：番号付きの板置き場、
+// B：未完成の橋、S：壊せる壁、T：感圧ゲートまたはスイッチ、
+// .：奈落。拠点の円は通常の地面Gに配置する。
 namespace
 {
     constexpr int CELL_COUNT = 20;
@@ -50,8 +50,8 @@ namespace
         int row, col, height, width;
     };
 
-    // Merge adjacent cells of the same material into collision boxes.
-    // Largest-rectangle packing keeps all of Stage 0 in 31 fixed-wall slots.
+    // 同じ材質の隣接マスをまとめ、箱型の当たり判定を作る。
+    // 最大の長方形からまとめ、ステージ0全体を固定壁31枠に収める。
     template<typename F>
     void forEachTileRectangle(char material, F&& callback)
     {
@@ -101,7 +101,7 @@ Stage0::Stage0()
     m_settings.exitPosition = m_settings.playerStartPosition;
     m_settings.exitRadius = 0.0f;
 
-    // Three south-edge strips and one east-edge strip border playable land.
+    // 南端の3本と東端の1本の帯が、歩ける地面の境界となる。
     m_settings.boundaryWallSpans = {
         { Vector3(-300.0f, 0.0f, 500.0f), 0.0f, 200.0f },
         { Vector3(0.0f, 0.0f, 500.0f), 0.0f, 200.0f },
@@ -109,14 +109,14 @@ Stage0::Stage0()
         { Vector3(500.0f, 0.0f, 150.0f), PI * 0.5f, 600.0f }
     };
     m_settings.collectibles = {
-        Vector3(-150.0f, RAISED_HEIGHT, -300.0f), // Upper raised plateau
+        Vector3(-150.0f, RAISED_HEIGHT, -300.0f), // 上側の高台
         Vector3(-300.0f, 0.0f, 100.0f),
         Vector3(0.0f, 0.0f, 150.0f),
-        Vector3(250.0f, RAISED_HEIGHT, 200.0f)   // Eastern raised plateau
+        Vector3(250.0f, RAISED_HEIGHT, 200.0f)   // 東側の高台
     };
 
-    // An unbuilt blue bridge is void. Piles, brown switches, and the ground
-    // beneath breakable walls/gates remain walkable. High tops are safe too.
+    // 未完成の青い橋は奈落として扱う。板置き場、茶色のスイッチ、
+    // 壊せる壁やゲートの下の地面は歩ける。高台の上も安全とする。
     for (int row = 0; row < CELL_COUNT; ++row)
         for (int col = 0; col < CELL_COUNT; ++col)
         {
@@ -127,8 +127,8 @@ Stage0::Stage0()
                     { tileCenter(row, col), CELL_SIZE, CELL_SIZE });
         }
 
-    // One pile supplies one bridge only. Each tile needs four boards.
-    // Top bridge is built from the northern bank; lower bridge from the south.
+    // 1つの板置き場から1本の橋だけに板を供給する。1タイルにつき板4枚が必要。
+    // 上側の橋は北岸から、下側の橋は南岸から建設する。
     m_settings.bridgePuzzles = {
         { 1, tileCenter(19, 2), Vector3(-325.0f, 0.0f, 320.0f),
             { tileCenter(15, 3), tileCenter(15, 4),
@@ -137,7 +137,7 @@ Stage0::Stage0()
             { tileCenter(5, 4), tileCenter(5, 3) }, 4 }
     };
 
-    // Slot 0 is the 2-cell pressure gate, opened by 5 attached followers.
+    // 0番の枠は2マス分の感圧ゲートで、フォロワー5台の接続で開く。
     m_settings.fixedWalls = {
         { Vector3(0.0f, 0.0f, 275.0f), 0.0f,
             100.0f, FIXED_WALL_HEIGHT, CELL_SIZE }
@@ -153,8 +153,8 @@ Stage0::Stage0()
             rect.height * CELL_SIZE });
     });
 
-    // Raised platforms have their own top height and are also physical walls:
-    // cars cannot drive up, but a thrown car can land on top.
+    // 高台には固有の上面の高さを設定し、物理的な壁としても扱う。
+    // 車は走って登れないが、投げた車は上面に着地できる。
     forEachTileRectangle('H', [&](const TileRect& rect)
     {
         const Vector3 center = rectangleCenter(rect);
@@ -166,11 +166,11 @@ Stage0::Stage0()
             { center, 0.0f, width, RAISED_HEIGHT, depth });
     });
 
-    // Stone sample along the south edge of the home area, clear of the east-west route.
+    // 拠点南側の端に石壁の見本を置き、東西の通路を塞がないようにする。
     m_settings.fixedWalls.push_back({ Vector3(188.0f, 0.0f, 489.0f), 0.0f,
         76.0f, 54.0f, 20.0f, true });
 
-    // Two 100x25 grey destructible barriers: top left and near origin.
+    // 左上と原点付近に、100×25の灰色の壊せる壁を2枚配置する。
     forEachTileRectangle('S', [&](const TileRect& rect)
     {
         m_settings.breakableWalls.push_back({

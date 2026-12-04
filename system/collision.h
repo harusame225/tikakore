@@ -67,7 +67,7 @@ namespace GM31 {namespace GE {namespace {}
 		// AABB
 		bool CollisionAABB(BoundingBoxAABB p1, BoundingBoxAABB p2);
 
-		// make AABB
+		// 軸に平行な境界ボックスを作成する。
 		BoundingBoxAABB SetAABB(Vector3 centerposition, float width, float height, float depth);
 
 		// 直線と点の距離を求める

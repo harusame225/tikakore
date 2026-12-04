@@ -1,4 +1,4 @@
-"""Record the real pause/result draw calls and verify the pause update boundary."""
+"""実際のポーズ画面とリザルトの描画を記録し、ポーズ中の更新範囲を確認する。"""
 from pathlib import Path
 import json
 import os
@@ -107,12 +107,12 @@ int main(){
                 const float center=(r.top+r.bottom)*.5f;
                 assert(r.left>=0 && r.right<=width && r.top>=0 && r.bottom<=height);
                 assert(r.bottom-r.top>=renderer.font.fontSize*1.2f);
-                assert(r.right-r.left>=9*renderer.font.fontSize); // Longest label plus selection marks.
+                assert(r.right-r.left>=9*renderer.font.fontSize); // 選択マークを含む、最も長い項目名の幅。
                 if(option==1)spacing=center-previousCenter;
                 if(option==2)assert(near(center-previousCenter,spacing));
                 if(option)assert(renderer.draws[option-1].rect.bottom<r.top);
                 previousCenter=center;
-                // Actual click helper, including button edges and gaps, at every canvas size.
+                // すべての画面サイズで、ボタンの端と隙間を含む実際のクリック判定を確認する。
                 for(int hit=0;hit<3;++hit){
                     const auto target=getPauseMenuButtonRect(width,height,hit);
                     assert(containsExitConfirmationButton(target,width*.5f,center)==(hit==option));
@@ -123,7 +123,7 @@ int main(){
                     <<r.right<<'\t'<<r.bottom<<'\t'<<renderer.font.fontSize<<'\n';
             }
         }
-        // The actual exit-confirmation drawing reflects keyboard selection, not a stationary cursor.
+        // 出口の確認画面の描画が、静止したカーソルよりキーボードの選択を優先することを確認する。
         for(bool proceed:{true,false}){
             auto& confirmation=*scene.m_exitConfirmationTextRenderer;confirmation.draws.clear();
             confirmation.operations.clear();

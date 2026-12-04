@@ -3,8 +3,8 @@
 
 namespace
 {
-    // Keep ImGui input in native client pixels, then render into the fixed game back buffer.
-    // This backend predates DisplayFramebufferScale support.
+    // ImGuiの入力はクライアント領域の実ピクセルで扱い、描画は固定解像度のゲーム用バッファへ行う。
+    // このバックエンドはDisplayFramebufferScaleへの対応以前のもの。
     void RenderAtGameResolution(ImDrawData* data)
     {
         if (!data || data->DisplaySize.x <= 0 || data->DisplaySize.y <= 0 ||
@@ -31,7 +31,7 @@ namespace
         scaleDrawData(scaleX, scaleY);
         data->FramebufferScale = ImVec2(1, 1);
         ImGui_ImplDX11_RenderDrawData(data);
-        // Restore the CPU data for any later consumer of ImGui draw data.
+        // ImGuiの描画データを後で使う処理のため、CPU側のデータを復元する。
         scaleDrawData(1.0f / scaleX, 1.0f / scaleY);
         data->DisplayPos = displayPos;
         data->DisplaySize = displaySize;
@@ -50,10 +50,10 @@ void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context)
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // Enable Keyboard Controls
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // キーボード操作を有効にする。
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // ゲームパッド操作を有効にする。
 
-    // Setup Dear ImGui style
+    // Dear ImGuiの表示スタイルを設定する。
     ImGui::StyleColorsDark();
     //ImGui::StyleColorsLight();
 
@@ -73,14 +73,14 @@ void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context)
     );
     io.Fonts->Build();
 
-    // Setup Platform/Renderer backends
+    // ウィンドウと描画のバックエンドを設定する。
     ImGui_ImplWin32_Init(Application::GetWindow());
     ImGui_ImplDX11_Init(device, context);
 }
 
 void DebugUI::DisposeUI() {
     m_debugfunction.clear();
-    // Cleanup
+    // 後始末
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();

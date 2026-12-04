@@ -618,10 +618,10 @@ namespace GM31 {
 						float b = d1.Dot(d2);
 
 						// 行列式を求める
-						float denom = a * e - b * b; // Always nonnegative
+						float denom = a * e - b * b; // 常に0以上
 
-						// If segments are not parallel, compute closest point on L1 to L2 and
-						// clamp to segment S1. Else pick arbitrary s (here 0)
+						// 線分が平行でなければ、L2に最も近いL1上の点を求め、
+						// 線分S1の範囲に制限する。平行なら任意のs（ここでは0）を選ぶ。
 
 						if (denom != 0.0f) {
 							s = std::clamp((b * f - c * e) / denom, 0.0f, 1.0f);

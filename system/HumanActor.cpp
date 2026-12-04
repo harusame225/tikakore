@@ -47,7 +47,7 @@ void HumanActor::init()
     material.TextureEnable = FALSE;
     m_material.Create(material);
 
-    // A missing or unreadable clip leaves that motion in the bind pose.
+    // クリップがない場合や読み込めない場合、その動作はバインドポーズを維持する。
     m_idle.load("assets/motions/idle.motion");
     m_walk.load("assets/motions/walk.motion");
     m_hasThrowMotion = m_throw.load("assets/motions/throw_right.motion") &&
@@ -152,7 +152,7 @@ void HumanActor::applyPose()
     m_vertices = m_bindVertices;
     for (auto& vertex : m_vertices)
     {
-        // The source mesh is rigidly weighted to one joint per vertex.
+        // 元のメッシュでは、各頂点を1つの関節に固定している。
         const auto& matrix = skin[vertex.BoneIndex[0]];
         vertex.Position = Vector3::Transform(vertex.Position, matrix);
         vertex.Normal = Vector3::TransformNormal(vertex.Normal, matrix);
@@ -167,7 +167,7 @@ void HumanActor::applyPose()
 
 Matrix4x4 HumanActor::worldMatrix(const SRT& pose, float modelScale) const
 {
-    // GM31 faces +Z. CarEscape's forward direction is -Z.
+    // GM31の正面は+Z、CarEscapeの進行方向は-Zとする。
     SRT facing = pose;
     facing.rot.y += std::remainder(m_throwYaw - facing.rot.y, 2.0f * PI) * m_throwFacingWeight;
     return Matrix4x4::CreateTranslation(0.0f, m_footOffset, 0.0f)

@@ -105,24 +105,24 @@ HRESULT CompileShaderFromFile(const char* szFileName, LPCSTR szEntryPoint, LPCST
 
 	DWORD dwShaderFlags = D3DCOMPILE_ENABLE_STRICTNESS;
 #if defined( DEBUG ) || defined( _DEBUG )
-	// Set the D3DCOMPILE_DEBUG flag to embed debug information in the shaders.
-	// Setting this flag improves the shader debugging experience, but still allows 
-	// the shaders to be optimized and to run exactly the way they will run in 
-	// the release configuration of this program.
+	// D3DCOMPILE_DEBUGを設定し、シェーダーにデバッグ情報を埋め込む。
+	// このフラグでシェーダーをデバッグしやすくしつつ、
+	// 最適化を有効に保ち、このプログラムのリリース構成と
+	// 同じ動作で実行できるようにする。
 	dwShaderFlags |= D3DCOMPILE_DEBUG;
 #endif
 
 	ID3DBlob* pErrorBlob = nullptr;
 	hr = D3DCompileFromFile(
-		filename,							// filename LPCWST pFileName
-		nullptr,							// D3D_SHADER_MACRO *pDefines
-		D3D_COMPILE_STANDARD_FILE_INCLUDE,	// ID3DInclude *pInclude
-		szEntryPoint,						// LPCSTR pEntrypoint
-		szShaderModel,						// LPCSTR pTarget
-		dwShaderFlags,						// UINT Flags1
-		0,									// UINT Flags2
-		ppBlobOut,							// ID3DBlob** ppCode
-		&pErrorBlob);						// ID3DBlob** ppErrorMsg 
+		filename,							// シェーダーファイル名（LPCWSTR pFileName）
+		nullptr,							// マクロ定義（D3D_SHADER_MACRO *pDefines）
+		D3D_COMPILE_STANDARD_FILE_INCLUDE,	// インクルード処理（ID3DInclude *pInclude）
+		szEntryPoint,						// エントリーポイント（LPCSTR pEntrypoint）
+		szShaderModel,						// シェーダーモデル（LPCSTR pTarget）
+		dwShaderFlags,						// コンパイルフラグ（UINT Flags1）
+		0,									// 追加のコンパイルフラグ（UINT Flags2）
+		ppBlobOut,							// コンパイル済みコードの出力先（ID3DBlob** ppCode）
+		&pErrorBlob);						// エラーメッセージの出力先（ID3DBlob** ppErrorMsg）
 	if (FAILED(hr))
 	{
 		if (pErrorBlob != nullptr){

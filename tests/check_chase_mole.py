@@ -1,4 +1,4 @@
-"""Validate the lite Chase asset, matching size, materials and forward axis."""
+"""軽量版のチェイス敵モデルの大きさ、材質、正面方向を検証する。"""
 from pathlib import Path
 import math
 import re
@@ -33,7 +33,7 @@ assert math.isclose(high[2]-low[2], max(p[2] for p in reference)-min(p[2] for p 
 assert all(math.isfinite(c) for p in vertices for c in p)
 assert all(abs(sum(c*c for c in n)-1) < 1e-5 for n in normals)
 nose = {v for m,face in faces if m == "Nose_Pink" for v,_,_ in face}
-assert nose and sum(vertices[v-1][2] for v in nose)/len(nose) > 0 # +Z becomes game -Z in Assimp.
+assert nose and sum(vertices[v-1][2] for v in nose)/len(nose) > 0 # Assimpで+Zをゲームの正面方向-Zへ変換する。
 materials = {}
 for line in (assets / "chase_mole.mtl").read_text().splitlines():
     fields = line.split()

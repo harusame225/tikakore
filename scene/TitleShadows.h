@@ -16,7 +16,7 @@ struct TitleTextRun
     bool hovered{};
 };
 
-// Fixed slots keep masks alive when a label moves, rotates or leaves the screen.
+// 文字が移動、回転、画面外へ退出しても、固定枠で影のマスクを保持する。
 using TitleTextRuns = std::array<TitleTextRun, 7>;
 
 class TitleShadows

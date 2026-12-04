@@ -18,9 +18,9 @@ float4 main(in PS_IN input) : SV_Target
         if (g_SealedFloor.Load(int3(cell, 0)) > 0.5) return float4(0.0, 0.0, 0.0, 1.0);
     }
 
-    // One 40-world-unit tile, shared by the base floor, raised floors and title.
+    // 通常の床、高台の床、タイトルで共通の、ワールド座標40単位のタイル。
     float3 texel = g_Texture.Sample(g_SamplerState, input.TexCoord / 4.0).rgb;
-    // Blend toward warm beige before lighting, keeping the stone pattern visible.
+    // 石の模様を残し、ライティング前に暖かいベージュへ色を寄せる。
     const float FLOOR_LIGHTEN_AMOUNT = 0.18;
     float3 paleBrown = lerp(texel, float3(0.95, 0.86, 0.74), FLOOR_LIGHTEN_AMOUNT);
     return float4(paleBrown * input.Diffuse.rgb, input.Diffuse.a);

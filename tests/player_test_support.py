@@ -1,4 +1,4 @@
-"""Production player health methods; only input/rendering vtable entries are stubbed."""
+"""入力と描画に関する仮想関数だけをスタブ化し、実際のプレイヤーの体力処理を使う。"""
 from pathlib import Path
 from enemy_test_support import block
 

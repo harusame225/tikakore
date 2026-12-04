@@ -1,10 +1,10 @@
-"""Exercise delivery rewards, collection progress and results without DirectX.
+"""DirectXを使わず、納品報酬、収集の進捗、リザルトを確認する。
 
-Compiles CollectibleItem/FollowerCar plus the actual WallScene delivery block,
-spawn method, state declarations and reset statements with small engine stubs.
-Also covers intake, reward launch, the actual progress/result methods, and Timer.
-Requires Python 3 and g++; address/undefined sanitizers check vector growth.
-Without /proc access, run with ASAN_OPTIONS=detect_leaks=0 to skip LeakSanitizer.
+小さなエンジン用スタブを使い、CollectibleItemとFollowerCarに加えて、実際の
+WallSceneの納品処理、生成メソッド、状態宣言、初期化文をコンパイルする。
+受け入れ、報酬の射出、実際の進捗と結果のメソッド、Timerも確認する。
+Python 3とg++が必要。アドレス・未定義動作サニタイザーで配列の拡張を検証する。
+/procにアクセスできない環境では、ASAN_OPTIONS=detect_leaks=0でリーク検出を省く。
 """
 from pathlib import Path
 import re
@@ -34,7 +34,7 @@ def declaration(name):
 spawn = block(scene, "void WallScene::spawnFollowerCars")
 delivery = scene[scene.index("\t\tconst bool delivered ="):
                  scene.index("\n\t// 投擲中・待機中・収集アイテムへ接続中の車を隊列から除外する。")]
-# The final brace closes the surrounding collectible loop, supplied by the harness.
+# 最後の閉じ括弧は、テスト側で用意する収集物ループを閉じる。
 assert delivery.rstrip().endswith("}")
 delivery = delivery.rstrip()[:-1]
 minimum = re.search(r"const int requiredFollowerCount =[^;]+;", scene)[0]
@@ -58,7 +58,7 @@ game_input = update[update.index("\tif (m_stageNumber != 0) m_gameTimer.updateMi
                     update.index("\n\t// Cキーを押した瞬間")]
 game_input = "if (updatePauseMenu()) return;\n" + block(update, "if (!ImGui::GetIO().WantCaptureKeyboard)") + "\n" + block(update, "if (m_floorIntro.isActive())") + "\n" + block(update, "if (m_exitConfirmationOpen)") + "\n" + game_input
 game_input += "\n" + re.search(r"\bupdateRewardLaunches\(deltatime\);", update)[0]
-# Run the same completion check that follows this frame's delivery/reward updates.
+# このフレームの納品と報酬の更新後に行うものと同じ、完了判定を実行する。
 finish_update = re.search(r"\n\t(tryFinishGame\(\);)\n}$", update)[1]
 reset_growth = "\n".join(re.search(name + r"\.clear\(\);", reset)[0] for name in
                          ("m_followerCars", "m_followerCarStates", "m_followerAvoidSides"))
@@ -232,7 +232,7 @@ DECLARATIONS
     void initializeStage4() { resetProgress(7, 5, 4); }
     void initializeStage5() { resetProgress(4, 6, 5); }
     void initializeStage6() { resetProgress(5, 0, 6); }
-    // Rendering is stubbed; actual lifecycle methods and per-stage object counts are exercised.
+    // 描画をスタブ化し、実際の初期化・終了処理と各階のオブジェクト数を確認する。
     void initializeStage0() { resetProgress(0, 1, 0); }
     void initializeStage1() { resetProgress(1, 1, 1); }
     void initializeStage2() { resetProgress(4, 0, 2); }
@@ -247,7 +247,7 @@ GAME_INPUT
         else if (pending == "ResultScene") { screen = Screen::Result; result = shownResult; }
     }
     void updateControls(uint64_t deltatime) {
-        // The real title loading and transitions are exercised by check_scene_transitions.py.
+        // 実際のタイトルの読み込みと画面遷移は、check_scene_transitions.pyで確認する。
         if (isTitle()) {
             if (!ImGui::GetIO().WantCaptureKeyboard && CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN))
                 SceneManager::SetCurrentScene("WallScene");
@@ -296,7 +296,7 @@ RESET_TOTAL
 RESET
     }
     void deliver(CollectibleItem& item, const Vector3& resolvedTransportMove) {
-        // Attachment geometry is unchanged and independent of the reward count.
+        // 接続位置の計算は変更せず、報酬数から独立させる。
         const auto getCollectibleAttachmentRadius = [](const CollectibleItem&) { return 20.0f; };
         for (auto* collectible : { &item }) {
 MINIMUM
@@ -337,7 +337,7 @@ void completeDelivery(WallScene& scene, int required, int attached) {
         static_cast<size_t>(WallScene::FOLLOWER_CAR_MAX_COUNT)-scene.getLivingFollowerCount());
     assert(item.isTransporting());
     scene.deliver(item, {});
-    assert(scene.m_followerCars.size() == before); // Still away from home.
+    assert(scene.m_followerCars.size() == before); // まだ拠点に到着していない。
     scene.deliver(item, {-100,0,0});
     assert(item.isDelivered());
     assert(scene.m_followerCars.size() == before + reward);
@@ -359,7 +359,7 @@ void completeDelivery(WallScene& scene, int required, int attached) {
         assert(srt.pos.y == 7.0f);
         assert(std::hypot(srt.pos.x + 250, srt.pos.z + 250) <= FollowerCar::getSettings().followGroupRadius + 0.001f);
         assert(srt.scale.x == FollowerCar::getSettings().followerScale);
-        // Added indices remain valid for attachments and per-enemy hit bookkeeping.
+        // 追加したインデックスを、接続と敵ごとの命中履歴で引き続き使えることを確認する。
         CollectibleItem next(&scene, 1);
         next.init();
         assert(next.tryAttachFollower(i));
@@ -371,7 +371,7 @@ void completeDelivery(WallScene& scene, int required, int attached) {
         scene.m_followerCarStates[i].hasDamagedBossThisThrow.back() = true;
     }
     for (int frame = 0; frame < 120; ++frame) scene.deliver(item, {});
-    assert(scene.m_followerCars.size() == before + reward); // Reward only once.
+    assert(scene.m_followerCars.size() == before + reward); // 報酬は一度だけ与える。
     assert(scene.m_totalFollowersAdded==totalAddedBefore+reward);
     assert(scene.m_deliveryRewardNotice.followers()==noticeFollowersBefore+reward);
     assert(scene.m_deliveryRewardNotice.seconds()==noticeSecondsBefore+
@@ -440,7 +440,7 @@ void checkFollowerCap() {
     capped.m_gameTimer.start();
     capped.spawnFollowerCars(29,capped.m_playerRespawnPosition,{},true);
     assert(capped.getLivingFollowerCount()==49 && capped.m_totalFollowersAdded==0);
-    // Every living state counts, including cars away from the player's formation.
+    // プレイヤーの隊列から離れた車も含め、生存中のすべての状態を数える。
     capped.m_followerCarStates[12].isWaitingForRecall=true;
     capped.m_followerCarStates[13].attachedCollectibleIndex=0;
     capped.m_followerCarStates[14].attachedEnemyIndex=0;
@@ -460,8 +460,8 @@ void checkFollowerCap() {
     assert(capped.m_totalFollowersAdded==1);
     assert(capped.m_gameTimer.getRemainingMilliseconds()==timeBefore+Timer::getSettings().deliveryBonusSeconds*1000);
     capped.updateRewardLaunches(std::numeric_limits<uint64_t>::max());
-    assert(capped.m_collisionParticles.bursts==1); // A full cap emits no additional burst.
-    // Dead slots are kept for stable IDs, but they no longer consume the living cap.
+    assert(capped.m_collisionParticles.bursts==1); // 台数が上限の場合、追加の粒子を発生させない。
+    // IDを安定させるため死亡した車の枠は残すが、生存台数の上限には含めない。
     for(int i:{20,35,48}) capped.m_followerCars[i].reset();
     assert(capped.getLivingFollowerCount()==47 && capped.m_totalFollowersAdded==1);
     completeDelivery(capped,7,10);
@@ -473,12 +473,12 @@ void checkFollowerCap() {
     assert(capped.m_followerCarStates[13].attachedCollectibleIndex==0);
     assert(capped.m_followerCarStates[14].attachedEnemyIndex==0);
     assert(capped.m_followerCarStates[15].isThrown && capped.m_followerCarStates[16].isFleeing);
-    // Carry-over compacts dead slots and keeps all 50 survivors; new games start at 20.
+    // 引き継ぎ時に死亡した車の枠を詰め、生存する50台を保持する。新規ゲームは20台で開始する。
     assert(capped.startStage(5,true));
     assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
     assert(capped.m_totalFollowersAdded==4);
     capped.onEnter();assert(capped.getLivingFollowerCount()==20 && capped.m_totalFollowersAdded==0);
-    // Even a large direct spawn request is bounded before reserving memory.
+    // 大量の生成を直接要求しても、メモリ確保前に台数を制限する。
     capped.spawnFollowerCars(std::numeric_limits<int>::max(),{}, {},false);
     assert(capped.getLivingFollowerCount()==50 && capped.m_followerCars.size()==50);
     for(int amount:{0,-1,3}) capped.spawnFollowerCars(amount,{}, {},false);
@@ -506,21 +506,21 @@ void checkGClear() {
         assert(scene.m_gameTimer.getRemainingMilliseconds()==time);
     }
     WallScene scene;scene.resetToTitle();input.setG(false);input.setG(true);scene.updateControls(0);
-    assert(scene.isTitle() && !scene.isResult()); // Title ignores G.
+    assert(scene.isTitle() && !scene.isResult()); // タイトル画面ではGキーを無視する。
     input.setG(false);scene.onEnter();scene.m_floorIntro.reset();
     ImGui::GetIO().WantCaptureKeyboard=true;input.setG(true);scene.updateControls(0);
-    assert(!scene.isResult()); // Editing debug UI must not trigger the shortcut.
+    assert(!scene.isResult()); // デバッグUIでの編集中は、ショートカットを発動しない。
     ImGui::GetIO().WantCaptureKeyboard=false;input.setG(true);scene.updateControls(0);
-    assert(!scene.isResult()); // Holding a previously captured G does not count as a new press.
+    assert(!scene.isResult()); // UIが受け取ったGキーを押し続けても、新しく押したとは扱わない。
     input.setG(false);input.setEnter(true);scene.updateControls(0);
     assert(scene.isResult() && !scene.isClear());
     input.setEnter(false);input.setG(true);scene.updateControls(0);
-    assert(scene.isResult() && !scene.isClear()); // An existing result is not overwritten.
+    assert(scene.isResult() && !scene.isClear()); // 既存のリザルトは上書きしない。
     input.setG(false);
     std::cout<<"G clear shortcut passed: all floors, paused overlays, partial collection, held key, title/result guards and UI capture.\n";
 }
 int main() {
-    // Pause on every floor (including the test floor), in the intro and at the exit.
+    // テスト階を含む全階で、導入演出中と出口でもポーズできることを確認する。
     auto& pauseInput=CInputManager::GetInstance();
     for(int floor=0;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) {
         WallScene paused;paused.startStage(floor);paused.m_floorIntro.reset();
@@ -536,7 +536,7 @@ int main() {
         assert(paused.m_pendingTopDownCameraWheelSteps==0);
         assert(!paused.finishIfReady(true));
         pauseInput.setG(false);pauseInput.setDigit(-1);
-        // Stationary cursor over Continue must not overwrite keyboard selection.
+        // 「続ける」上に静止したカーソルがあっても、キーボードの選択を上書きしない。
         pauseInput.setMouse(false,640,266);paused.updateControls(0);
         pauseInput.next=true;paused.updateControls(0);pauseInput.next=false;
         assert(paused.m_pauseMenuSelection==1);
@@ -544,13 +544,13 @@ int main() {
         pauseInput.up=true;paused.updateControls(0);pauseInput.up=false;
         assert(paused.m_pauseMenuSelection==0);
         pauseInput.up=true;paused.updateControls(0);pauseInput.up=false;
-        assert(paused.m_pauseMenuSelection==2); // W wraps upward.
+        assert(paused.m_pauseMenuSelection==2); // Wキーで上端から下端へ循環する。
         pauseInput.next=true;paused.updateControls(0);pauseInput.next=false;
-        assert(paused.m_pauseMenuSelection==0); // S wraps downward.
+        assert(paused.m_pauseMenuSelection==0); // Sキーで下端から上端へ循環する。
         pauseInput.setEnter(true);paused.updateControls(5000000);pauseInput.setEnter(false);
         assert(!paused.m_isPaused && !paused.isResult());
-        assert(paused.m_gameTimer.getRemainingMilliseconds()==remaining); // Resume frame consumed.
-        // Mouse hover and click share the rendered rectangles. Outside clicks do nothing.
+        assert(paused.m_gameTimer.getRemainingMilliseconds()==remaining); // 再開したフレームはゲームの更新に使わない。
+        // マウスの重なり判定とクリック判定に描画と同じ長方形を使い、外側のクリックは無視する。
         pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
         pauseInput.setMouse(true,10,10);paused.updateControls(0);
         assert(paused.m_isPaused);
@@ -564,10 +564,10 @@ int main() {
         pauseInput.setMouse(true,640,266);paused.updateControls(0);
         assert(!paused.m_isPaused && !paused.isResult());
         pauseInput.setMouse(false,0,0);
-        // Esc resumes without advancing time or releasing the pending game action.
+        // Escキーで再開しても、時間を進めたり保留中のゲーム操作を発動したりしない。
         pauseInput.escape=true;paused.updateControls(0);paused.updateControls(0);pauseInput.escape=false;
         assert(!paused.m_isPaused);
-        // Debug text editing does not open the menu.
+        // デバッグ文字の編集中はメニューを開かない。
         ImGui::GetIO().WantCaptureKeyboard=true;pauseInput.escape=true;paused.updateControls(0);
         pauseInput.escape=false;ImGui::GetIO().WantCaptureKeyboard=false;
         assert(!paused.m_isPaused);
@@ -588,7 +588,7 @@ int main() {
         assert(paused.getLivingFollowerCount()==27 && paused.m_totalFollowersAdded==7);
         assert(paused.m_stageReflection==reflection && paused.getDeliveredItemCount()==0);
         assert(paused.m_floorIntro.isActive() && paused.m_gameTimer.getRemainingMilliseconds()==300000);
-        // Intro stays frozen underneath the pause; Esc restores it.
+        // ポーズ中は導入演出を停止し、Escキーで復帰する。
         pauseInput.escape=true;paused.updateControls(10000000);pauseInput.escape=false;
         const auto opacity=paused.m_floorIntro.opacity();paused.updateControls(10000000);
         assert(paused.m_floorIntro.isActive() && paused.m_floorIntro.opacity()==opacity);
@@ -597,7 +597,7 @@ int main() {
         paused.m_floorIntro.reset();paused.m_exitConfirmationOpen=true;
         pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
         paused.updateControls(10000000);assert(paused.m_exitConfirmationOpen && paused.m_isPaused);
-        // The title action stops gameplay. The next start resets the run to floor one.
+        // タイトルへ戻る操作でゲームを停止し、次の開始時は1階からやり直す。
         pauseInput.setMouse(true,640,526);paused.updateControls(10000000);pauseInput.setMouse(false,0,0);
         assert(paused.isTitle() && paused.m_stageNumber==4);
         pauseInput.escape=true;paused.updateControls(0);pauseInput.escape=false;
@@ -630,17 +630,17 @@ int main() {
     scene.resetFollowers();
     assert(scene.m_followerCars.size() == WallScene::FOLLOWER_CAR_INITIAL_COUNT);
     matchingSizes(scene);
-    // Protect an unrelated follower's active state across vector reallocations.
+    // 配列の再確保をまたいでも、無関係なフォロワーの動作状態を保持する。
     scene.m_followerCarStates[15].isThrown = true;
     scene.m_followerCarStates[15].throwTime = 9.0f;
     scene.m_followerCarStates[15].hasDamagedBossThisThrow[0] = true;
     scene.m_followerAvoidSides[15] = -1;
     completeDelivery(scene, 3, 3);
-    completeDelivery(scene, 3, 4); // User example: four carriers still award three.
+    completeDelivery(scene, 3, 4); // ユーザーの例：運搬が4台でも、報酬は3台とする。
     completeDelivery(scene, 3, 6);
-    completeDelivery(scene, 0, normalRequired); // Normal item uses the current configured minimum.
+    completeDelivery(scene, 0, normalRequired); // 通常の収集物は、現在設定されている最低台数を使う。
     completeDelivery(scene, 0, normalRequired * 2);
-    completeDelivery(scene, 7, 10); // Reads the minimum rather than hard-coding 2/3.
+    completeDelivery(scene, 7, 10); // 2台や3台を固定で使わず、設定の最低台数を読み取る。
     assert(scene.m_followerCarStates[15].isThrown && scene.m_followerCarStates[15].throwTime == 9.0f);
     assert(scene.m_followerCarStates[15].hasDamagedBossThisThrow[0]);
     assert(scene.m_followerAvoidSides[15] == -1);
@@ -654,14 +654,14 @@ int main() {
     assert(scene.m_followerCars.size() == before);
     for (size_t i = 0; i < 3; ++i) assert(cancelled.tryAttachFollower(i));
     auto cargoSrt = cancelled.getSRT();
-    cargoSrt.pos = scene.m_playerRespawnPosition; // Already inside the arrival circle.
+    cargoSrt.pos = scene.m_playerRespawnPosition; // すでに到着判定の円の内側にいる。
     cancelled.setSRT(cargoSrt);
     scene.deliver(cancelled, {});
     assert(scene.m_followerCars.size() == before + 3);
     scene.deliver(cancelled, {});
     assert(scene.m_followerCars.size() == before + 3);
 
-    // A casualty leaves a stable empty slot; delivery still adds only the minimum.
+    // 車が倒されても空き枠を保持し、納品時に追加するのは最低台数だけとする。
     scene.m_followerCars[19].reset();
     const auto livingBefore = std::count_if(scene.m_followerCars.begin(), scene.m_followerCars.end(),
         [](const auto& car) { return car != nullptr; });
@@ -670,7 +670,7 @@ int main() {
     assert(std::count_if(scene.m_followerCars.begin(), scene.m_followerCars.end(),
         [](const auto& car) { return car != nullptr; }) == livingBefore + 3);
 
-    // A new game discards rewards and all old throw/attachment/collision states.
+    // 新規ゲームでは、報酬と以前の投擲・接続・衝突状態をすべて破棄する。
     scene.resetFollowers();
     assert(scene.m_followerCars.size() == WallScene::FOLLOWER_CAR_INITIAL_COUNT);
     matchingSizes(scene);
@@ -678,12 +678,12 @@ int main() {
         assert(!state.isThrown && !state.isWaitingForRecall && state.attachedCollectibleIndex == -1);
         for (bool hit : state.hasDamagedBossThisThrow) assert(!hit);
     }
-    // Collect the current map using both configurable cargo requirements.
+    // 運搬に必要な台数の2種類の設定を使い、現在のマップの収集物を回収する。
     for (int i = 0; i < 7; ++i) completeDelivery(scene, 0, normalRequired);
     for (int i = 0; i < 5; ++i) completeDelivery(scene, enemyRequired, enemyRequired + 1);
     assert(scene.m_followerCars.size() == fullMapFollowers);
     matchingSizes(scene);
-    // Fade and gameplay resumption use the real scene update path; floor changes clear notices.
+    // フェードとゲーム再開には実際のシーン更新を使い、階の移動時に通知を消す。
     scene.startStage(2);scene.m_floorIntro.reset();
     scene.m_deliveryRewardNotice.add(3,10);
     scene.updateControls(1250000);
@@ -693,7 +693,7 @@ int main() {
     scene.m_deliveryRewardNotice.add(3,10);scene.startStage(3);
     assert(scene.m_deliveryRewardNotice.opacity()==0);
 
-    // The denominator includes future cargo from enemies from the start.
+    // 最初から、敵を倒して発生する収集物も総数に含める。
     scene.resetProgress(7, 5);
     assert(scene.m_totalCollectibleItemCount == 12 && scene.getDeliveredItemCount() == 0);
     assert(!scene.isResult() && !scene.finishIfReady());
@@ -710,13 +710,13 @@ int main() {
     scene.m_player->setSRT(lockedPose);
     auto& first = *scene.m_collectibleItems.front();
     assert(first.tryAttachFollower(0));
-    scene.deliver(first, {-100,0,0}); // Too few carriers: still 0/12.
+    scene.deliver(first, {-100,0,0}); // 運搬台数が不足しているため、進捗は0/12のまま。
     assert(scene.getDeliveredItemCount() == 0 && !scene.isResult());
     for (int f = 1; f < first.getRequiredFollowerCount(); ++f) assert(first.tryAttachFollower(f));
-    scene.deliver(first, {}); // Transport started, but not home yet.
+    scene.deliver(first, {}); // 運搬は始まっているが、まだ拠点に到着していない。
     assert(scene.getDeliveredItemCount() == 0);
     first.cancelTransportAndReleaseFollowers();
-    scene.deliver(first, {-100,0,0}); // Cancellation must not count as delivery.
+    scene.deliver(first, {-100,0,0}); // 運搬の取り消しを、納品として数えない。
     assert(scene.getDeliveredItemCount() == 0);
 
     assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries);
@@ -725,7 +725,7 @@ int main() {
         attachMinimum(item, 1);
         scene.deliver(item, {-100,0,0});
         assert(scene.getDeliveredItemCount() == i + 1 && !scene.isResult());
-        scene.deliver(item, {}); // Repeated frames must not increment progress again.
+        scene.deliver(item, {}); // フレームを繰り返しても、進捗を重複して加算しない。
         assert(scene.getDeliveredItemCount() == i + 1);
         assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries + (i + 1) * bonusMilliseconds);
         assert(scene.m_deliveryRewardNotice.seconds()==(i+1)*Timer::getSettings().deliveryBonusSeconds);
@@ -733,15 +733,15 @@ int main() {
     }
     assert(scene.getDeliveredItemCount() == 7 && !scene.finishIfReady());
     for (int i = 0; i < 5; ++i) {
-        scene.addCargo(enemyRequired); // Defeat spawns cargo; total stays 12.
+        scene.addCargo(enemyRequired); // 敵を倒すと収集物が出現するが、総数は12のままとする。
         assert(scene.m_totalCollectibleItemCount == 12);
         assert(scene.getDeliveredItemCount() == static_cast<size_t>(7 + i));
-        assert(!scene.finishIfReady()); // Defeating the final enemy alone is not clear.
+        assert(!scene.finishIfReady()); // 最後の敵を倒しただけではクリアにならない。
         auto& item = *scene.m_collectibleItems.back();
         attachMinimum(item, 1);
         scene.deliver(item, {-100,0,0});
         assert(scene.getDeliveredItemCount() == static_cast<size_t>(8 + i));
-        assert(!scene.isResult()); // Full delivery only unlocks the exit.
+        assert(!scene.isResult()); // 全納品で出口を利用できるようにする。
     }
     assert(scene.isStageExitUnlocked() && !scene.finishIfReady());
     const auto finalStagePose = scene.m_player->getSRT();
@@ -759,12 +759,12 @@ int main() {
     assert(scene.isClear() && scene.result.collectedItems == 12);
     assert(scene.m_gameTimer.getRemainingMilliseconds() == beforeDeliveries + 12 * bonusMilliseconds);
     assert(scene.result.outcome==ResultOutcome::Cleared);
-    assert(!scene.m_gameTimer.hasExpired()); // Full collection ends the game early.
-    assert(scene.m_followerCars.size() == fullMapFollowers); // Last delivery's reward was applied.
+    assert(!scene.m_gameTimer.hasExpired()); // 全収集で制限時間前でもゲームを終了する。
+    assert(scene.m_followerCars.size() == fullMapFollowers); // 最後の納品の報酬が反映されている。
     const auto resultCount = scene.result.collectedItems;
     assert(scene.finishIfReady() && scene.result.collectedItems == resultCount);
 
-    // Collection unlocks each floor's goal; only the final floor finishes the run.
+    // 全収集で各階のゴールを解放し、最終階だけでゲームを終了する。
     WallScene nextStage;
     assert(!nextStage.startStage(-1) && !nextStage.startStage(WallScene::FINAL_STAGE_NUMBER+1));
     auto& controls=CInputManager::GetInstance();
@@ -799,7 +799,7 @@ int main() {
             assert(nextStage.m_totalFollowersAdded==addedTotal);
             assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000+
                 (itemCounts[floor-1]+enemyCounts[floor-1])*bonusMilliseconds);
-            assert(!nextStage.finishIfReady()); // Collection alone never advances a floor.
+            assert(!nextStage.finishIfReady()); // 収集しただけで次の階へ進まない。
             for(int i=0;i<casualties;++i) nextStage.m_followerCars[i*2].reset();
             living-=casualties;
             pose.pos=nextStage.m_stageExitPosition;nextStage.m_player->setSRT(pose);
@@ -824,13 +824,13 @@ int main() {
             if(casualties==0) controls.setMouse(true,640,360); else controls.setEnter(true);
             nextStage.updateControls(1000000);
             controls.setMouse(false,640,360);controls.setEnter(casualties!=0);
-            nextStage.updateControls(0); // Holding confirmation cannot end the new floor.
+            nextStage.updateControls(0); // 確認キーを押し続けても、次の階を終了しない。
             controls.setEnter(false);
             assert(nextStage.m_stageNumber==floor+1 && nextStage.getLivingFollowerCount()==living);
             assert(!nextStage.m_exitConfirmationOpen && !nextStage.m_exitConfirmationDismissed);
         }
     }
-    // Exit confirmation uses W/S selection + Enter, keeps mouse support and freezes the game.
+    // 出口の確認はW/Sで選択してEnterで決定し、マウス操作も維持する。確認中はゲームを停止する。
     for(int floor=1;floor<WallScene::FINAL_STAGE_NUMBER;++floor) {
         WallScene confirm;confirm.startStage(floor);confirm.m_floorIntro.reset();
         confirm.m_totalCollectibleItemCount=1;confirm.m_enemies.clear();confirm.m_collectibleItems.clear();
@@ -841,15 +841,15 @@ int main() {
         assert(confirm.finishIfReady() && confirm.m_exitConfirmationOpen && confirm.m_exitConfirmationProceed);
         const auto remaining=confirm.m_gameTimer.getRemainingMilliseconds();
         controls.cancel=true;confirm.updateControls(1000000);controls.cancel=false;
-        assert(confirm.m_exitConfirmationOpen && confirm.m_exitConfirmationProceed); // N no longer dismisses.
+        assert(confirm.m_exitConfirmationOpen && confirm.m_exitConfirmationProceed); // Nキーでは閉じない。
         controls.next=true;confirm.updateControls(1000000);controls.next=false;
         assert(!confirm.m_exitConfirmationProceed);
-        confirm.updateControls(1000000); // Stationary pointer over Proceed cannot override keyboard selection.
+        confirm.updateControls(1000000); // 「進む」上に静止したカーソルがあっても、キーボードの選択を上書きしない。
         assert(!confirm.m_exitConfirmationProceed && confirm.m_gameTimer.getRemainingMilliseconds()==remaining);
         controls.up=true;confirm.updateControls(0);controls.up=false;
         assert(confirm.m_exitConfirmationProceed);
         controls.up=true;confirm.updateControls(0);controls.up=false;
-        assert(!confirm.m_exitConfirmationProceed); // W wraps between the two choices.
+        assert(!confirm.m_exitConfirmationProceed); // Wキーで2つの選択肢を循環する。
         ImGui::GetIO().WantCaptureKeyboard=true;
         controls.next=true;controls.setEnter(true);confirm.updateControls(1000000);
         controls.next=false;controls.setEnter(false);ImGui::GetIO().WantCaptureKeyboard=false;
@@ -860,10 +860,10 @@ int main() {
         controls.setMouse(false,640,360);ImGui::GetIO().WantCaptureMouse=false;
         controls.setEnter(true);confirm.updateControls(1000000);controls.setEnter(false);
         assert(!confirm.m_exitConfirmationOpen && confirm.m_stageNumber==floor && !confirm.isResult());
-        assert(!confirm.finishIfReady()); // Remain on the circle after selecting Back.
+        assert(!confirm.finishIfReady()); // 「戻る」を選んでも円の上に留まる。
         pose.pos=confirm.m_playerRespawnPosition;confirm.m_player->setSRT(pose);confirm.finishIfReady();
         pose.pos=confirm.m_stageExitPosition;confirm.m_player->setSRT(pose);assert(confirm.finishIfReady());
-        assert(confirm.m_exitConfirmationProceed); // Every fresh confirmation starts on Proceed.
+        assert(confirm.m_exitConfirmationProceed); // 確認画面を新しく開くたびに、「進む」を初期選択にする。
         controls.setMouse(false,640,480);confirm.updateControls(0);assert(!confirm.m_exitConfirmationProceed);
         controls.setMouse(false,640,360);confirm.updateControls(0);assert(confirm.m_exitConfirmationProceed);
         const auto living=confirm.getLivingFollowerCount();
@@ -873,7 +873,7 @@ int main() {
         assert(confirm.m_floorIntro.isActive() && !confirm.isResult());
     }
     std::cout<<"Exit confirmation passed: W/S wrap, selected Enter action, mouse, N removal, UI capture, pause and all floor transitions.\n";
-    // Debug digits are edge-triggered, reset stage state, and are ignored by title/result/UI input.
+    // デバッグの数字キーは押した瞬間だけ反応し、階の状態を初期化する。タイトル・リザルト・UI入力中は無視する。
     nextStage.resetToTitle();controls.setDigit(3);nextStage.updateControls(0);
     assert(nextStage.isTitle());
     controls.setDigit(-1);nextStage.onEnter();
@@ -885,7 +885,7 @@ int main() {
     controls.setDigit(-1);nextStage.updateControls(600000000);
     assert(!nextStage.isResult() && !nextStage.m_exitConfirmationOpen);
     assert(nextStage.m_gameTimer.getRemainingMilliseconds()==testTime);
-    // Explicit Enter still opens the result; a restart returns to normal floor 1.
+    // Enterキーを改めて押すとリザルトを開き、やり直しでは通常の1階へ戻る。
     controls.setEnter(true);nextStage.updateControls(0);assert(nextStage.isResult());
     controls.setEnter(false);nextStage.onEnter();
     for(int digit:{6,5,4,2,3,1,2}) {
@@ -896,7 +896,7 @@ int main() {
         assert(nextStage.getLivingFollowerCount()==20 && nextStage.getDeliveredItemCount()==0);
         assert(!nextStage.m_exitConfirmationOpen && nextStage.m_gameTimer.getRemainingMilliseconds()==300000);
         controls.setDigit(digit);nextStage.updateControls(2200000);
-        assert(!nextStage.m_floorIntro.isActive()); // Held digit does not restart introduction.
+        assert(!nextStage.m_floorIntro.isActive()); // 数字キーを押し続けても、導入演出をやり直さない。
         controls.setDigit(-1);
     }
     ImGui::GetIO().WantCaptureKeyboard=true;controls.setDigit(5);nextStage.updateControls(0);
@@ -910,7 +910,7 @@ int main() {
     nextStage.onEnter();
     assert(nextStage.m_stageNumber == 1 && nextStage.getLivingFollowerCount() == 20);
     assert(nextStage.m_totalCollectibleItemCount == 2 && nextStage.getDeliveredItemCount() == 0);
-    // Full collection does not protect the player from time running out en route to the exit.
+    // 全収集後でも、出口への移動中に制限時間が切れたら終了する。
     nextStage.resetProgress(1, 0); nextStage.m_gameTimer.start();
     auto& lateCargo = *nextStage.m_collectibleItems.front();
     attachMinimum(lateCargo);
@@ -922,7 +922,7 @@ int main() {
     assert(nextStage.finishIfReady() && !nextStage.isClear());
     assert(nextStage.result.outcome==ResultOutcome::TimeUp);
 
-    // Restart clears progress/outcome as well as rewards and the timer.
+    // やり直しで報酬とタイマーに加え、進捗と結果も初期化する。
     scene.resetProgress(7, 5);
     assert(!scene.isResult() && !scene.isClear());
     assert(!scene.m_floorIntro.isActive());
@@ -938,13 +938,13 @@ int main() {
     assert(scene.result.collectedItems == 1 && scene.m_totalCollectibleItemCount == 12);
     assert(scene.result.outcome==ResultOutcome::TimeUp);
 
-    // Title remains idle even when no followers are present yet.
+    // フォロワーがまだいなくても、タイトル画面では何も進行しない。
     scene.resetToTitle();
     for (auto& car : scene.m_followerCars) car.reset();
     scene.checkAfterGameplay();
     assert(!scene.isResult());
 
-    // Finish a delivery, then lose every car including those earned as rewards.
+    // 納品後に、報酬で得た分も含めてすべての車を失う。
     scene.resetProgress(7, 5);
     scene.m_gameTimer.start();
     auto& wipeoutCargo = *scene.m_collectibleItems.front();
@@ -952,7 +952,7 @@ int main() {
     scene.deliver(wipeoutCargo, {-100,0,0});
     assert(scene.getLivingFollowerCount() == size_t(20 + normalRequired) && scene.getDeliveredItemCount() == 1);
     for (size_t i = 0; i + 1 < scene.m_followerCars.size(); ++i) scene.m_followerCars[i].reset();
-    // A waiting, thrown or attached survivor still counts as alive.
+    // 待機中、投擲中、接続中の生存車も、生存台数に含める。
     for (int mode = 0; mode < 3; ++mode) {
         auto& survivor = scene.m_followerCarStates.back();
         survivor.isWaitingForRecall = mode == 0;
@@ -962,7 +962,7 @@ int main() {
         assert(scene.getLivingFollowerCount() == 1 && !scene.isResult());
     }
     scene.m_followerCars.back().reset();
-    scene.checkAfterGameplay(); // Same completion call as the end of WallScene::update.
+    scene.checkAfterGameplay(); // WallScene::updateの末尾と同じ完了判定を呼ぶ。
     assert(scene.getLivingFollowerCount() == 0 && !scene.m_followerCars.empty());
     assert(scene.isResult() && !scene.isClear() && !scene.m_gameTimer.hasExpired());
     assert(scene.result.outcome==ResultOutcome::GameOver);
@@ -973,23 +973,23 @@ int main() {
     assert(scene.getLivingFollowerCount() == 20 && !scene.isResult() && !scene.isClear());
     assert(scene.m_gameTimer.getDisplayText() == Timer().getDisplayText() && scene.getDeliveredItemCount() == 0);
 
-    // An empty/uninitialized map must not immediately clear with 0/0.
+    // 空のマップや未初期化のマップで、0/0のまま即時クリアにしない。
     scene.resetProgress(0, 0);
     scene.m_gameTimer.start();
     assert(!scene.finishIfReady());
     scene.m_gameTimer.updateMicroseconds(scene.m_gameTimer.getRemainingMilliseconds() * 1000);
     assert(scene.finishIfReady() && !scene.isClear());
 
-    // A fresh left click skips each phase on every floor without advancing gameplay that frame.
+    // 全階の各演出段階を新しい左クリックでスキップし、そのフレームではゲームを進めない。
     {
         auto& skipInput=CInputManager::GetInstance();
         skipInput.setEnter(false);skipInput.setDigit(-1);
         for(int floor=1;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) for(uint64_t elapsed:{0ULL,800000ULL,1800000ULL}) {
-            skipInput.setMouse(true,100,100); // Button already held when entering the floor.
+            skipInput.setMouse(true,100,100); // 階に入った時点ですでにボタンを押している。
             scene.startStage(floor);
             skipInput.setMouse(true,100,100);
             scene.updateControls(elapsed);
-            assert(scene.m_floorIntro.isActive()); // Holding never auto-skips a new introduction.
+            assert(scene.m_floorIntro.isActive()); // ボタンを押し続けても、新しい導入演出を自動でスキップしない。
             skipInput.setMouse(false,100,100);
             skipInput.setMouse(true,100,100);
             scene.updateControls(500000);
@@ -1000,7 +1000,7 @@ int main() {
             assert(scene.m_gameTimer.getRemainingMilliseconds()==299000);
             skipInput.setMouse(false,100,100);
         }
-        // Entering the first floor from the title uses the same skip behavior.
+        // タイトルから最初の階に入る場合も、同じスキップ処理を使う。
         scene.resetToTitle();skipInput.setEnter(true);scene.updateControls(0);skipInput.setEnter(false);
         assert(scene.m_floorIntro.isActive());
         skipInput.setMouse(true,100,100);scene.updateControls(16667);
@@ -1008,20 +1008,20 @@ int main() {
         skipInput.setMouse(false,100,100);
     }
 
-    // Exercise the gameplay and result guards after entering from the title.
+    // タイトルから移動した後の、ゲームとリザルトの入力抑制を確認する。
     scene.resetToTitle();
     auto& input = CInputManager::GetInstance();
     input.setEnter(true);
     scene.updateControls(16667);
-    assert(!scene.isTitle() && !scene.isResult()); // Starting Enter must not also end the game.
+    assert(!scene.isTitle() && !scene.isResult()); // 開始に使ったEnterキーで、同時にゲームを終了しない。
     input.setEnter(true);
     scene.updateControls(16667);
-    assert(!scene.isResult()); // Holding the starting Enter continues gameplay.
+    assert(!scene.isResult()); // 開始時のEnterキーを押し続けても、ゲームを継続する。
     input.setEnter(false);
     scene.updateControls(16667);
     assert(scene.m_floorIntro.isActive());
     assert(scene.m_gameTimer.getRemainingMilliseconds()==300000);
-    input.setEnter(true); // Ignore a fresh Enter during the intro too.
+    input.setEnter(true); // 導入演出中は、Enterキーを新しく押しても無視する。
     scene.updateControls(16667);
     assert(!scene.isResult() && scene.m_floorIntro.isActive());
     input.setEnter(false);
@@ -1054,7 +1054,7 @@ int main() {
     assert(scene.getDeliveredItemCount() == 1 && scene.m_gameTimer.getRemainingMilliseconds() == stoppedTime);
     input.setEnter(true);
     scene.updateControls(1000000);
-    assert(scene.isTitle() && !scene.isResult()); // Returning Enter must not restart immediately.
+    assert(scene.isTitle() && !scene.isResult()); // 戻る際のEnterキーで、直ちに再開しない。
     input.setEnter(false);
     scene.updateControls(16667);
     input.setEnter(true);
@@ -1064,7 +1064,7 @@ int main() {
     assert(scene.getLivingFollowerCount() == 20 && scene.getDeliveredItemCount() == 0);
     assert(scene.m_gameTimer.getDisplayText() == Timer().getDisplayText());
 
-    // Corpse activation uses only gameplay time; the intro and confirmation pause it.
+    // 倒した敵の運搬解禁にはゲーム中の経過時間だけを使い、導入演出中と確認中は停止する。
     {
         WallScene paused;paused.onEnter();paused.m_floorIntro.reset();
         auto corpse=std::make_unique<CollectibleItem>(&paused,3,CollectibleItem::VisualType::DefeatedEnemy,1000000);

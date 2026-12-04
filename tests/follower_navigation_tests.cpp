@@ -29,11 +29,11 @@ void reaches(Point start, Point goal, const std::vector<Wall>& walls)
 }
 int main()
 {
-    // U-shaped dead end requires moving away from the player to reach the opening.
+    // U字の袋小路では、開口部へ向かうためにプレイヤーから離れる必要がある。
     const std::vector<Wall> u{{{0,30},0,100,10},{{-50,0},0,10,70},{{50,0},0,10,70}};
     reaches({0,0},{0,70},u);
     reaches({-80,0},{80,0},{{{0,0},.6f,15,100}});
-    // A moving player must not flip the chosen side of a symmetrical obstacle.
+    // プレイヤーが移動しても、対称な障害物に対して選んだ迂回側が反転しない。
     const std::vector<Wall> barrier{{{0,0},0,100,10}};
     FollowerCar moving(nullptr);moving.init();place(moving,{0,-60});
     float side=0;
@@ -44,13 +44,13 @@ int main()
         if(before.z<-11)assert((after.x-before.x)*side>=-.001f);
     }
     assert(distance(position(moving),{0,60})<2);
-    // Invalid formation slots (inside or behind a wall) fall back to the player.
+    // 隊列の位置が壁の中や壁の向こうにある場合は、プレイヤーへ向かう。
     for(Point slot: {Point{0,0},Point{0,20}}) {
         FollowerCar car(nullptr);car.init();place(car,{0,-80});
         for(int i=0;i<400;++i)advance(car,slot,{0,-30},barrier);
         assert(distance(position(car),{0,-30})<1.001f);
     }
-    // A closed breakable gate blocks followers too; destroying it invalidates the route.
+    // 閉じた壊せるゲートはフォロワーも遮り、破壊すると経路を無効にする。
     std::vector<Wall> enclosure{{{0,-50},0,110,10},{{-50,0},0,10,100},{{50,0},0,10,100},{{0,50},0,110,10}};
     enclosure.back().jumpable=true;
     FollowerCar gated(nullptr);gated.init();place(gated,{0,0});
@@ -58,7 +58,7 @@ int main()
     enclosure.pop_back();
     for(int i=0;i<400;++i)advance(gated,{0,90},{0,90},enclosure);
     assert(distance(position(gated),{0,90})<1.001f);
-    // stopMove clears the cached corner before recall / attachment release.
+    // 呼び戻しや接続解除の前に、stopMoveで保存した曲がり角を消す。
     FollowerCar reused(nullptr);reused.init();place(reused,{0,-60});
     advance(reused,{0,60},{0,60},barrier);reused.stopMove();
     FollowerCar fresh(nullptr);fresh.init();place(fresh,position(reused));
@@ -67,7 +67,7 @@ int main()
     assert(a.x==b.x && a.z==b.z);
     const auto paused=reused.calculateFollowMove(vector({-80,60}),vector({-80,60}),5,0,barrier);
     assert(paused.x==0 && paused.z==0);
-    // All four real floor layouts: followers can return from every cargo spawn after gates open.
+    // 実際の4つの階で、ゲートが開くと、すべての収集物の初期位置から帰還できることを確認する。
     for(Point p:stage1Items)reaches(p,stage1Base,stage1FixedWalls);
     for(Point p:stage2Items)reaches(p,stage2Base,stage2FixedWalls);
     for(Point p:stage3Items)reaches(p,stage3Base,stage3FixedWalls);

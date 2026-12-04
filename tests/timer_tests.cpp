@@ -9,11 +9,11 @@ int main()
 	Timer timer(180000);
 	assert(timer.getRemainingMilliseconds() == 180000);
 	assert(timer.getDisplayText() == "03:00");
-	timer.updateMicroseconds(50000000); // Title screen: not started.
+	timer.updateMicroseconds(50000000); // タイトル画面では、まだ開始していない。
 	assert(timer.getDisplayText() == "03:00" && !timer.hasExpired());
 	timer.start();
 
-	// FPS::BeginFrame supplies microseconds. 0.2 seconds must not use up 3 minutes.
+	// FPS::BeginFrameはマイクロ秒を返す。0.2秒で3分を使い切らないことを確認する。
 	timer.updateMicroseconds(200000);
 	assert(timer.getRemainingMilliseconds() == 179800);
 	assert(timer.getDisplayText() == "03:00" && !timer.hasExpired());
@@ -31,7 +31,7 @@ int main()
 	timer.updateMicroseconds(180000000);
 	assert(!timer.hasExpired());
 
-	// Realistic frame deltas, including fractions of a millisecond, total exactly 180 s.
+	// ミリ秒未満を含む実際に近いフレーム時間を合計し、正確に180秒となることを確認する。
 	timer.start();
 	uint64_t elapsed = 0;
 	while (elapsed < 180000000)
@@ -44,7 +44,7 @@ int main()
 	}
 	assert(timer.getDisplayText() == "00:00");
 
-	// Reset/start must clear the fractional time left by the previous game.
+	// リセットと開始時に、前のゲームで残った端数時間を消去する。
 	Timer fractional(1);
 	fractional.start();
 	fractional.updateMicroseconds(750);
@@ -72,13 +72,13 @@ int main()
 	zero.start();
 	assert(zero.hasExpired() && zero.getDisplayText() == "00:00");
 	Timer bonus(1500);
-	bonus.addSeconds(10); // Title cannot earn time.
+	bonus.addSeconds(10); // タイトル画面では時間を獲得できない。
 	assert(bonus.getRemainingMilliseconds() == 1500);
 	bonus.start();
 	bonus.updateMicroseconds(750);
 	bonus.addSeconds(10);
 	assert(bonus.getRemainingMilliseconds() == 11500);
-	bonus.updateMicroseconds(250); // Fractional elapsed time survives the extension.
+	bonus.updateMicroseconds(250); // 時間を延長しても、経過時間の端数を維持する。
 	assert(bonus.getRemainingMilliseconds() == 11499);
 	bonus.addSeconds(0);
 	assert(bonus.getRemainingMilliseconds() == 11499);

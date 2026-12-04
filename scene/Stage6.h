@@ -1,7 +1,7 @@
 #pragma once
 #include "Stage.h"
 
-// Final floor with three numbered bridges, two pressure gates and raised land.
+// 番号付きの橋3本、感圧ゲート2つ、高台を配置する最終階。
 class Stage6 final : public Stage
 {
 public:

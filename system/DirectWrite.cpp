@@ -66,7 +66,7 @@ namespace
 }
 
 //=============================================================================
-// CustomFontFileEnumerator
+// フォントファイルの列挙処理
 //=============================================================================
 CustomFontFileEnumerator::CustomFontFileEnumerator(
     IDWriteFactory* factory,
@@ -136,7 +136,7 @@ HRESULT CustomFontFileEnumerator::GetCurrentFontFile(IDWriteFontFile** fontFile)
 }
 
 //=============================================================================
-// CustomFontCollectionLoader
+// 独自フォントコレクションの読み込み処理
 //=============================================================================
 HRESULT CustomFontCollectionLoader::QueryInterface(REFIID iid, void** ppvObject)
 {
@@ -334,7 +334,7 @@ HRESULT DirectWrite::CreateTextFormat()
         m_textFormat.GetAddressOf());
     if (FAILED(hr))
     {
-        // Fallback to a system font.
+        // システムのフォントで代替する。
         hr = m_dwriteFactory->CreateTextFormat(
             L"Yu Gothic UI",
             nullptr,
@@ -445,7 +445,7 @@ HRESULT DirectWrite::DrawTextOnTarget(ID2D1RenderTarget* target, const std::wstr
         m_caramelFont.draw(target, brush, text, rect, m_setting);
         return S_OK;
     }
-    // Glyph shadow masks have their own Direct2D resource domain.
+    // 文字の影マスクには、専用のDirect2Dリソース領域を使う。
     CaramelFont maskFont;
     const HRESULT status = maskFont.load(target);
     if (SUCCEEDED(status)) maskFont.draw(target, brush, text, rect, m_setting);
@@ -651,7 +651,7 @@ HRESULT DirectWrite::DrawStringPartial(
     const bool needsNewLayout =
         !m_textLayout ||
         m_currentText != partialText ||
-        !styles.empty(); // Style brushes are layout drawing effects, so rebuild when styles are supplied.
+        !styles.empty(); // 文字装飾用ブラシはレイアウトの描画効果なので、装飾指定時に再構築する。
 
     if (needsNewLayout)
     {

@@ -42,7 +42,7 @@ using ShaderManager = ResourceManager<CShader>;
 
 class MeshManager : NonCopyable {
 public:
-    // --- Mesh ---
+    // --- メッシュ ---
     template<class T>
     static bool RegisterMesh(const std::string& key, std::unique_ptr<T> meshdata) {
         return ResourceManager<CMesh>::Register(key, std::move(meshdata));
@@ -58,7 +58,7 @@ public:
         return ResourceManager<CMesh>::Contains(key);
     }
 
-    // --- MeshRenderer ---
+    // --- メッシュ描画 ---
     template<class T>
     static bool RegisterMeshRenderer(const std::string& key, std::unique_ptr<T> data) {
         return ResourceManager<CMeshRenderer>::Register(key, std::move(data));

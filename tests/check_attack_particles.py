@@ -1,4 +1,4 @@
-"""Exercise production particle emission/update/draw with renderer recording stubs."""
+"""描画を記録するスタブで、実際のパーティクルの発生・更新・描画を確認する。"""
 from pathlib import Path
 import subprocess
 import tempfile
