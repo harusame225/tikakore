@@ -3718,7 +3718,7 @@ void WallScene::draw(uint64_t deltatime)
 			static_cast<float>(Application::GetHeight());
 		const Matrix4x4 worldMatrix = Matrix4x4::Identity;
 		const Matrix4x4 viewMatrix = m_camera.GetViewMatrix();
-		const Matrix4x4 projectionMatrix = m_camera.GetProjMatrix();
+		const Matrix4x4 projectionMatrix = m_camera.GetRenderProjMatrix();
 
 		for (const auto& collectible : m_collectibleItems)
 		{
@@ -3840,7 +3840,7 @@ void WallScene::drawChaseLandingWarnings()
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
     const Matrix4x4 view = m_camera.GetViewMatrix();
-    const Matrix4x4 projection = m_camera.GetProjMatrix();
+    const Matrix4x4 projection = m_camera.GetRenderProjMatrix();
     for (const auto& chase : m_chaseEnemies)
     {
         if (!chase->isLandingWarningVisible()) continue;
@@ -4716,7 +4716,8 @@ void WallScene::updatePlayerContactDamage(
         if (m_enemies[i] && m_bossEnemyHealth[i] > 0) checkContact(*m_enemies[i]);
     for (const auto& chase : m_chaseEnemies)
         if (chase && chase->canTouchFollowers()) checkContact(*chase);
-    m_player->takeContactDamage(damage);
+    // 無敵時間などでダメージが無効になった接触では揺らさない。
+    if (m_player->takeContactDamage(damage)) m_camera.StartDamageShake();
 }
 
 void WallScene::drawPlayerHealth()
