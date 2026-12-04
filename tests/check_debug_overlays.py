@@ -1,4 +1,4 @@
-"""Exercise the real debug menu and overlay drawing with recording adapters."""
+"""記録用の代替処理で、実際のデバッグメニューと補助表示の描画を確認する。"""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -334,7 +334,7 @@ void checkLandingWarningDrawing() {
     chase.warningVisible=true;
     scene.m_chaseWarningTextRenderer.reset();
     scene.drawChaseLandingWarnings();
-    assert(Segment::draws.size()==48); // The circle remains usable if text initialization failed.
+    assert(Segment::draws.size()==48); // 文字描画の初期化に失敗しても、円の表示と操作を使えるようにする。
     std::cout<<"Chase warning drawing passed: hidden phase, blink, predicted point, elevation, danger radius and all floors.\n";
 }
 
@@ -342,7 +342,7 @@ int main() {
     checkLandingWarningDrawing();
     WallScene scene;
     scene.m_followerCars.push_back(at<FollowerCar>(10));
-    scene.m_followerCars.emplace_back(); // A removed follower leaves its slot vacant.
+    scene.m_followerCars.emplace_back(); // 削除したフォロワーの枠は空いたままにする。
     scene.m_followerCars.push_back(at<FollowerCar>(20));
     scene.m_followerCarStates.resize(3);
     scene.m_enemies.push_back(at<enemy>(100));
@@ -369,7 +369,7 @@ int main() {
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.23f));
 
-    // Stage 6's render-only skirt closes the gap to the lowered floor.
+    // ステージ6の描画専用の裾が、下げた床との隙間を塞ぐことを確認する。
     stageModels.clear();
     scene.m_stageNumber = 6;
     scene.drawWallModels();

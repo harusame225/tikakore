@@ -102,7 +102,7 @@ void field::setRaisedFloorAreas(std::span<const RaisedFloorArea> areas)
         } };
         mesh.addFace(top, RAISED_FLOOR_BRIGHTNESS);
 
-        // Sample just inside the raised tile so the adjacent abyss never masks a riser.
+        // 隣の奈落で段差の側面が隠れないよう、段差タイルの少し内側をサンプリングする。
         constexpr float inset = 0.01f;
         const std::array<Vector2, 4> insetBySide{ {
             { 0.0f, inset }, { -inset, 0.0f }, { 0.0f, -inset }, { inset, 0.0f }
@@ -111,7 +111,7 @@ void field::setRaisedFloorAreas(std::span<const RaisedFloorArea> areas)
         {
             const auto& a = top[i];
             const auto& b = top[(i + 1) % top.size()];
-            // Keep the floor material and darken the vertical faces to show the step.
+            // 床の材質を使い、垂直面を暗くして段差を表現する。
             mesh.addFace({ Vector3(a.x, 0.0f, a.z), Vector3(b.x, 0.0f, b.z), b, a },
                 RAISED_FLOOR_BRIGHTNESS * 0.8f, insetBySide[i]);
         }
@@ -183,7 +183,7 @@ void field::makeundulationwithperlin(
 
 	for (int i = 0; i < static_cast<int>(vertices.size()); ++i)
 	{
-		// 1D -> 2D
+		// 1次元から2次元へ変換
 		int x = i % width;     // ← 幅で割る
 		int z = i / width;      // ← こちらも幅で割る（何行目かを求める）
 

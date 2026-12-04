@@ -14,7 +14,7 @@
 
 struct FontData;
 
-// The game ships rendered glyph images. No font program is needed at runtime.
+// ゲームには描画済みの文字画像を同梱し、実行時にフォント本体を必要としない。
 class CaramelFont
 {
 public:

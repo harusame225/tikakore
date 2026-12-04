@@ -4,7 +4,7 @@
 #include <cstdint>
 #include "MoleModelParts.h"
 
-// Distance is measured in unscaled model units, so size changes preserve the gait.
+// 拡大前のモデル単位で移動距離を測り、大きさが変わっても歩き方を維持する。
 namespace MoleWalk
 {
 inline constexpr float TAU = 6.28318530718f;
@@ -42,11 +42,11 @@ struct LimbPose { float pitch{}, lift{}; };
 inline LimbPose limbPose(std::size_t part, const Gait& gait)
 {
     if (part == 0) return {};
-    // Diagonal pairs move together; left/right limbs alternate.
+    // 対角の手足を同時に動かし、左右の手足を交互に振る。
     const float sign = (part == 1 || part == 4) ? 1.0f : -1.0f;
     const float pitch = sign * gait.swing() * (part < 3 ? ARM_SWING : LEG_SWING);
     const auto& model = PARTS[part];
-    // Conservative lower bound of the rotated part keeps toes/claws above the floor.
+    // 回転後の部位の下端を安全側に見積もり、つま先や爪が床より下に出ないようにする。
     const float lowest = model.y + model.minY * std::cos(pitch) - model.reach * std::abs(std::sin(pitch));
     return {pitch, std::max(0.0f, -lowest)};
 }

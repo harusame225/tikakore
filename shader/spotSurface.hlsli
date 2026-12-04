@@ -3,7 +3,7 @@
 Texture2D<float> SpotDepth : register(t5);
 SamplerComparisonState SpotSampler : register(s2);
 
-// Spacing in shadow-map texels. Increase for a wider, softer edge.
+// 影マップのテクセル単位の間隔。大きくすると影の縁が広がり、柔らかくなる。
 static const float SHADOW_SOFTNESS = 3.0;
 static const float SHADOW_WEIGHTS[5] = {1, 4, 6, 4, 1};
 
@@ -19,8 +19,8 @@ float shadowVisibility(float4 clip, float biasFactor, Texture2D<float> depthMap,
     float2 uv = ndc.xy * float2(0.5, -0.5) + 0.5;
     float receiverDepth = ndc.z - biasFactor / (clip.w * clip.w);
     float lit = 0;
-    // Weighted 5x5 PCF with bilinear depth comparisons keeps the edge continuous
-    // as actors, the camera and the title letters move between texels.
+    // 重み付き5×5のPCFと線形補間付き深度比較で、影の縁を滑らかに保つ。
+    // キャラクター、カメラ、タイトル文字がテクセル間を移動しても連続性を維持する。
     [unroll] for (int y = -2; y <= 2; ++y)
     {
         [unroll] for (int x = -2; x <= 2; ++x)

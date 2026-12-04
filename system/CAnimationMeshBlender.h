@@ -42,7 +42,7 @@ private:
         float rate,
         std::unordered_map<std::string, SRTQ>& blendedlocalpose);
 
-	// cross fade用
+	// クロスフェード用
 	float	m_blendrate = 1.0f;    // ブレンド割合 from * (1-m_blendarate) + to*m_blendarate
 
 	// ブレンドするアニメーションの設定

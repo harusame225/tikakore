@@ -34,7 +34,7 @@ struct BreakableWallSettings
     int hitsPerHeightStage{};
 };
 
-// Layout primitives for authored floors. A board fills one quarter of a 50x50 bridge tile.
+// ステージ配置用の基本形状。板1枚で50×50の橋タイルの4分の1を埋める。
 struct PlayableFloorArea
 {
     Vector3 center{};
@@ -42,8 +42,8 @@ struct PlayableFloorArea
     float depth{};
 };
 
-// Raised land can only be reached by throwing followers onto its top.
-// Rendered/collision geometry is also included in the Stage's fixed wall slots.
+// 高台へは、上面にフォロワーを投げることでのみ到達できる。
+// 描画形状と当たり判定は、ステージの固定壁の枠にも登録する。
 struct RaisedFloorArea
 {
     Vector3 center{};
@@ -68,10 +68,10 @@ struct RaisedFloorArea
 
 struct BridgePuzzleSettings
 {
-    int id{};                         // Same ID ties a board pile to its bridge.
+    int id{};                         // 同じIDの板置き場と橋を対応させる。
     Vector3 boardPilePosition{};
-    Vector3 deliveryPosition{};       // Safe bank, not the player's base.
-    std::vector<Vector3> bridgeTiles{}; // In the order boards are laid.
+    Vector3 deliveryPosition{};       // プレイヤーの拠点ではなく、安全な岸の位置。
+    std::vector<Vector3> bridgeTiles{}; // 板を設置する順に並べる。
     int boardsPerTile{ 4 };
 };
 
@@ -81,7 +81,7 @@ struct PressureGateSettings
     Vector3 switchPosition{};
     float switchSize{ 50.0f };
     int requiredFollowers{ 5 };
-    int fixedWallSlot{};              // Gate is a normal fixed wall while closed.
+    int fixedWallSlot{};              // 閉じたゲートは通常の固定壁として扱う。
 
     RaisedFloorArea switchFootprint() const
     {
@@ -116,7 +116,7 @@ struct StageSettings
     std::vector<RaisedFloorArea> raisedFloorAreas{};
     std::vector<BridgePuzzleSettings> bridgePuzzles{};
     std::vector<PressureGateSettings> pressureGates{};
-    std::vector<BoundaryWallSpan> boundaryWallSpans{}; // Empty uses the standard perimeter.
+    std::vector<BoundaryWallSpan> boundaryWallSpans{}; // 空の場合は標準の外周壁を使う。
     // ゲームステージ共通のドームライト。位置はマップ反転前のワールド座標。
     inline static const Vector3 DefaultDomePosition{-620.0f, 1600.0f, -420.0f};
     std::optional<Vector3> playerShadowDomePosition{DefaultDomePosition};
@@ -136,8 +136,8 @@ inline float stageAimSurfaceHeight(const StageSettings& settings,
     return fieldHeight;
 }
 
-// Preserve elevation only while an object is actually on a raised top.
-// The flat field still supplies the ordinary ground height.
+// 実際に高台の上にいる間だけ、その高さを維持する。
+// 通常の地面の高さは、従来どおり平面のフィールドから取得する。
 inline float raisedStageSurfaceHeight(const StageSettings& settings,
     const Vector3& position, float fieldHeight, float edgeClearance = 0.0f)
 {

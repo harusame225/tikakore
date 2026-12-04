@@ -1,4 +1,4 @@
-"""Exercise the real result drawing with a recording DirectWrite adapter."""
+"""記録用のDirectWrite代替処理で、実際のリザルト描画を確認する。"""
 from pathlib import Path
 import json
 import os

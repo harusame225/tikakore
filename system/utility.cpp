@@ -265,7 +265,7 @@ namespace utility {
 			p.y = distheight(mt);
 			// 指定した高さの際の半径内に抑える
 			// 比例計算
-			// height : radius = p.y : r
+			// 高さと半径の比は p.y : r
 			float r = radius * p.y / height;
 			p.x = p.x * r / radius;
 			p.z = p.z * r / radius;
@@ -274,7 +274,7 @@ namespace utility {
 		return points;
 	}
 
-	// Windows: UTF-16(wstring) -> UTF-8(string)
+	// Windowsのワイド文字列（UTF-16）をUTF-8の文字列へ変換する。
 	std::string WideToUtf8(const std::wstring& ws)
 	{
 		if (ws.empty()) return {};

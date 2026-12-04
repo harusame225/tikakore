@@ -1,4 +1,4 @@
-"""Exercise shared Perlin+jitter settings and the real Stage1 layouts."""
+"""共通のパーリンノイズとジッターの設定、および実際のステージ1の配置を確認する。"""
 from pathlib import Path
 import shutil
 import subprocess

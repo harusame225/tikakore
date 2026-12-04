@@ -1,4 +1,4 @@
-"""Validate the supplied white flower's geometry, atlas and shared scale."""
+"""提供された白い花の形状、アトラス、共通の倍率を検証する。"""
 from pathlib import Path
 import math
 import struct
@@ -45,7 +45,7 @@ assert "map_Kd flower_white_basecolor.png" in mtl
 png = (assets / "flower_white_basecolor.png").read_bytes()
 assert png[:8] == b"\x89PNG\r\n\x1a\n"
 assert struct.unpack(">II", png[16:24]) == (512,512)
-assert png[25] == 2  # RGB: opaque texture, matching the supplied model.
+assert png[25] == 2  # RGB形式の不透明なテクスチャとし、提供されたモデルに合わせる。
 batch = (root / "system/GrassBatch.h").read_text(encoding="utf-8-sig")
 assert '"assets/model/flower_white_small_lite.obj"' in batch
 assert '"assets/model/flower_white_basecolor.png"' in batch

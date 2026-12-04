@@ -1,4 +1,4 @@
-"""Check reward fading and the production HUD layout with a recording text renderer."""
+"""文字描画を記録し、報酬表示のフェードと実際のHUDの配置を確認する。"""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -54,7 +54,7 @@ int main() {
     notice.add(0,0);assert(notice.opacity()==0);
     notice.add(1,0);notice.updateMicroseconds(UINT64_MAX);assert(notice.opacity()==0);
     notice.add(0,10);notice.reset();assert(notice.opacity()==0);
-    // Gains and losses replace each other; repeated losses accumulate without resetting the timer notice.
+    // 増加と減少の表示は互いに置き換え、連続した減少はタイマー通知をリセットせずに合算する。
     notice.add(3,10);notice.updateMicroseconds(1250000);
     notice.loseFollowers(1);
     assert(notice.isFollowerLoss() && notice.followers()==1 && notice.followerOpacity()==1);
@@ -67,7 +67,7 @@ int main() {
     notice.loseFollowers(1);notice.updateMicroseconds(1250000);assert(notice.followerOpacity()==.5f);
     notice.add(0,10);assert(notice.followerOpacity()==.5f && notice.secondsOpacity()==1);
     notice.updateMicroseconds(750000);assert(notice.followers()==0 && notice.seconds()>0);
-    notice.loseFollowers(1);assert(notice.followers()==1); // Expired loss never accumulates again.
+    notice.loseFollowers(1);assert(notice.followers()==1); // 期限切れの減少数は、再度合算しない。
     notice.loseFollowers(UINT64_MAX);notice.loseFollowers(1);assert(notice.followers()==UINT64_MAX);
     notice.updateMicroseconds(UINT64_MAX);assert(notice.opacity()==0);
     notice.loseFollowers(2);notice.reset();assert(notice.opacity()==0 && !notice.isFollowerLoss());
@@ -98,7 +98,7 @@ int main() {
         s.m_deliveryRewardNotice.updateMicroseconds(750000);s.drawDeliveryRewards();assert(cars.calls==calls);
 
     }
-    // Independent X/Y offsets translate the whole layout without resizing it.
+    // XとYの独立した補正で、表示全体の大きさを変えずに移動する。
     for(float direction:{-1.0f,1.0f}) {
         WallScene s;s.m_followerCountTextRenderer->bottomRight=true;
         s.m_deliveryRewardNotice.add(3,10);s.drawDeliveryRewards();

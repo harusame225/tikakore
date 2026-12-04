@@ -1,4 +1,4 @@
-"""Compile real WanderEnemy logic; simulate image routes, combat, return and jumps."""
+"""実際の徘徊敵の処理をコンパイルし、図の巡回経路、戦闘、帰還、ジャンプを再現する。"""
 from pathlib import Path
 import ast
 import re
@@ -83,7 +83,7 @@ void patrols() {
                     next=(next+1)%route.size();
                     if(next==1) ++laps;
                 }
-                // Every movement stays on the currently drawn segment, including the jump.
+                // ジャンプを含むすべての移動が、現在描画されている区間上に収まることを確認する。
                 const auto a=route[(next+route.size()-1)%route.size()], b=route[next];
                 const auto p=w.getSRT().pos;
                 const float segment=length(b-a);
@@ -141,9 +141,9 @@ void returnAroundWalls() {
         }
         assert(!w.isReturningHome() && length(w.getSRT().pos-Vector3(-180,0,0))<.11f);
         assert(detoured && jumped==gate);
-        tick(w,walls);assert(w.getSRT().pos.z>0); // Resume patrol.
+        tick(w,walls);assert(w.getSRT().pos.z>0); // 巡回を再開する。
     }
-    // The narrow gate between the outer boundary and a fixed wall is the short return route.
+    // 外周と固定壁の間の狭いゲートが、短い帰還経路になる。
     {
         WanderEnemy w(nullptr);spawn(w,WanderEnemy::getPatrolRoutes(3).front());
         auto p=w.getSRT();p.pos={100,0,-450};w.setSRT(p);w.beginReturnHome();
@@ -153,7 +153,7 @@ void returnAroundWalls() {
         }
         assert(!w.isReturningHome() && jumped && travelled<350);
     }
-    // Actual floors: return from every patrol corner with intact breakable walls.
+    // 実際の各階で、壊せる壁が残った状態でも、すべての巡回角から帰還できることを確認する。
     for(int floor:{3,4}) for(const auto& route:WanderEnemy::getPatrolRoutes(floor)) {
         const auto& walls=floor==3 ? floor3Walls:floor4Walls;
         for(size_t point=1;point<route.size();++point) {
@@ -192,7 +192,7 @@ void jumpEdges() {
     const std::vector<Wall> boundary{{{0,0},0,2,1000,100,false}};
     for(int i=0;i<300;++i) { tick(w,boundary);assert(!w.isAirborne()); }
     assert(w.getSRT().pos.x<0);
-    // An interior fixed wall and a fixed wall behind a breakable gate both forbid jumping.
+    // 内部の固定壁と、壊せるゲートの後ろの固定壁は、どちらも飛び越せない。
     for(const std::vector<Wall>& walls : std::vector<std::vector<Wall>>{
         {{{0,0},0,50,150,100,false}},
         {{{-30,0},0,25,150,100,true},{{0,0},0,25,150,100,false}}}) {
@@ -201,7 +201,7 @@ void jumpEdges() {
         assert(w.getSRT().pos.x<0);
         Vector3 takeoff;assert(!w.consumeJumpStart(takeoff));
     }
-    w.setPatrolRoute({});tick(w,{}); // Empty route is safe.
+    w.setPatrolRoute({});tick(w,{}); // 巡回経路が空でも安全に処理する。
 }
 int main(int argc,char**) {
     if(argc>1) {

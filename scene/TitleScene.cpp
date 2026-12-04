@@ -489,7 +489,7 @@ void TitleScene::draw(uint64_t deltatime)
 		if (m_menuText) m_menuText->SetFont(titleFont(MENU_FONT_SIZE * m_textScale));
 		if (m_loadingText) m_loadingText->SetFont(loadingFont(m_textScale));
 	}
-	// A single layout drives both the visible text and the shadow silhouettes.
+	// 表示文字と影の輪郭で、共通の配置情報を使う。
 	TitleTextRuns text{};
 	static_assert(std::tuple_size_v<TitleTextRuns> == TITLE_LETTERS.size() + MENU_BUTTONS.size() + 1);
 	for (std::size_t i = 0; i < visibleCount; ++i)

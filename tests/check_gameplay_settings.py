@@ -1,7 +1,7 @@
-"""Compile the actual tuning blocks and camera code without the DirectX runtime.
+"""DirectXの実行環境なしで、実際の設定ブロックとカメラのコードをコンパイルする。
 
-Minimal math/render stubs check the camera's positions and projection arguments;
-this does not replace a Visual Studio build or a rendered gameplay check.
+最小限の計算と描画のスタブで、カメラの位置と投影の引数を確認する。
+Visual Studioでのビルドや、描画したゲーム画面の確認を代替するものではない。
 """
 from pathlib import Path
 import re
@@ -42,7 +42,7 @@ camera = read("system/camera.cpp")
 player_header = read("gameobject/player.h")
 enemy_header = read("gameobject/enemy.h")
 
-# Each consumer must use the new source of truth, including recall and real throws.
+# 呼び戻しと実際の投擲を含め、すべての利用箇所で共通の設定元を使う。
 assert "followerSettings.throw" not in scene
 assert scene.count("throwSettings.throwHorizontalSpeed") == 3
 assert "throwSettings.throwGravity * frameScale" in scene
@@ -51,10 +51,10 @@ assert "BOSS_ENEMY_SETTINGS" not in scene and "ENEMYMAX" not in scene_header
 assert "m_isTopDownCamera = cameraSettings.startTopDown;" in scene
 assert "m_isTopDownCamera = !m_isTopDownCamera;" in scene
 assert "cameraSettings.topDownWheelAngleStepDegrees" in scene
-assert scene.count("m_camera.FollowPlayer(") == 1  # Shared wall adapter.
+assert scene.count("m_camera.FollowPlayer(") == 1  # 共通の壁の参照処理を使う。
 assert "updateGameplayCamera(deltatime);" in block(scene, "void WallScene::update(")
 assert "updateGameplayCamera(0, true);" in block(scene, "void WallScene::initializeStage(")
-assert scene.count("hasDamagedBossThisThrow.assign(") == 2  # Spawn and a new throw.
+assert scene.count("hasDamagedBossThisThrow.assign(") == 2  # 生成時と新しい投擲の開始時に初期化する。
 
 stubs = r'''
 #include <algorithm>
@@ -112,7 +112,7 @@ enemy_code = block(enemy, "namespace") + "\n"
 for marker in ("float enemy::getVisionRange", "const EnemySettings& enemy::getSettings", "const std::vector<Vector3>& enemy::getSpawnPositions"):
     enemy_code += block(enemy, marker) + "\n"
 
-# Compile the real dynamic enemy-state declarations and allocation statements.
+# 実際の可変数の敵の状態宣言と、確保処理をコンパイルする。
 state_names = ("m_enemies", "m_enemyChaseRoutes", "m_playerEnemyCollisionStates", "m_bossEnemyHealth",
                "m_bossEnemyDamageBarHealth", "m_bossEnemyDamageBarDelay", "m_bossEnemyTargetIndices")
 declarations = "\n".join(re.search(r"[^\n]*\b" + name + r"[{}]*;", scene_header)[0] for name in state_names)
@@ -137,7 +137,7 @@ void checkRearCamera() {
     camera.FollowPlayer(focus,0,false,angle,0,{},true);
     assert(near(camera.GetPosition().z,focus.z+d) && near(camera.GetPosition().y,focus.y+h));
 
-    // The closer rotated wall wins even when a farther wall appears first.
+    // 遠い壁が先に並んでいても、近い回転した壁を優先する。
     const std::array<CameraWall,2> walls{{
         {{focus.x,focus.y+h/2,focus.z+d*.7f},0,100,h,2},
         {{focus.x,focus.y+h/2,focus.z+d*.3f},PI*.5f,2,h,100},
@@ -150,20 +150,20 @@ void checkRearCamera() {
     camera.FollowPlayer(focus,0,false,angle,0,reversed, true);
     assert(near(camera.GetPosition().z,pushed.z));
 
-    // The wall may break this frame; it must stop blocking, with gradual recovery.
+    // このフレームで壁が壊れたら、遮蔽を解除し、カメラを徐々に復帰させる。
     camera.FollowPlayer(focus,0,false,angle,16667);
     assert(camera.GetPosition().z>pushed.z && camera.GetPosition().z<focus.z+d);
     for(int frame=0;frame<90;++frame)camera.FollowPlayer(focus,0,false,angle,16667);
     assert(camera.GetPosition().z>focus.z+d*.99f);
 
-    // Low and empty walls do not obstruct a boom that passes above them.
+    // 低い壁と空の壁の枠は、その上を通るカメラを遮らない。
     const std::array<CameraWall,2> lowWalls{{
         {{focus.x,focus.y+h*.05f,focus.z+d*.7f},0,100,h*.1f,2},
         {{focus.x,focus.y,focus.z+d*.1f},0,100,0,2},
     }};
     camera.FollowPlayer(focus,0,false,angle,0,lowWalls,true);
     assert(near(camera.GetPosition().z,focus.z+d));
-    // Even with the target inside intersecting wall volumes, never put the eye inside.
+    // 対象が交差する複数の壁の内側にいても、カメラを壁の中に配置しない。
     const std::array<CameraWall,2> overlapping{{
         {{focus.x,focus.y,focus.z},0,100,h,d*.2f},
         {{focus.x,focus.y,focus.z+d*.12f},0,100,h,d*.2f},
@@ -175,7 +175,7 @@ void checkRearCamera() {
     camera.FollowPlayer(focus,0,false,angle,0,sealed);
     assert(camera.GetPosition().y>focus.y+h*2);
 
-    // Translation alone does not rotate the camera, and a new turn is eased.
+    // 平行移動だけではカメラを回転せず、新しい向きへの回転を滑らかにする。
     camera.FollowPlayer(focus,0,false,angle,0,{},true);
     const Vector3 moved=focus+Vector3(d*.75f,0,0);
     camera.FollowPlayer(moved,0,false,angle,16667);
@@ -197,20 +197,20 @@ void checkRearCamera() {
     };
     assert(near(turnAfterHalfSecond(15),turnAfterHalfSecond(30)));
 
-    // Switching from top-down chooses the actual rear direction before testing walls.
+    // 見下ろし視点から切り替えると、壁の判定前に実際の背面方向を選ぶ。
     camera.FollowPlayer(focus,0,true,angle,16667,sealed);
     const auto topDown=focus+camera.calculateTopDownOffset(angle);
     assert(near(camera.GetPosition().y,topDown.y) && near(camera.GetPosition().z,topDown.z));
     camera.FollowPlayer(focus,0,false,angle,16667,walls);
     assert(near(camera.GetPosition().z,pushed.z));
 
-    // Changing the rear height updates a live view without bypassing wall clearance.
+    // 背面視点の高さを変えると、壁との間隔を保ちながら視点を更新する。
     const float rearHeight=h*1.25f;
     camera.SetFollowHeight(rearHeight);
     camera.FollowPlayer(focus,0,false,angle,16667,walls);
     assert(camera.GetPosition().y>pushed.y && near(camera.GetPosition().z,pushed.z));
 
-    // A floor restart and view switches keep both heights; overhead tilt stays the same.
+    // 階のやり直しや視点の切り替えでも両方の高さを保持し、見下ろし視点の傾きを変えない。
     const float overheadHeight=settings.topDownHeight+100;
     camera.SetTopDownHeight(overheadHeight);
     camera.Init();
@@ -250,7 +250,7 @@ int main() {
     const float expectedHeight = topDown ? cameraSettings.topDownHeight : cameraSettings.followHeight;
     assert(near(camera.GetPosition().y, base.y + expectedHeight));
     assert(near(camera.GetLookat().z, base.z));
-    assert(near(camera.GetViewMatrix().second, camera.GetPosition().y)); // Initialized before Draw.
+    assert(near(camera.GetViewMatrix().second, camera.GetPosition().y)); // 描画前に初期化されている。
     topDown = !topDown;
     camera.FollowPlayer(base, PI * 0.5f, topDown, angle, 16667);
     assert(near(camera.GetPosition().y, base.y + (topDown ? cameraSettings.topDownHeight : cameraSettings.followHeight)));

@@ -1,8 +1,8 @@
-"""Compile actual wall/puzzle draw paths with a recording renderer.
+"""描画を記録し、実際の壁と仕掛けの描画処理をコンパイルする。
 
-Check that spotlight depth includes actors and excludes scenery. Shared model
-paths still follow state changes and preserve the depth shader/rasterizer.
-Pixel filtering/projection is exercised separately on Direct3D WARP.
+スポットライトの深度描画にキャラクターを含め、背景を含めないことを確認する。
+共通のモデル描画が状態の変化に追従し、深度シェーダーとラスタライザーを維持する。
+ピクセルのフィルタリングと投影は、Direct3D WARPで別途確認する。
 """
 from pathlib import Path
 import math
@@ -23,16 +23,16 @@ def block(marker):
     return source[start:end]
 
 
-# Spotlight shadows belong to actors; walls, shutters, bridges and raised
-# floors still receive illumination without blocking the local light.
+# スポットライトの影を落とすのはキャラクターのみとし、壁、シャッター、橋、
+# 高台の床は局所光を遮らず、照明だけを受ける。
 spot_pass = block("if (*m_spotReady)")
 for call in ("m_playerModel.draw(", "forEachStaticShadowCaster(", "DrawGeometryOnly()"):
     assert call in spot_pass, f"Spotlight is missing {call}"
 for call in ("drawStageWalls(", "drawStagePuzzles(", "drawRaisedGeometryOnly("):
     assert call not in spot_pass, f"Scenery must not cast spotlight shadows: {call}"
 
-# The shutter uses a closed textured cube, rather than a plane through the
-# middle of a thick collider. Check every face, including the side walls.
+# シャッターには、厚い当たり判定の中央の板ではなく、閉じたテクスチャ付きの立方体を使う。
+# 側面を含むすべての面を確認する。
 shutter = root / "assets/model/kenney-factory/shutter-wall.obj"
 vertices, faces, texcoords = [], [], []
 for line in shutter.read_text(encoding="utf-8").splitlines():
@@ -79,7 +79,7 @@ struct Vector3 {
     Vector3 operator*(float k) const { return {x*k,y*k,z*k}; }
     float Dot(Vector3 b) const { return x*b.x+y*b.y+z*b.z; }
 };
-// Record the exact transform recipe passed to Renderer, including model pivots.
+// モデルの支点を含め、Rendererに渡す正確な変換手順を記録する。
 struct Matrix4x4 {
     std::vector<float> recipe;
     static Matrix4x4 CreateTranslation(Vector3 p) { return {{p.x,p.y,p.z}}; }
@@ -177,7 +177,7 @@ int main() {
         scene.m_walls[i]->pose.pos={float(i*100),20,0};
         scene.m_walls[i]->pose.rot.y=PI/3;
     }
-    scene.m_walls[4]->width=240; // Three rock sections with the same facing in both passes.
+    scene.m_walls[4]->width=240; // 両方の描画パスで、3区間の岩の向きを揃える。
     scene.m_walls[5]->width=0;
     scene.m_stageSettings.pressureGates.push_back({1});
     scene.m_stageSettings.raisedFloorAreas.push_back({{300,20,0},60,20,40});
@@ -189,7 +189,7 @@ int main() {
     auto frame=[&](bool depth) {
         draws.clear(); stateChanges=0;
         scene.drawStageWalls(depth); scene.drawStagePuzzles(depth);
-        if (depth) assert(stateChanges==0); // Do not replace the depth shader/rasterizer.
+        if (depth) assert(stateChanges==0); // 深度シェーダーとラスタライザーを置き換えない。
         else assert(stateChanges>0);
         return draws;
     };
@@ -203,7 +203,7 @@ int main() {
         return shadow;
     };
     const auto initial=sameGeometry();
-    assert(initial.size()==15); // 2 fixed, 1 shutter, 3 rocks, 8 boards, 1 switch.
+    assert(initial.size()==15); // 固定壁2個、シャッター1個、岩3区間、板8枚、スイッチ1個。
     scene.m_breakableWallHealth[0]=0;
     const auto broken=sameGeometry();
     assert(broken.size()==initial.size()-3);
@@ -216,7 +216,7 @@ int main() {
     scene.m_followerCarStates[0].carryingBoardPuzzleIndex=-1;
     scene.m_bridgeDeliveredBoards={8}; scene.m_bridgeReservedBoards={0};
     const auto built=sameGeometry();
-    assert(built.size()==carried.size()); // All boards now form the bridge, none in transit.
+    assert(built.size()==carried.size()); // すべての板が橋に設置され、運搬中の板はない。
     for (size_t i=3;i<built.size()-1;++i) assert(built[i].world[4]==0.8f);
 }
 '''

@@ -3,9 +3,9 @@
 #include <array>
 #include <cassert>
 
-// The drawing uses twenty 50-unit cells per axis, from -500 to +500.
-// # fixed wall, G floor, H raised floor, P numbered board pile,
-// B unfinished bridge, S breakable wall, T pressure gate or switch, . abyss.
+// 図の各軸を50単位の20マスに分け、-500から+500の範囲を表す。
+// #：固定壁、G：床、H：高台、P：番号付きの板置き場、
+// B：未完成の橋、S：壊せる壁、T：感圧ゲートまたはスイッチ、.：奈落。
 namespace stage6_layout
 {
     constexpr int CELL_COUNT = 20;
@@ -47,7 +47,7 @@ namespace stage6_layout
         int row, col, height, width;
     };
 
-    // Merge equal cells into exact collision rectangles, as in Stage 0.
+    // ステージ0と同様に、同じ種類のマスを正確な長方形の当たり判定にまとめる。
     template<typename F>
     void forEachTileRectangle(char material, F&& callback)
     {
@@ -135,12 +135,12 @@ Stage6::Stage6()
               tileCenter(14, 3), tileCenter(14, 4) }, 4 },
         { 2, tileCenter(3, 4), tileCenter(4, 4),
             { tileCenter(5, 4), tileCenter(5, 3) }, 4 },
-        // Couriers remain on the northern island until this bridge is complete.
+        // この橋が完成するまで、運搬車は北側の島に留まる。
         { 3, tileCenter(1, 15), Vector3(100.0f, 0.0f, -420.0f),
             { tileCenter(2, 11), tileCenter(2, 12) }, 4 }
     };
 
-    // Pressure gates occupy the first two interior wall slots.
+    // 感圧ゲートには、内部固定壁の先頭2枠を使用する。
     m_settings.fixedWalls = {
         { Vector3(0.0f, 0.0f, 275.0f), 0.0f,
             100.0f, FIXED_WALL_HEIGHT, CELL_SIZE },

@@ -1,5 +1,5 @@
 ﻿//-----------------------------------------------------------------------------
-// Includes
+// インクルード
 //-----------------------------------------------------------------------------
 #include <Windows.h>
 #include <cstdint>
@@ -9,13 +9,13 @@
 #include "system/imgui/imgui.h"
 
 //-----------------------------------------------------------------------------
-// Constant Values.
+// 定数
 //-----------------------------------------------------------------------------
 constexpr auto ClassName = TEXT("2026 GM31 ひな形");        //!< ウィンドウクラス名.
 constexpr auto WindowName = TEXT("2026 GM31 ひな形");        //!< ウィンドウ名.
 
 //-----------------------------------------------------------------------------
-// Class Static
+// クラスの静的メンバー
 //-----------------------------------------------------------------------------
 HINSTANCE  Application::m_hInst;        //!< インスタンスハンドルです.
 HWND       Application::m_hWnd;         //!< ウィンドウハンドルです.
@@ -30,7 +30,7 @@ WINDOWPLACEMENT Application::m_windowedPlacement{sizeof(WINDOWPLACEMENT)};
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 ///////////////////////////////////////////////////////////////////////////////
-// Application class
+// アプリケーションクラス
 ///////////////////////////////////////////////////////////////////////////////
 
 /**
@@ -321,7 +321,7 @@ LRESULT CALLBACK Application::WndProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
     break;
 
     default:
-    { /* DO_NOTHING */ }
+    { /* 何もしない */ }
     break;
     }
 

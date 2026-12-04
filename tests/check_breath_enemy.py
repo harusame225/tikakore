@@ -1,4 +1,4 @@
-"""Compile real breath/flee logic, including swept water and randomized wall bounces."""
+"""移動区間の水判定とランダムな壁反射を含む、実際の放水と逃走の処理をコンパイルする。"""
 from pathlib import Path
 import ast
 import math
@@ -16,8 +16,8 @@ update=scene[scene.index('void WallScene::update('):scene.index('size_t WallScen
 for pause in ('if (updatePauseMenu())', 'if (m_floorIntro.isActive())', 'if (m_exitConfirmationOpen)'):
     assert update.index(pause)<update.index('advanceFollowerEscapeTimers(deltatime);')
 assert update.index('advanceFollowerEscapeTimers(deltatime);')<update.index('breathEnemy->updateBreath(')
-# WallScene builds every car's collision sphere from car000.x, then applies its scale.
-# Use those mesh bounds here instead of invented enemy/follower heights.
+# WallSceneは、すべての車の境界球をcar000.xから作り、その後に倍率を適用する。
+# このテストでも、敵やフォロワーの高さを仮定せず、同じメッシュの範囲を使う。
 mesh=(root/'assets/model/car000.x').read_text()
 start=re.search(r'\nMesh\s*\{\s*(\d+);',mesh)
 vertices=[tuple(map(float,row)) for row in re.findall(
@@ -59,7 +59,7 @@ void water() {
     assert(e.movementDistance(16667)==enemy::getChaseMoveDistance(16667));
     assert(e.attackSpinDurationMicroseconds()==0 && std::string(e.meshId())=="car_white.x");
     assert(BreathEnemy::getFollowerDeathDelayMicroseconds()>0);
-    assert(e.selectFollowerTarget(-2,{}, {})==-2); // No fallback to the player.
+    assert(e.selectFollowerTarget(-2,{}, {})==-2); // プレイヤーを代わりの対象にしない。
     assert(e.selectFollowerTarget(-2,{},targets)==-2);
     assert(e.updateBreath(2000000,own,targets,{}).empty() && e.phase()==Phase::Seeking);
     face(e);
@@ -86,18 +86,18 @@ void water() {
     assert(e.phase()==Phase::Seeking && count(e)==0);
     e.updateBreath(0,own,targets,{});e.updateBreath(1200000,own,targets,{});
     assert(count(e)>0);e.onDefeated();assert(count(e)==0 && e.phase()==Phase::Seeking);
-    // Walls prevent attack acquisition; a new wall also stops water already in flight.
+    // 壁で攻撃対象の検知を遮り、新しくできた壁で飛行中の水も止める。
     const std::vector<Wall> walls{{{30,0},0,2,100,100,false}};
     e.init();face(e);assert(e.updateBreath(3000000,own,targets,walls).empty());
     assert(e.phase()==Phase::Seeking && count(e)==0);
     e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
     assert(e.updateBreath(600000,own,targets,walls).empty());
     for(const auto& p:e.waterParticles()) if(p.active) assert(p.position.x<30);
-    // A distant or elevated car outside the real water path is not touched.
+    // 実際の水の経路から外れた遠くの車や高い位置の車には当たらない。
     e.init();face(e);e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
     const std::vector<EnemyFollowerTarget> elsewhere{{0,{{200,3,0},4}}, {1,{{50,100,0},4}}};
     assert(e.updateBreath(1200000,own,elsewhere,{}).empty());
-    // Swept tests work at 5 fps, without tunnelling through a small target.
+    // 毎秒5フレームでも移動区間の判定で、小さな対象をすり抜けない。
     e.init();face(e);e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
     bool touched=false;
     for(int i=0;i<6;++i) touched=touched || !e.updateBreath(200000,own,targets,{}).empty();
@@ -106,7 +106,7 @@ void water() {
 }
 void horizontalWater() {
     const Sphere own{{30,9,-20},10};
-    // Different mesh heights must not tilt the stream, even with overlapping XZ centers.
+    // XZ平面の中心が重なっていても、メッシュの高さの違いで水流が傾かない。
     for (float distance : {0.0f, .00005f, 12.0f, 40.0f, 110.0f}) {
         for (float height : {0.0f, 3.0f, 9.0f, 20.0f}) {
             for (const Point direction : {Point{1,0}, Point{-1,0}, Point{0,1}, Point{0,-1}, Point{.6f,.8f}}) {
@@ -122,7 +122,7 @@ void horizontalWater() {
                     assert(std::isfinite(p.position.x) && std::isfinite(p.position.z));
                     assert(near(p.position.y,emissionY(e)) && p.velocity.y==0.0f);
                     assert(near(std::hypot(p.velocity.x,p.velocity.z),BreathEnemy::getBreathSettings().particleSpeed));
-                    // Only the configured horizontal spread may change the direction.
+                    // 方向を変化させるのは、設定した水平方向の広がりだけとする。
                     assert((p.velocity.x*aim.x+p.velocity.z*aim.z) /
                         BreathEnemy::getBreathSettings().particleSpeed >=
                         std::cos(BreathEnemy::getBreathSettings().spreadRadians)-.0001f);
@@ -130,7 +130,7 @@ void horizontalWater() {
             }
         }
     }
-    // A lower grounded follower is still touched at close, medium and long distances.
+    // 低い位置に接地したフォロワーにも、近距離・中距離・遠距離で当たる。
     for (float distance : {12.0f, 40.0f, 110.0f}) {
         BreathEnemy e(nullptr);e.init();face(e);
         const std::vector<EnemyFollowerTarget> targets{{7,{{own.center.x+distance,3,own.center.z},4}}};
@@ -172,8 +172,8 @@ void patrolBetweenAttacks() {
 void groundedFollowerWater() {
     MODEL_SPHERE
     const float followerScale=FollowerCar::getSettings().followerScale;
-    // The actual 2.0-scale enemy must reach the much smaller 0.4-scale follower.
-    // Also check that emission height follows terrain/vehicle Y, not world Y=2.
+    // 実際の倍率2.0の敵から、小さい倍率0.4のフォロワーに水が届くことを確認する。
+    // 発射高さがワールド座標のY=2に固定されず、地形と車体のY座標に追従することも確認する。
     for (float ground : {0.0f, 30.0f, -15.0f}) {
         for (float distance : {26.0f, 60.0f, 110.0f}) {
             BreathEnemy e(nullptr);e.init();
@@ -193,7 +193,7 @@ void groundedFollowerWater() {
                 }
             }
             assert(touched);
-            // The same grounded follower remains protected by a wall.
+            // 同じ接地中のフォロワーが、壁で保護されることを確認する。
             e.init();e.setSRT(pose);
             const std::vector<Wall> walls{{{pose.pos.x+(own.radius+distance)*.5f,pose.pos.z},0,1,100,100,false}};
             e.updateBreath(0,own,targets,{});e.updateBreath(1000000,own,targets,{});
@@ -213,7 +213,7 @@ void fleeing() {
     move=FollowerEscape::advance({-20,0},{1,0},100,2,wall,random);
     assert(move.bounced && move.position.x< -2.5f && move.direction.x<0);
     assert(TransportNavigation::isClear(move.position,move.position,2,wall));
-    // Start touching/overlapping a wall as an attached car may do.
+    // 接続車と同様に、壁に触れたり重なったりした状態から始める。
     for(float x:{-2.5f,-2.49f,0.0f,2.49f,2.5f}) {
         move=FollowerEscape::advance({x,0},{1,0},4,2,wall,random);
         assert(TransportNavigation::isClear(move.position,move.position,2,wall));
@@ -232,7 +232,7 @@ void fleeing() {
         }
         assert(bounces>5);
     }
-    // Diagonal walls use their rotated normal; the speed/distance stays bounded.
+    // 斜めの壁では回転後の法線を使い、速度と移動距離を制限内に保つ。
     const std::vector<Wall> diagonal{{{0,0},.7f,2,200}};
     move=FollowerEscape::advance({-70,0},{1,0},100,2,diagonal,random);
     assert(move.bounced && TransportNavigation::isClear(move.position,move.position,2,diagonal));

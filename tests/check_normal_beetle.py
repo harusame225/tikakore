@@ -1,4 +1,4 @@
-"""Validate the lite normal enemy asset, matching size, materials and forward axis."""
+"""軽量版の通常敵モデルの大きさ、材質、正面方向を検証する。"""
 from pathlib import Path
 import math
 import re

@@ -1,4 +1,4 @@
-"""Compile the actual scene manager, title and result scenes with render/input stubs."""
+"""描画と入力のスタブを使い、実際のシーン管理、タイトル、リザルトをコンパイルする。"""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -433,7 +433,7 @@ int crossingRoute(Vector2 position, Vector2 movement) {
         const int side = route % 2;
         const auto entry = atResolution(lines[route / 2][side]);
         const auto delta = atResolution(lines[route / 2][1 - side]) - entry;
-        // Two tenths of a second advances one tenth of the visible route.
+        // 0.2秒で、表示されている経路の10分の1を進む。
         if (!near(movement.x * 10.0f, delta.x) || !near(movement.y * 10.0f, delta.y)) continue;
         const float fraction = (position.x - entry.x) / delta.x;
         assert(fraction > 0.0f && fraction < 1.0f);
@@ -542,7 +542,7 @@ int main() {
     assert(dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene()) && DirectWrite::hovered.empty());
     ImGui::GetIO().WantCaptureMouse = false;
     frame(false, 640, 536, true);
-    assert(dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene())); // An already held button cannot start.
+    assert(dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene())); // すでに押し続けているボタンでは、開始できない。
 
     ImGui::GetIO().WantCaptureKeyboard = true;
     frame(true);
@@ -551,7 +551,7 @@ int main() {
     ImGui::GetIO().WantCaptureKeyboard = false;
     frame(false);
 
-    // Without a draw, loading must not enter gameplay even if another update arrives.
+    // 描画していない場合は、更新が再度来ても読み込み画面からゲームへ進まない。
     setInput(true, 0, 0, false);
     SceneManager::Update(1000000);
     setInput(true, 0, 0, false);

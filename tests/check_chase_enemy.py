@@ -1,8 +1,8 @@
-"""Compile ChaseEnemy and real scene lifecycle methods with small engine stubs.
+"""小さなエンジン用スタブを使い、ChaseEnemyと実際のシーンの初期化・終了処理をコンパイルする。
 
-Covers pursuit, swept contacts, stable follower slots, transport after casualties,
-reward growth and reset. DirectX rendering and the Windows build are not covered.
-Run with ASAN_OPTIONS=detect_leaks=0 where /proc is unavailable.
+追跡、移動区間の接触、フォロワーの枠の安定性、被害後の運搬、報酬による
+台数増加、初期化を確認する。DirectX描画とWindowsでのビルドは対象外。
+/procを利用できない場合は、ASAN_OPTIONS=detect_leaks=0を指定する。
 """
 from pathlib import Path
 import re
@@ -95,7 +95,7 @@ harness = r'''
 #include "system/DeliveryRewardNotice.h"
 LIGHTING_CODE
 ENEMY_CODE
-// Only the legacy render/update vtable entries are stubbed; pursuit uses the real class.
+// 従来の描画と更新の仮想関数だけをスタブ化し、追跡には実際のクラスを使う。
 void enemy::update(uint64_t) {}
 void enemy::draw(uint64_t) {}
 void enemy::dispose() {}
@@ -150,11 +150,11 @@ void pursuit() {
     }
     const float before = chase.getSRT().pos.x;
     chase.chasePlayer(16, transformBSphere(local, chase.getSRT()), {{-1000,0,0},11}, {});
-    assert(chase.getSRT().pos.x < before); // Always follows the current player position.
+    assert(chase.getSRT().pos.x < before); // 常に現在のプレイヤーの位置を追う。
     chase.init();
     assert(near(chase.getSRT().pos.x, 0) && near(chase.getVel().x, 0));
 
-    // Actual map: the enlarged body can pursue home with gates closed or open.
+    // 実際のマップで、拡大した車体がゲートの開閉にかかわらず拠点まで追跡できることを確認する。
     for (const auto& walls : {mapWalls, mapClosedWalls})
     for (const auto& spawn : ChaseEnemy::getSpawnPositions()) {
         chase.init();
@@ -192,13 +192,13 @@ void playerPriority() {
     scene.m_followerCarStates[4].attachedBreakableWallSlot=0;
     scene.m_followerCarStates[5].carryingBoardPuzzleIndex=0;
 
-    // A distant player outranks nearby waiting, attached and board-carrying cars.
+    // 待機中、接続中、板を運搬中の車が近くにいても、遠くのプレイヤーを優先する。
     for(int frame=0;frame<5;++frame) {
         const auto before=chase.getSRT().pos;
         scene.advanceChase(16,{});
         assert(chase.getSRT().pos.x>before.x && near(chase.getSRT().pos.z,0));
     }
-    // Changes to follower states and positions cannot redirect pursuit.
+    // フォロワーの状態や位置が変わっても、追跡先は変えない。
     scene.m_followerCarStates[1].isWaitingForRecall=false;
     scene.m_followerCarStates[2].attachedCollectibleIndex=-1;
     scene.m_followerCarStates[2].isWaitingForRecall=true;
@@ -214,7 +214,7 @@ void playerPriority() {
     scene.advanceChase(16,{});
     assert(chase.getSRT().pos.x<beforeTurn.x && near(chase.getSRT().pos.z,0));
 
-    // A wall-blocked player remains the destination despite an unobstructed waiting car.
+    // 待機車が壁に遮られていなくても、壁の向こうのプレイヤーを引き続き追う。
     WallScene blocked;blocked.resetFollowers();blocked.resetChaseEnemies();
     auto& routed=*blocked.m_chaseEnemies[0];routed.init();
     playerPose=blocked.m_player->getSRT();playerPose.pos={300,0,0};
@@ -235,7 +235,7 @@ void playerPriority() {
     assert(routed.getSRT().pos.x>0);
     assert(blocked.m_followerCars[0]);
 
-    // Cars on the route to the player are still removed on incidental contact.
+    // プレイヤーへの経路上の車は、偶然接触した場合でも削除する。
     for(const bool attached:{false,true})
     for(const bool nearWall:{false,true}) {
         WallScene contactScene;contactScene.resetFollowers();contactScene.resetChaseEnemies();
@@ -258,7 +258,7 @@ void playerPriority() {
         assert(contactChase.getSRT().pos.x>0 && contactChase.getSRT().pos.x<100);
     }
 
-    // Multiple chases retain safe follower removal while each pursues the player.
+    // 複数のチェイス敵がそれぞれプレイヤーを追う場合も、フォロワーの削除を安全に行う。
     WallScene multiple;multiple.resetFollowers();multiple.resetChaseEnemies();
     multiple.m_chaseEnemies[0]->init();
     playerPose=multiple.m_player->getSRT();playerPose.pos={1000,0,0};
@@ -285,7 +285,7 @@ void contacts() {
     assert(ChaseEnemy::touchesFollower({{4,0,0},1}, {{4,0,0},1}, target, {}));
     assert(!ChaseEnemy::touchesFollower({{4.1f,0,0},1}, {{4.1f,0,0},1}, target, {}));
     assert(!ChaseEnemy::touchesFollower({{0,0,-2},2}, {{0,0,-2},2}, {{0,0,2},2},
-        {{{0,0},0,100,1}})); // Contact cannot eat through a wall.
+        {{{0,0},0,100,1}})); // 壁越しの接触では、車を消滅させない。
 }
 
 void rangedAttacks() {
@@ -297,7 +297,7 @@ void rangedAttacks() {
     const std::vector<EnemyFollowerTarget> targets{{3,{{range-2,0,0},1}},
         {4,{{range-5,0,0},1}}};
     assert(chase.updateFollowerAttack(interval-1,{},targets,{})==-1);
-    assert(chase.updateFollowerAttack(1,{},targets,{})==4); // Only the nearest car.
+    assert(chase.updateFollowerAttack(1,{},targets,{})==4); // 最も近い車1台だけを対象にする。
     assert(!chase.isAttackSpinning());
     assert(chase.updateFollowerAttack(0,{},targets,{})==-1);
     assert(chase.updateFollowerAttack(interval,{},{{3,targets[0].sphere}},{})==3);
@@ -305,16 +305,16 @@ void rangedAttacks() {
     assert(chase.updateFollowerAttack(interval,{},{{0,{{range+10,0,0},1}}},{})==-1);
     const std::vector<TransportNavigation::Wall> separatingWall{{{range*0.5f,0},0,2,100}};
     assert(chase.updateFollowerAttack(interval,{},targets,separatingWall)==-1);
-    assert(chase.updateFollowerAttack(interval-1,{},targets,{})==-1); // Blocked time does not charge.
+    assert(chase.updateFollowerAttack(interval-1,{},targets,{})==-1); // 壁に遮られている間は、攻撃の待ち時間を進めない。
     chase.init();
     assert(chase.updateFollowerAttack(interval-1,{},targets,{})==-1);
     while(chase.canTouchFollowers())chase.advanceCycle(1000000);
     for(int i=0;i<200 && !chase.canTouchFollowers();++i)chase.advanceCycle(100000);
     assert(chase.canTouchFollowers());
-    assert(chase.updateFollowerAttack(1,{},targets,{})==-1); // New appearance starts a fresh cooldown.
+    assert(chase.updateFollowerAttack(1,{},targets,{})==-1); // 再出現時に、攻撃の待ち時間を最初から計測する。
 
-    // Scene integration: the car is in a 50-wide pocket the enlarged body cannot enter.
-    // The unblocked attack ray reaches it; no contact removal or wall crossing is needed.
+    // シーンとの統合確認：拡大した車体が入れない、幅50のくぼみに車を置く。
+    // 壁に遮られない攻撃の線が届くため、接触による削除や壁の横断は不要。
     for(bool attached : {false,true}) {
         WallScene scene;scene.resetFollowers();scene.resetChaseEnemies();
         auto& edge=*scene.m_chaseEnemies[0];edge.init();
@@ -336,7 +336,7 @@ void rangedAttacks() {
         const auto end=transformBSphere(scene.m_carLocalSphere,edge.getSRT());
         assert(TransportNavigation::isClear({start.center.x,start.center.z},
             {end.center.x,end.center.z},end.radius,walls));
-        // Flight and hidden phases cannot attack, even with an in-range car.
+        // 範囲内に車がいても、飛行中と非表示中は攻撃できない。
         auto pose=scene.m_followerCars[1]->getSRT();pose.pos={0,0,60};scene.m_followerCars[1]->setSRT(pose);
         while(edge.canTouchFollowers())edge.advanceCycle(1000000);
         scene.advanceChase(1,walls);assert(scene.m_followerCars[1]);
@@ -355,7 +355,7 @@ void casualties() {
     scene.resetChaseEnemies();
     assert(!scene.m_chaseEnemies.empty());
     scene.resetChaseEnemies(1);
-    assert(scene.m_chaseEnemies.empty()); // Stage 1 never spawns a ChaseEnemy.
+    assert(scene.m_chaseEnemies.empty()); // ステージ1では、チェイス敵を生成しない。
     scene.resetChaseEnemies(3);
     assert(scene.m_chaseEnemies.size() == ChaseEnemy::getSpawnPositions().size());
     assert(scene.getLivingFollowerCount() == 20);
@@ -385,12 +385,12 @@ void casualties() {
     assert(!item.updateTransport({}, {-150,0,0}) && near(item.getSRT().pos.x,150));
     assert(item.tryAttachFollower(12) && item.isTransporting());
     scene.m_followerCarStates[12].attachedCollectibleIndex = 0;
-    scene.removeFollower(4); scene.removeFollower(10000); // Repeated/out-of-range removal is safe.
+    scene.removeFollower(4); scene.removeFollower(10000); // 重複した削除や範囲外の削除を安全に処理する。
     assert(scene.getLivingFollowerCount() == 18);
     assert(scene.m_deliveryRewardNotice.isFollowerLoss() && scene.m_deliveryRewardNotice.followers()==2);
     scene.spawnFollowerCars(3, {}, {}, true);
     assert(scene.getLivingFollowerCount() == 21 && scene.m_followerCars.size() == 23);
-    assert(!scene.m_followerCars[4] && !scene.m_followerCars[8]); // No stale ID reuse.
+    assert(!scene.m_followerCars[4] && !scene.m_followerCars[8]); // 古いIDを再利用しない。
     assert(scene.m_followerCars[11].get() == survivor);
 
     scene.resetFollowers();
@@ -402,7 +402,7 @@ void casualties() {
         SRT srt = scene.m_followerCars[i]->getSRT();
         srt.pos = {200 + static_cast<float>(i),0,0}; scene.m_followerCars[i]->setSRT(srt);
     }
-    // Following, waiting, thrown, and attached states all disappear on actual contact.
+    // 追従中、待機中、投擲中、接続中のいずれも、実際の接触で消滅する。
     for (int state = 0; state < 4; ++state) {
         auto& carState = scene.m_followerCarStates[state];
         carState.isWaitingForRecall = state == 1;
@@ -411,16 +411,16 @@ void casualties() {
         assert(scene.removeFollowerTouchingChaseEnemy(state, {{-80,0,0},4}, {{80,0,0},4}, {}));
     }
     assert(scene.getLivingFollowerCount() == 16 && scene.m_chaseEnemies.size() == 1);
-    // Enemy movement also consumes waiting cars; nearby survivors keep their identities.
+    // 敵の移動でも待機車が消滅し、近くの生存車は同じIDを維持する。
     auto& touched = scene.m_followerCars[7];
     auto srt = touched->getSRT(); srt.pos = {0,0,0}; touched->setSRT(srt);
     auto playerSrt = scene.m_player->getSRT(); playerSrt.pos = {1000,0,0}; scene.m_player->setSRT(playerSrt);
     scene.advanceChase(16, {});
     assert(!scene.m_followerCars[7] && scene.m_followerCars[9]);
-    assert(scene.m_chaseEnemies[0]->getSRT().pos.x > 0); // Following cars do not become pursuit targets.
+    assert(scene.m_chaseEnemies[0]->getSRT().pos.x > 0); // 追従中の車は、追跡対象にならない。
     for (size_t i = 0; i < scene.m_followerCars.size(); ++i) scene.removeFollower(i);
     assert(scene.getLivingFollowerCount() == 0);
-    scene.advanceChase(16, {}); // Still chases the player with no followers left.
+    scene.advanceChase(16, {}); // フォロワーが全滅しても、プレイヤーを追い続ける。
     scene.resetFollowers(); scene.resetChaseEnemies();
     assert(scene.getLivingFollowerCount() == 20);
     assert(near(scene.m_chaseEnemies[0]->getSRT().pos.z, ChaseEnemy::getSpawnPositions()[0].z));
@@ -462,7 +462,7 @@ void landingWarning() {
     const auto& settings=ChaseEnemy::getCycleSettings();
     const std::vector<Vector3> marks{{-100,0,0},{100,0,0},{0,0,100}};
     for(uint32_t seed:{42U,123U}) {
-        // Match the seeded phase durations to exercise exact microsecond boundaries.
+        // シードで決まる各段階の時間に合わせ、マイクロ秒単位の正確な境界を確認する。
         std::mt19937 expected(seed);
         const uint64_t chaseDuration=std::clamp<uint64_t>(
             settings.chaseSeconds[std::uniform_int_distribution<size_t>(
@@ -484,7 +484,7 @@ void landingWarning() {
         }));
         chase.advanceCycle(0);
         assert(chase.isLandingWarningVisible());
-        // Once announced, changing candidate positions cannot redirect this fall.
+        // 予告後に出現候補位置が変わっても、今回の落下先は変更しない。
         chase.setRespawnPositions({{900,0,900}});
         for(int halfSecond=0;halfSecond<6;++halfSecond) {
             const bool visible=halfSecond%2==0;
@@ -503,7 +503,7 @@ void landingWarning() {
         assert(chase.getPhase()==Phase::Chasing && !chase.hasLandingWarning());
         assert(!chase.isLandingWarningVisible());
 
-        // A large frame crossing the warning boundary matches many small frames.
+        // 予告の境界をまたぐ長い1フレームと、短い複数フレームの結果を一致させる。
         ChaseEnemy large(nullptr,seed),small(nullptr,seed);large.init();small.init();
         large.setRespawnPositions(marks);small.setRespawnPositions(marks);
         const uint64_t elapsed=beforeWarning+1234567;
@@ -565,11 +565,11 @@ void appearanceCycle() {
         }
         assert(chase.getPhase()==Phase::Chasing && chase.canTouchFollowers() && chase.groundOffset()==0);
         assert(!chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
-        chase.init();chase.setRespawnPositions(marks); // Also exercises floor/retry reset with a continuing RNG stream.
+        chase.init();chase.setRespawnPositions(marks); // 乱数列を継続したまま、階の移動とやり直しの初期化も確認する。
     }
     for(bool v:seenDuration)assert(v);
     for(bool v:seenSpawn)assert(v);
-    // Large deltas crossing phase boundaries match many small deltas, including spawn selection.
+    // 出現位置の選択も含め、段階をまたぐ長い更新時間と短い複数回の更新を一致させる。
     ChaseEnemy large(nullptr,123),small(nullptr,123);large.init();small.init();
     large.setRespawnPositions(marks);small.setRespawnPositions(marks);
     large.advanceCycle(73456789);
@@ -579,7 +579,7 @@ void appearanceCycle() {
     assert(large.getSRT().pos.x==small.getSRT().pos.x && large.getSRT().pos.z==small.getSRT().pos.z);
     assert(large.hasLandingWarning()==small.hasLandingWarning());
     assert(large.isLandingWarningVisible()==small.isLandingWarningVisible());
-    // The real scene must not consume followers during flight or across a teleport.
+    // 実際のシーンで、飛行中や瞬間移動の経路上のフォロワーを消滅させない。
     WallScene scene;scene.resetFollowers();scene.resetChaseEnemies();
     auto& enemy=*scene.m_chaseEnemies[0];enemy.init();enemy.setRespawnPositions({{200,0,0}});
     for(auto& car:scene.m_followerCars){auto srt=car->getSRT();srt.pos={100,0,0};car->setSRT(srt);}
@@ -589,7 +589,7 @@ void appearanceCycle() {
     assert(enemy.getPhase()==Phase::Hidden && scene.getLivingFollowerCount()==20);
     for(int i=0;i<120 && enemy.getPhase()!=Phase::Chasing;++i)scene.advanceChase(100000,{});
     assert(enemy.getPhase()==Phase::Chasing && scene.getLivingFollowerCount()==20);
-    assert(enemy.getSRT().pos.x>190); // A teleport must never sweep through x=100.
+    assert(enemy.getSRT().pos.x>190); // 瞬間移動でx=100を通過した扱いにしない。
 }
 
 void walking() {
@@ -600,7 +600,7 @@ void walking() {
     moving.chasePlayer(250000,transformBSphere(local,moving.getSRT()),target,{});
     assert(std::abs(moving.walkGait().swing())>0.001f);
     assert(idle.walkGait().swing()==0);
-    // A stationary target overlapping the actor causes no gait progress.
+    // 対象が重なった位置で静止している場合は、歩行を進めない。
     for(int i=0;i<120;++i){
         const auto sphere=transformBSphere(local,moving.getSRT());
         moving.chasePlayer(16667,sphere,sphere,{});
@@ -647,7 +647,7 @@ from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
 
 stage4 = (root / "scene/Stage4.cpp").read_text(encoding="utf-8-sig")
-# Real fixed-wall geometry; breakable gates have been opened for this route check.
+# 実際の固定壁の形状を使い、この経路確認では壊せるゲートを開いておく。
 settings = block(stage4, "const std::vector<FixedWallSettings>")
 map_walls = []
 for pos, yaw, width, height, depth in re.findall(r"Vector3\(([^)]+)\),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^,}]+)", settings):
@@ -676,7 +676,7 @@ assert draw.index("applySceneLighting(dim);") < draw.index("m_field->draw(deltat
 assert "chaseEnemy->isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US)" in draw
 assert "!m_floorIntro.isActive() &&" in draw
 
-# Project registration and the actual completion total must exclude the immortal enemy.
+# プロジェクトへの登録と実際の完了判定の総数から、不死の敵を除外する。
 for project in root.glob("*.vcxproj*"):
     tree = ET.parse(project)
     entries = [node.attrib.get("Include") for node in tree.iter()]

@@ -100,7 +100,7 @@ bool CTexture::Load(const std::string& filename)
 
 	D3D11_SUBRESOURCE_DATA subResource{};
 	subResource.pSysMem = pixels;
-	subResource.SysMemPitch = desc.Width * 4;			// RGBA = 4 bytes per pixel
+	subResource.SysMemPitch = desc.Width * 4;			// RGBAは1ピクセルあたり4バイト
 	subResource.SysMemSlicePitch = 0;
 
 	ID3D11Device* device = Renderer::GetDevice();
@@ -159,7 +159,7 @@ bool CTexture::LoadFromFemory(const unsigned char* Data,int len) {
 
 	D3D11_SUBRESOURCE_DATA subResource{};
 	subResource.pSysMem = pixels;
-	subResource.SysMemPitch = desc.Width * 4;			// RGBA = 4 bytes per pixel
+	subResource.SysMemPitch = desc.Width * 4;			// RGBAは1ピクセルあたり4バイト
 	subResource.SysMemSlicePitch = 0;
 
 	ID3D11Device* device = Renderer::GetDevice();

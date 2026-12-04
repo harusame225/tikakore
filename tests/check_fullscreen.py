@@ -1,6 +1,6 @@
-"""Exercise real fullscreen and coordinate code using recording Win32 adapters.
+"""記録用のWin32代替処理を使い、実際の全画面切り替えと座標処理を確認する。
 
-Native Windows/DXGI presentation still requires a Windows build.
+WindowsとDXGIによる実際の画面表示には、Windowsでのビルドが必要。
 """
 from pathlib import Path
 import subprocess

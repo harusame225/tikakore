@@ -2,7 +2,7 @@
 #include "../system/MoleWalk.h"
 #include "../system/transform.h"
 
-// Both the visible models and all shadow passes consume exactly these poses.
+// 通常描画とすべての影描画で、同じ姿勢を使用する。
 template<class Visit>
 void forEachMoleDrawPose(const SRT& root, const MoleWalk::Gait& gait, Visit&& visit)
 {

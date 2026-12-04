@@ -46,7 +46,7 @@ bool CShader::Create(std::string vs, std::string ps, std::string gs)
 
 	// ピクセルシェーダーを生成
 	if (ps.empty()) {
-		m_pPixelShader.Reset(); // Depth-only pass.
+		m_pPixelShader.Reset(); // 深度のみを描画するパス。
 	} else {
 		sts = CreatePixelShader(			// ピクセルシェーダーオブジェクトを生成
 			device,							// デバイスオブジェクト

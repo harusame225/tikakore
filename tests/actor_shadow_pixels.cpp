@@ -1,4 +1,4 @@
-// Exercise the game's shader pairs and cave atlas on Direct3D 11 without a display or GPU.
+// 画面やGPUを使わず、Direct3D 11で実際のシェーダーの組み合わせと洞窟のアトラスを確認する。
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include "../system/ActorShadows.h"
@@ -31,7 +31,7 @@ void Renderer::Init() {
     if (FAILED(hr)) throw std::runtime_error("create WARP device");
 }
 
-// HumanActor uses the engine's transposed world transform in vertex slot 0.
+// HumanActorは、頂点スロット0にエンジンの転置済みワールド変換行列を使用する。
 void Renderer::SetWorldMatrix(Matrix4x4* world) {
     ComPtr<ID3D11Buffer> buffer;
     m_DeviceContext->VSGetConstantBuffers(0, 1, &buffer);
@@ -39,8 +39,8 @@ void Renderer::SetWorldMatrix(Matrix4x4* world) {
     m_DeviceContext->UpdateSubresource(buffer.Get(), 0, nullptr, &transposed, 0, 0);
 }
 
-// Test importer for the supplied triangle-only grass OBJ. Production uses
-// Assimp; this preserves its handedness/UV conversion without linking that DLL.
+// 提供された三角形のみの草OBJを読み込むテスト用処理。製品側ではAssimpを使う。
+// そのDLLをリンクせず、同じ座標系とUVの変換を再現する。
 void CStaticMesh::Load(std::string filename, std::string) {
     if (filename != "assets/model/grass_small_lite.obj") throw std::runtime_error("unexpected grass asset");
     std::ifstream file(filename);
@@ -278,7 +278,7 @@ struct Warp {
 };
 
 void testFollowerAnt(Warp& renderer) {
-    // Read the shipped OBJ with the same handedness/UV conversion as Assimp.
+    // 同梱のOBJを、Assimpと同じ座標系とUVの変換で読み込む。
     std::ifstream file("assets/model/follower_ant.obj");
     expect(bool(file), "follower ant OBJ missing");
     std::vector<XMFLOAT3> positions, normals;
@@ -336,7 +336,7 @@ void testFollowerAnt(Warp& renderer) {
     light.ambient = {1,1,1,1};
     renderer.constants(4, light);
     Material antMaterial;
-    antMaterial.ambient = {1,1,1,1}; // Match the imported AntAtlas Ka/Kd material.
+    antMaterial.ambient = {1,1,1,1}; // 読み込んだAntAtlasの環境反射色と拡散反射色に合わせる。
     renderer.constants(3, antMaterial);
     renderer.constants(1, matrix(overheadView()));
     renderer.constants(2, matrix(XMMatrixOrthographicLH(14, 14, 1, 1000)));
@@ -389,7 +389,7 @@ void testFollowerAnt(Warp& renderer) {
         PlayerDepthShadow::unbindSpot();
         return result;
     };
-    // Keep the added light below saturation so the ant's occlusion is measurable.
+    // 蟻の遮光効果を測定できるよう、追加する光を飽和しない明るさに抑える。
     light.ambient = {0.1f,0.1f,0.1f,1};
     renderer.constants(4, light);
     const auto clean = shadowFrame(false), shaded = shadowFrame(true);
@@ -426,7 +426,7 @@ void testGrassBatch(Warp& renderer) {
         expect(visible>2,"a batched grass placement was lost");
     }
 
-    // Use the actual white flower OBJ/PNG and the same batching code as every scene.
+    // 実際の白い花のOBJとPNG、および全シーン共通の一括描画処理を使う。
     using Kind=GrassPlacement::Kind;
     GrassBatch mixed;
     renderer.constants(1,matrix(XMMatrixLookAtLH(XMVectorSet(0,35,45,1),
@@ -452,7 +452,7 @@ void testGrassBatch(Warp& renderer) {
         petals(grassOnly),petals(whiteOnly),petals(both));
     expect(petals(whiteOnly)>petals(grassOnly)+2,"white petals did not render with the white atlas");
     expect(petals(both)>2,"flower texture was lost in the mixed batch");
-    // Looking from +Z mirrors world X: the grass at x=-10 is on the right.
+    // +Z側から見るとワールドのX方向が反転し、x=-10の草が右側に見える。
     unsigned greenGrassHalf=0;
     for (unsigned row=0;row<size;++row) for (unsigned col=size/2;col<size;++col) {
         const auto& p=both[row*size+col];
@@ -483,7 +483,7 @@ void testStageOnePlayer(Warp& renderer) {
     renderer.constants(4, lighting);
     renderer.constants(2, matrix(XMMatrixOrthographicLH(110, 110, 1, 1000)));
 
-    // Use the gameplay mesh, animation clips, input layout and debug-menu default scale.
+    // ゲームで使うメッシュ、アニメーションクリップ、入力レイアウト、デバッグメニューの初期倍率を使う。
     HumanActor player;
     player.init();
     player.reset();
@@ -540,7 +540,7 @@ void testStageOnePlayer(Warp& renderer) {
     renderer.constants(2, matrix(XMMatrixOrthographicLH(1000, 1000, 1, 1000)));
     const auto playerOnly = frame(true);
     const auto all = frame(true, true);
-    // World-space centers of three separated meshes, projected from the same dome lamp.
+    // 離れた3つのメッシュのワールド座標の中心を、同じドームライトから投影する。
     for (float x : {-360.0f, -160.0f, 260.0f}) {
         const float t = (light.y + 0.2f) / (light.y - 12.0f);
         const auto col = UINT((0.5f + (light.x + t * (x - light.x)) / 1000.0f) * size);
@@ -636,8 +636,8 @@ void testPlayerSpot(Warp& renderer) {
                 caster.SetGPU();
                 renderer.gpu->IASetInputLayout(renderer.layout.Get());
                 renderer.constants(0, matrix(XMMatrixTranslation(x, 0, 0)));
-                // Separated model-sized silhouettes exercise the shared static-actor
-                // depth pass without requiring the asset import library.
+                // モデルと同程度の大きさの輪郭を離して配置し、共通の静的キャラクター用深度描画を確認する。
+                // モデル読み込みライブラリは使用しない。
                 for (int i = 0; i < actorCount; ++i) {
                     const float centerX = -24.0f + 24.0f * i;
                     renderer.quad((centerX - 4) / 500, (centerX + 4) / 500,
@@ -687,8 +687,8 @@ void testPlayerSpot(Warp& renderer) {
     expect(frame(0, 55, 0.9f, false) == empty, "cleared static actors left shadows");
     expect(threeActors[0] == empty[0], "static shadow escaped the spotlight");
 
-    // All four vertices of this surface lie outside the light. Its center must
-    // still brighten for the actor, puzzle-prop and wall material paths.
+    // この面の4頂点がすべて光の範囲外にあっても、その中心は明るくなる必要がある。
+    // キャラクター、仕掛け、壁の各マテリアルの描画で確認する。
     CShader actor;
     expect(actor.Create("shader/spotActorVS.hlsl", "shader/spotActorPS.hlsl"), "spotlit actor shaders");
     actor.SetGPU();
@@ -714,9 +714,9 @@ void testPlayerSpot(Warp& renderer) {
     checkReceiver(renderer.propsVS.Get(), renderer.propsPS.Get());
     checkReceiver(renderer.wallVS.Get(), renderer.rockPS.Get());
 
-    // Several independent non-player meshes must occlude the spotlight on
-    // floors, other actors (including the player), puzzle props and walls.
-    // This also checks that removing/moving geometry clears its old shadow.
+    // プレイヤー以外の複数の独立したメッシュが、スポットライトを遮ることを確認する。
+    // 床、ほかのキャラクター（プレイヤーを含む）、仕掛け、壁を受光面にする。
+    // 形状を削除または移動した後、元の位置の影が消えることも確認する。
     auto checkCasters = [&](ID3D11VertexShader* vertex, ID3D11PixelShader* pixel) {
         const auto unlit = renderer.draw(vertex, pixel);
         auto meshFrame = [&](unsigned mask, float firstOffset = 0.0f) {
@@ -740,7 +740,7 @@ void testPlayerSpot(Warp& renderer) {
         };
         const auto clean = meshFrame(0), all = meshFrame(7), firstOnly = meshFrame(1);
         for (unsigned i = 0; i < 3; ++i) {
-            // Project each mesh center from the actual spotlight lamp to y=-0.2.
+            // 各メッシュの中心を、実際のスポットライトからy=-0.2へ投影する。
             constexpr float t = 100.2f / 85.0f;
             const float x = -36 + ((float(i) - 1) * 22 + 36) * t;
             const float z = -30 + ((float(i) - 1) * 10 + 30) * t;
@@ -769,7 +769,7 @@ void testPlayerSpot(Warp& renderer) {
 }
 
 void testTitleGlyph(Warp& renderer) {
-    // DirectWrite uses the same swap-chain setup and bundled font as the title scene.
+    // DirectWriteには、タイトル画面と同じスワップチェーンの設定と同梱フォントを使う。
     HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, size, size,
         nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     expect(window != nullptr, "create hidden title window");

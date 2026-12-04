@@ -1,4 +1,4 @@
-"""Verify the uploaded GLB round trip, dimensions, grounding and facing."""
+"""アップロードしたGLBの変換前後の一致、大きさ、接地、正面方向を検証する。"""
 import importlib.util
 import math
 from pathlib import Path
@@ -38,8 +38,8 @@ assert math.isclose(high[2] - low[2], converter.car_length(assets / "car001.x"),
 assert abs(low[1]) < 1e-7
 assert abs(low[0] + high[0]) < 1e-6 and abs(low[2] + high[2]) < 1e-6
 assert all(abs(sum(c*c for c in n) - 1) < 1e-5 for n in normals)
-# Dark eye swatch: after OBJ/Assimp V conversion it remains in the head, which
-# must face the game's -Z forward direction rather than running backwards.
+# 目の暗色領域がOBJとAssimpによるV座標変換後も頭部に残ることを確認する。
+# 頭部をゲームの正面方向である-Zに向け、後ろ向きに走らないようにする。
 eyes = [vertices[i] for i,uv in enumerate(uvs) if uv == (0.25, 0.25)]
 assert eyes and sum(-p[2] for p in eyes) / len(eyes) < 0
 for face in faces:

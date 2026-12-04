@@ -26,8 +26,8 @@
 #include <d2d1helper.h>
 #include <utility>
 
-// Link libraries are intentionally NOT placed in this header.
-// Add these to the .cpp file or project linker settings:
+// リンクするライブラリは、このヘッダーには記述しない。
+// 次のライブラリを.cppファイル、またはプロジェクトのリンカー設定に追加する。
 //   d2d1.lib
 //   dwrite.lib
 
@@ -210,7 +210,7 @@ public:
 
     HRESULT GetAllFontFamilyName(IDWriteFontCollection* customFontCollection);
 
-    // Validates font files by trying to create IDWriteFontFile references.
+    // IDWriteFontFileの参照を作成できるか試し、フォントファイルを検証する。
     HRESULT LoadFontFiles(const std::vector<std::wstring>& fontPaths);
 
     void ResetText();
@@ -225,7 +225,7 @@ public:
     int     AddFont(const std::wstring& fontPath);
     void    SetFontByName(const std::wstring& familyName, FontData setting);
 
-    // Kept public for compatibility with the existing code.
+    // 既存コードとの互換性のため、公開メンバーのままにする。
     Microsoft::WRL::ComPtr<IDWriteFontCollection> fontCollection = nullptr;
 
 private:

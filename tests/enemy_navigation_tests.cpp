@@ -173,8 +173,8 @@ namespace
 		}
 		auto closedWalls = mapFixedWalls;
 		closedWalls.insert(closedWalls.end(), mapBreakableWalls.begin(), mapBreakableWalls.end());
-		// The revised right passage lets this enemy reach the base even
-		// while all gates are intact; exercise the detour around both wall ends.
+		// 修正した右側の通路では、ゲートがすべて残っていても敵が拠点へ到達できる。
+		// 両端の壁を回り込む経路を確認する。
 		const Point spawn{250.0f, 200.0f}; // 同じ右側通路の経路検証。
 		reaches(spawn, mapBase, 28.0f, 11.0f, closedWalls);
 		reaches({ -40.0f, -40.0f }, { 40.0f, 40.0f }, 5.0f, 2.0f,

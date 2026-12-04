@@ -1,4 +1,4 @@
-"""Real enemy behavior used by the headless C++ harnesses (rendering excluded)."""
+"""画面なしのC++テストで使う、実際の敵の動作処理（描画を除く）。"""
 from pathlib import Path
 
 def block(source, marker):

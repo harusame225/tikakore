@@ -1,4 +1,4 @@
-"""Verify imported rigid geometry and compile the actual gait/pose code."""
+"""読み込んだ剛体形状を検証し、実際の歩行と姿勢のコードをコンパイルする。"""
 from collections import Counter
 from pathlib import Path
 import math
@@ -38,7 +38,7 @@ def canonical_face(material, face, indices):
     return material, tuple((indices[v], tuple(round(x, 6) for x in original_uvs[t]),
                            tuple(round(x, 6) for x in original_normals[n])) for v, t, n in face)
 
-# Match by actual geometry, independent of importer vertex/material ordering.
+# 読み込み時の頂点や材質の順序に依存せず、実際の形状で照合する。
 canonical_positions = {tuple(p): i for i, p in enumerate(original)}
 original_ids = [canonical_positions[p] for p in original]
 expected = Counter(canonical_face(material, face, original_ids) for material, face in original_faces)
@@ -53,7 +53,7 @@ for filename, constants in parts:
         closest = min(range(len(original)), key=lambda i: sum((original[i][a]-restored[a])**2 for a in range(3)))
         assert max(abs(original[closest][a]-restored[a]) for a in range(3)) < 2e-7
         ids.append(original_ids[closest])
-    # Every exported normal and UV must survive splitting without modification.
+    # 分割後も、出力したすべての法線とUVが変更されずに保持されることを確認する。
     for material, face in faces:
         key = material, tuple((ids[v], tuple(round(c, 6) for c in uvs[t]),
                                tuple(round(c, 6) for c in normals[n])) for v, t, n in face)
@@ -62,12 +62,12 @@ for filename, constants in parts:
     triangle_count += len(faces)
     if filename.endswith("body.obj"):
         continue
-    # Check the real rotated triangles throughout the full allowed swing.
+    # 許可された振り幅の全範囲で、実際に回転した三角形を確認する。
     for step in range(-42, 43):
         angle = step / 100.0
         lift = max(0, -(y + min_y*math.cos(angle) - reach*abs(math.sin(angle))))
         for px, py, pz in vertices:
-            # Assimp flips Z before the DirectX X rotation.
+            # AssimpでZを反転した後、DirectXのX軸回転を適用する。
             height = y + lift + py*math.cos(angle) + pz*math.sin(angle)
             assert height >= -2e-7
 assert vertex_count == len(original) == 2657
@@ -102,7 +102,7 @@ int main(){
     assert(limbPose(3,gait).pitch<0 && limbPose(4,gait).pitch>0);
     assert(limbPose(0,gait).pitch==0);
     const auto prior=gait.swing();
-    gait.advance(0,100); // Repeated draws and paused frames must not advance gait.
+    gait.advance(0,100); // 繰り返しの描画とポーズ中のフレームでは、歩行を進めない。
     assert(gait.swing()==prior);
     gait.advance(16667,0);
     assert(gait.swing()>0 && gait.swing()<prior);
@@ -124,7 +124,7 @@ int main(){
     assert(other.swing()<-0.99f && gait.swing()>0.99f);
     other.advance(16667,std::numeric_limits<float>::quiet_NaN());
     assert(std::isfinite(other.swing()));
-    // Yaw rotates the joint about the actor, while pitch rotates only the limb.
+    // 水平回転は関節をキャラクターの周囲で回し、上下の回転は手足だけに適用する。
     SRT root;root.pos={100,50,200};root.scale={3,3,3};root.rot.y=TAU/4;
     int count=0;
     forEachMoleDrawPose(root,gait,[&](const char* id,const SRT& pose){

@@ -1,9 +1,9 @@
-"""Convert the provided static GLB to the game's textured OBJ format.
+"""提供された静的GLBを、ゲーム用のテクスチャ付きOBJ形式へ変換する。
 
-Usage: python3 tools/import_follower_ant.py path/to/yellow_ant_low.glb
-The original proportions are preserved; length matches car001.x, feet rest at
-Y=0 and the footprint is centered. Assimp converts source +Z forward to the
-game's -Z forward, and flips the exported OBJ V coordinates back on import.
+使い方：python3 tools/import_follower_ant.py path/to/yellow_ant_low.glb
+元の比率を維持し、car001.xと長さを揃え、足元をY=0、平面の中心を原点に置く。
+Assimpは元の正面+Zをゲームの正面-Zへ変換し、OBJに出力したV座標も
+読み込み時に再び反転する。
 """
 import argparse
 import hashlib
@@ -48,7 +48,7 @@ def car_length(path):
 
 def convert(source, reference, destination):
     doc, binary, digest = read_glb(source)
-    # This upload is a single static mesh with identity scene transforms.
+    # アップロードされたモデルは、シーン変換が単位変換の単一の静的メッシュ。
     assert len(doc["meshes"]) == 1 and not doc.get("skins") and not doc.get("animations")
     for node in doc["nodes"]:
         assert not any(k in node for k in ("matrix", "translation", "rotation", "scale"))

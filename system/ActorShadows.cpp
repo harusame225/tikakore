@@ -27,7 +27,7 @@ void ActorShadows::addModel(const char* id, const SRT& pose)
     if (found == m_bounds.end()) return;
     const auto& bounds = found->second;
     Vector3 feet = Vector3::Transform(bounds.feet, pose.GetMatrix());
-    feet.y = (std::max)(feet.y, pose.pos.y); // Gameplay places model origins on their support surface.
+    feet.y = (std::max)(feet.y, pose.pos.y); // ゲーム中のモデルの原点は、接地面に配置する。
     add(feet, bounds.halfWidth * std::abs(pose.scale.x),
         bounds.halfDepth * std::abs(pose.scale.z), pose.rot.y);
 }
@@ -35,7 +35,7 @@ void ActorShadows::addModel(const char* id, const SRT& pose)
 void ActorShadows::add(const Vector3& feet, float halfWidth, float halfDepth, float yaw)
 {
     if (halfWidth < 0.01f || halfDepth < 0.01f) return;
-    // Extend the penumbra past the model silhouette so it reads in the overhead view.
+    // 見下ろし視点でも影が分かるよう、半影をモデルの輪郭より外まで広げる。
     const float width = halfWidth * 1.45f, depth = halfDepth * 1.45f;
     const float size = (std::max)(width, depth);
     const float x = feet.x + size * 0.14f, z = feet.z + size * 0.10f;
@@ -54,7 +54,7 @@ void ActorShadows::add(const Vector3& feet, float halfWidth, float halfDepth, fl
 
 bool ActorShadows::bind()
 {
-    // Header, then one (offset,count) per cell, then pairs of float4 per footprint.
+    // ヘッダー、各セルの開始位置と件数、各接地形状を表すfloat4の組の順に格納する。
     m_upload.resize(1 + m_cells.size());
     m_upload[0] = Vector4(1.0f / CELL_SIZE, GRID_SIZE / 2, GRID_SIZE, 1);
     for (size_t i = 0; i < m_cells.size(); ++i)

@@ -3,7 +3,7 @@
 #include "renderer.h"
 #include <functional>
 
-// Shared stage actor depth map. The gameplay floor samples t4 and b8 after render().
+// ステージ内のキャラクターで共有する深度マップ。render()後にゲーム中の床がt4とb8を参照する。
 class PlayerDepthShadow
 {
 public:

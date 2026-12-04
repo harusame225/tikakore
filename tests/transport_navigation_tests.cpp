@@ -10,8 +10,8 @@ namespace
 {
 	constexpr float PI = 3.14159265358979323846f;
 
-	// Validate the actual circular footprint independently of the planner's
-	// expanded-rectangle segment test, including every part of a long step.
+	// 経路探索の拡張長方形による線分判定とは独立して、実際の円形の占有範囲を検証する。
+	// 長い移動区間の途中も含めて確認する。
 	bool footprintClear(Point point, float radius, const std::vector<Wall>& walls)
 	{
 		for (const auto& wall : walls)
@@ -75,7 +75,7 @@ int main()
         Route goal;
         assert(distance({},goal.nextMove(stage2Base,stage2Exit,12,.5f,closed))==0);
         walk(goal,stage2Base,stage2Exit,12,.5f,stage2FixedWalls);
-        // Only the central gate needs to be opened to reach the exit.
+        // 中央のゲートだけを開けば、出口へ到達できる。
         closed.erase(closed.begin()+stage2FixedWalls.size()+2);
         Route opened;walk(opened,stage2Base,stage2Exit,12,.5f,closed);
     }
@@ -109,32 +109,32 @@ int main()
         Route exit;
         for (int frame = 0; frame < 60; ++frame)
             assert(distance({}, exit.nextMove(stage1Base, stage1Exit, 12, 0.5f, closed)) == 0);
-        // Destroying the single gate invalidates the blocked route and opens the goal.
+        // ゲート1つを破壊すると、塞がれた経路が無効になり、ゴールへ到達できる。
         walk(exit, stage1Base, stage1Exit, 12, 0.5f, stage1FixedWalls);
     }
 	{
 		Route route;
 		walk(route, { 0, 0 }, { 120, 80 }, 25, 0.25f, {});
-		// The U opens away from home. Reaching home requires first moving back.
+		// U字の開口部は拠点と逆向きなので、拠点へ戻るには最初に後退する必要がある。
 		const std::vector<Wall> walls{
 			{ { -60, 15 }, PI * 0.5f, 130, 10 },
 			{ { 60, 15 }, PI * 0.5f, 130, 10 },
 			{ { 0, 80 }, 0, 120, 10 } };
 		const auto result = walk(route, { 0, 0 }, { 0, 200 }, 20, 0.5f, walls);
 		assert(result.smallestZ < -70);
-		// Even a large frame step cannot cut diagonally across a wall corner.
+		// 1フレームの移動量が大きくても、壁の角を斜めに横切らない。
 		route.reset();
 		walk(route, { 0, 0 }, { 0, 200 }, 20, 70.0f, walls);
 	}
 	{
-		// A 70-unit opening must pass the 50-unit-wide transport group.
+		// 幅70単位の開口部を、幅50単位の運搬グループが通過できる。
 		const std::vector<Wall> walls{
 			{ { -117.5f, 0 }, 0, 165, 20 }, { { 117.5f, 0 }, 0, 165, 20 } };
 		Route route;
 		walk(route, { -60, -150 }, { 60, 150 }, 25, 0.5f, walls);
 	}
 	{
-		// A changed wall layout and a larger carried object both invalidate a route.
+		// 壁の配置変更時と、より大きな収集物の運搬時のどちらも経路を無効にする。
 		Route route;
 		Point current{};
 		for (int i = 0; i < 30; ++i)
@@ -144,11 +144,11 @@ int main()
 		}
 		const std::vector<Wall> walls{ { { 110, 0 }, PI * 0.3f, 100, 2 } };
 		walk(route, current, { 200, 0 }, 20, 1, walls);
-		route.reset(); // Recall/drop and reconnect at another location.
+		route.reset(); // 呼び戻しや放棄の後、別の場所で再接続する。
 		walk(route, { 180, -100 }, { -100, -80 }, 12, 0.5f, walls);
 	}
 	{
-		// Initial carrier overlap is corrected gradually, without crossing a wall.
+		// 接続直後の運搬車の重なりを、壁を横切らずに徐々に解消する。
 		Route route;
 		const std::vector<Wall> walls{ { { 0, 0 }, 0, 400, 20 } };
 		Point current{ 0, 30 };
@@ -162,12 +162,12 @@ int main()
 		walk(route, current, { 0, 150 }, 25, 0.25f, walls);
 	}
 	{
-		// The 20x20 reference map: 31 solid blocks and twelve two-cell gates.
-		assert(mapFixedWalls.size() == 35); // Four perimeter walls + 31 blocks.
+		// 20×20の参照マップには、固定障害物31個と2マス分のゲート12個を配置する。
+		assert(mapFixedWalls.size() == 35); // 外周壁4枚と固定障害物31個。
 		assert(mapBreakableWalls.size() == 12);
 		assert(mapItems.size() == 7 && mapEnemies.size() == 5);
-		// Round up the current normal (24.59) and defeated-enemy (37.99)
-		// carrier radii, retaining clearance for the complete attached group.
+		// 現在の通常収集物（24.59）と倒した敵（37.99）の運搬半径を切り上げる。
+		// 接続車全体に必要な余裕を確保する。
 		for (float radius : { 25.0f, 40.0f })
 		{
 			for (Point start : mapItems)
@@ -181,14 +181,14 @@ int main()
 				walk(route, start, mapBase, radius, 0.5f, mapFixedWalls);
 			}
 		}
-		// After opening the walls, the player can reach the stage-3 exit from home.
+		// 壁を開通すると、拠点からステージ3の出口へ到達できる。
 		Route exitRoute;
 		walk(exitRoute, mapBase, mapExit, 12.0f, 0.5f, mapFixedWalls);
 		std::vector<Wall> closed = mapFixedWalls;
 		closed.insert(closed.end(), mapBreakableWalls.begin(), mapBreakableWalls.end());
 		for (float radius : { 25.0f, 40.0f })
 		{
-			// Upper pockets and the right middle area must wait for a gate.
+			// 上側のくぼみと右中央の領域は、ゲートが開くまで通れない。
 			const std::size_t gateForItem[]{ 0, 3, 2, 9 };
 			for (std::size_t item = 0; item < 4; ++item)
 			{
@@ -196,21 +196,21 @@ int main()
 				for (int frame = 0; frame < 60; ++frame)
 					assert(distance({}, blockedRoute.nextMove(
 						mapItems[item], mapBase, radius, 0.5f, closed)) == 0);
-				// Open just the relevant gate; the saved route resumes and all
-				// other gates remain collidable throughout the full journey.
+				// 関係するゲートだけを開くと、保存した経路を使った移動が再開する。
+				// 移動中も、ほかのすべてのゲートの当たり判定を維持する。
 				auto opened = closed;
 				opened.erase(opened.begin() + static_cast<std::ptrdiff_t>(
 					mapFixedWalls.size() + gateForItem[item]));
 				walk(blockedRoute, mapItems[item], mapBase, radius, 0.5f, opened);
 			}
-			// The three lower items have a longer route even with all gates intact.
+			// 下側の3個の収集物には、全ゲートが残っていても長い経路で到達できる。
 			for (std::size_t item = 4; item < mapItems.size(); ++item)
 			{
 				Route route;
 				walk(route, mapItems[item], mapBase, radius, 0.5f, closed);
 			}
-			// Each two-cell gate blocks its opening until destroyed, then the
-			// full carrier footprint passes without entering adjacent blocks.
+			// 2マス分の各ゲートは、破壊されるまで開口部を塞ぐ。
+			// 破壊後は隣の障害物に入らず、運搬グループ全体が通過できる。
 			for (std::size_t gate = 0; gate < mapBreakableWalls.size(); ++gate)
 			{
 				const auto& wall = mapBreakableWalls[gate];

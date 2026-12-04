@@ -51,7 +51,7 @@ CHumanSkeleton::SkinMatrices CHumanSkeleton::makeSkinMatrices(const Pose& pose) 
 }
 
 const std::array<SRT, CHumanSkeleton::JOINTCOUNT> CHumanSkeleton::s_DefaultJointSRT = { {
-        //  scale         rot             pos                 pivot
+        //  拡大率        回転            位置                支点
     { Vector3(1, 1, 1), Vector3(0, 0, 0), Vector3(0, 0, 0),   Vector3(0, 0, 0) }, // 0: ROOT
     { Vector3(1, 1, 1), Vector3(0, 0, 0), Vector3(0, 0, 0),   Vector3(0, 0, 0) }, // 1: HIP
     { Vector3(1, 1, 1), Vector3(0, 0, 0), Vector3(0, 10, 0),  Vector3(0, 0, 0) }, // 2: SPINE
