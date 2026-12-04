@@ -1539,6 +1539,11 @@ void WallScene::update(uint64_t deltatime)
     }
 	resolvedPlayerSrt.pos.y = m_field->GetHeight2(resolvedPlayerSrt.pos);
 	m_player->setSRT(resolvedPlayerSrt);
+	// 入力ではなく壁・床の解決後の実移動から、足元の砂煙を生成する。
+	m_dustParticles.Update(deltatime);
+	if (!m_player->isDead())
+		m_dustParticles.EmitTrail(m_player.get(), beforePlayerSrt.pos, resolvedPlayerSrt.pos,
+			HumanActor::bodyRadius() * m_playerModelScale, Dust::PLAYER, deltatime);
 
 
 	// 生存中の敵専用の経路探索用データ。運搬経路の状態とは共有しない。
@@ -1562,12 +1567,16 @@ void WallScene::update(uint64_t deltatime)
         chaseEnemy->setSRT(cycleSrt);
         // 再出現前後の地点を結んで接触判定しない。着地後の位置を移動の始点にする。
         if (!chaseEnemy->canTouchFollowers()) continue;
+		const Vector3 beforeChasePosition = chaseEnemy->getSRT().pos;
 		const auto beforeSphere = transformBSphere(m_carLocalSphere, chaseEnemy->getSRT());
 		chaseEnemy->chasePlayer(deltatime, beforeSphere, chasePlayerSphere, enemyNavigationWalls);
 		SRT chaseSrt = chaseEnemy->getSRT();
 		chaseSrt.pos.y = m_field->GetHeight2(chaseSrt.pos);
 		chaseEnemy->setSRT(chaseSrt);
 		const auto afterSphere = transformBSphere(m_carLocalSphere, chaseSrt);
+		// 地上追跡の移動だけで発生。上昇・非表示・落下や再出現地点を結ばない。
+		m_dustParticles.EmitTrail(chaseEnemy.get(), beforeChasePosition, chaseSrt.pos,
+			afterSphere.radius, Dust::MOLE, deltatime);
 		for (size_t followerIndex = 0; followerIndex < m_followerCars.size(); ++followerIndex)
 		{
 			if (!m_followerCars[followerIndex] || m_followerCarStates[followerIndex].isLaunchingReward()) continue;
@@ -3706,6 +3715,8 @@ void WallScene::draw(uint64_t deltatime)
     ActorShadows::unbind();
 
 	drawDebugOverlays();
+	// 不透明な床・壁・キャラクターを描いた後、深度を書かずに煙を合成する。
+	m_dustParticles.Draw(m_camera.GetViewMatrix());
 	// 半透明の当たり判定表示や壁より後に描き、火花を見えやすくする。
 	m_collisionParticles.Draw();
 
@@ -4803,6 +4814,7 @@ void WallScene::drawCollectionProgress()
 
 void WallScene::init()
 {
+	m_dustParticles.Init();
 	// 収集アイテムの必要台数を頭上へ表示するためのフォントを初期化する。
 	FontData collectibleFont;
 	collectibleFont.fontWeight = DWRITE_FONT_WEIGHT_BOLD;
@@ -5354,6 +5366,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	m_followerAvoidSides.clear();
 	m_playerWallCollisionStates.fill(0);
 	m_collisionParticles.Clear();
+	m_dustParticles.Clear();
 	m_isAimingThrow = false;
 	m_isRecallAiming = false;
 	m_aimedFollowerIndex = -1;

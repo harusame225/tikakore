@@ -206,6 +206,8 @@
     <ClInclude Include="system\CMeshRenderer.h" />
     <ClInclude Include="system\collision.h" />
     <ClInclude Include="system\CollisionParticleSystem.h" />
+    <ClInclude Include="system\DustParticles.h" />
+    <ClInclude Include="system\DustParticleSystem.h" />
     <ClInclude Include="system\commontypes.h" />
     <ClInclude Include="system\ConeDrawer.h" />
     <ClInclude Include="system\CPlane.h" />
@@ -300,6 +302,7 @@
     <ClCompile Include="system\CLineMesh.cpp" />
     <ClCompile Include="system\collision.cpp" />
     <ClCompile Include="system\CollisionParticleSystem.cpp" />
+    <ClCompile Include="system\DustParticleSystem.cpp" />
     <ClCompile Include="system\ConeDrawer.cpp" />
     <ClCompile Include="system\CPlane.cpp" />
     <ClCompile Include="system\CPlaneMesh.cpp" />
@@ -380,6 +383,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="shader\actorFloorPS.hlsl" />
+    <None Include="shader\dustPS.hlsl" />
     <None Include="shader\domeFloorPS.hlsl" />
     <None Include="shader\domeFloorVS.hlsl" />
     <None Include="shader\playerDepthVS.hlsl" />
