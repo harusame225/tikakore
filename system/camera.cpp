@@ -20,7 +20,7 @@ namespace
 		90.0f,	// followMaxTurnDegreesPerSecond: 背面カメラの最大旋回速度（度/秒）
 		4.0f,	// followWallClearance: カメラと壁の間に残す余裕
 		5.0f,	// followDistanceRecovery: 壁がなくなった後、元の距離に戻る速さ
-		350.0f,	// topDownHeight: 見下ろし視点の高さ
+		280.0f,	// topDownHeight: 見下ろし視点の高さ
 		85.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
 		50.0f,	// topDownMinimumAngleDegrees: 最も斜めにした角度
 		85.0f,	// topDownMaximumAngleDegrees: 最も真上に近づけた角度
