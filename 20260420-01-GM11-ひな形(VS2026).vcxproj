@@ -150,6 +150,9 @@
     <ClInclude Include="fpscontrol.h" />
     <ClInclude Include="game.h" />
     <ClInclude Include="gameobject\enemy.h" />
+    <ClInclude Include="system\MoleModelParts.h" />
+    <ClInclude Include="system\MoleWalk.h" />
+    <ClInclude Include="gameobject\MoleDraw.h" />
     <ClInclude Include="gameobject\ChaseEnemy.h" />
     <ClInclude Include="gameobject\BreathEnemy.h" />
     <ClInclude Include="gameobject\WanderEnemy.h" />
@@ -401,3 +404,4 @@
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>
+

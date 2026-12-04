@@ -1922,7 +1922,7 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         (directory/"system"/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("player.h","CollectibleItem.cpp","CollectibleItem.h","FollowerCar.cpp","FollowerCar.h","enemy.h","WanderEnemy.h","WanderEnemy.cpp","ChaseEnemy.h","ChaseEnemy.cpp","BreathEnemy.h","BreathEnemy.cpp"):
         (directory/"gameobject"/name).write_bytes((root/"gameobject"/name).read_bytes())
-    for name in ("GrassPlacement.h","DeliveryRewardNotice.h","Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FollowerEscape.h","FloorIntro.h"):
+    for name in ("MoleWalk.h","MoleModelParts.h","GrassPlacement.h","DeliveryRewardNotice.h","Timer.cpp","Timer.h","TransportNavigation.h","EnemyNavigation.h","FollowerAttack.h","FollowerEscape.h","FloorIntro.h"):
         (directory/"system"/name).write_bytes((root/"system"/name).read_bytes())
     for name in ("Stage.h","Stage0.h","Stage1.h","Stage2.h","Stage3.h","Stage4.h","Stage5.h","Stage6.h","StageFloorMask.h"):
         (directory/"scene"/name).write_bytes((root/"scene"/name).read_bytes())
@@ -1934,3 +1934,4 @@ with tempfile.TemporaryDirectory(prefix="stage-initializers-") as temporary:
         str(directory/"gameobject/CollectibleItem.cpp"),str(directory/"gameobject/FollowerCar.cpp"),
         str(directory/"system/Timer.cpp"),str(directory/"gameobject/WanderEnemy.cpp"),str(directory/"gameobject/ChaseEnemy.cpp"),str(directory/"gameobject/BreathEnemy.cpp"),"-o",str(executable)],check=True)
     subprocess.run([str(executable)],check=True)
+

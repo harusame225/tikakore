@@ -43,7 +43,8 @@ for line in (assets / "chase_mole.mtl").read_text().splitlines():
 assert set(materials) == set(groups)
 assert all(m["Ka"] == m["Kd"] for m in materials.values())
 scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
-assert 'visit("chase_mole.obj", chase->getSRT())' in scene
-assert 'getRenderer<CStaticMeshRenderer>("chase_mole.obj")->Draw()' in scene
-assert 'loadCarRenderer("assets/model/chase_mole.obj")' in (root / "scene/TitleScene.cpp").read_text(encoding="utf-8-sig")
+assert 'forEachMoleDrawPose(chase->getSRT(), chase->walkGait(), visit)' in scene
+assert 'forEachMoleDrawPose(chaseEnemy->getSRT(), chaseEnemy->walkGait(),' in scene
+assert 'forEachMoleDrawPose(chasePose, m_chaseGait,' in (root / "scene/TitleScene.cpp").read_text(encoding="utf-8-sig")
 print("Lite Chase mole passed: 2657 vertices / 3828 triangles, 7 batches, car-length size, grounding, facing and shadows.")
+

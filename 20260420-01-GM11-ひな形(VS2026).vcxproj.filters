@@ -339,6 +339,15 @@
     <ClInclude Include="gameobject\enemy.h">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClInclude>
+    <ClInclude Include="system\MoleModelParts.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="system\MoleWalk.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="gameobject\MoleDraw.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="gameobject\ChaseEnemy.h">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClInclude>
@@ -634,3 +643,4 @@
     </None>
   </ItemGroup>
 </Project>
+

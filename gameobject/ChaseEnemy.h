@@ -4,6 +4,7 @@
 #include <random>
 #include "enemy.h"
 #include "../system/EnemyNavigation.h"
+#include "../system/MoleWalk.h"
 
 // 時間と演出の調整値は ChaseEnemy.cpp にまとめる。
 struct ChaseEnemyCycleSettings
@@ -20,7 +21,8 @@ struct ChaseEnemyCycleSettings
 class ChaseEnemy final : public enemy
 {
 public:
-    const char* meshId() const override { return "chase_mole.obj"; }
+    const char* meshId() const override { return "chase_mole_body.obj"; }
+    const MoleWalk::Gait& walkGait() const { return m_walkGait; }
     int contactDamage() const override;
     float visionRange() const override { return 0.0f; } // 地上の追跡は視界による発見を必要としない。
     const EnemyAttackSettings& attackSettings() const override;
@@ -74,4 +76,6 @@ private:
     uint64_t m_landingWarningElapsedMicroseconds{};
     Vector3 m_landingWarningPosition{};
 	EnemyNavigation::ChaseRoute m_chaseRoute;
+    MoleWalk::Gait m_walkGait;
 };
+

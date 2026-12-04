@@ -4,6 +4,7 @@
 #include <memory>
 #include <random>
 #include "../system/IScene.h"
+#include "../system/MoleWalk.h"
 
 class TitleShadows;
 class GrassBatch;
@@ -38,7 +39,8 @@ private:
 	std::unique_ptr<CShader> m_modelShader;
 	std::unique_ptr<HumanActor> m_playerModel;
 	std::unique_ptr<CStaticMeshRenderer> m_followerRenderer;
-	std::unique_ptr<CStaticMeshRenderer> m_chaseRenderer;
+	std::array<std::unique_ptr<CStaticMeshRenderer>, 5> m_chaseRenderers;
+	MoleWalk::Gait m_chaseGait;
 	std::unique_ptr<DirectWrite> m_titleText;
 	std::unique_ptr<DirectWrite> m_menuText;
 	std::unique_ptr<DirectWrite> m_loadingText;
@@ -51,3 +53,4 @@ private:
 	StartState m_startState{StartState::Idle};
 	uint64_t m_loadingMicroseconds{};
 };
+

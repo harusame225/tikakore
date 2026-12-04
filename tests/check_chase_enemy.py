@@ -592,7 +592,32 @@ void appearanceCycle() {
     assert(enemy.getSRT().pos.x>190); // A teleport must never sweep through x=100.
 }
 
+void walking() {
+    ChaseEnemy moving(nullptr,42), idle(nullptr,42);
+    moving.init(); idle.init();
+    const Sphere local{{},11.1733f};
+    const Sphere target{{1000,0,0},11.1733f};
+    moving.chasePlayer(250000,transformBSphere(local,moving.getSRT()),target,{});
+    assert(std::abs(moving.walkGait().swing())>0.001f);
+    assert(idle.walkGait().swing()==0);
+    // A stationary target overlapping the actor causes no gait progress.
+    for(int i=0;i<120;++i){
+        const auto sphere=transformBSphere(local,moving.getSRT());
+        moving.chasePlayer(16667,sphere,sphere,{});
+    }
+    assert(moving.walkGait().swing()==0);
+    moving.chasePlayer(250000,transformBSphere(local,moving.getSRT()),target,{});
+    assert(std::abs(moving.walkGait().swing())>0.001f);
+    moving.advanceCycle(30000000);
+    assert(moving.getPhase()!=ChaseEnemy::Phase::Chasing);
+    assert(moving.walkGait().swing()==0);
+    moving.init();
+    assert(moving.walkGait().swing()==0);
+    std::cout<<"Mole chase walking passed: movement, stop, independent enemies, flight and reset.\n";
+}
+
 int main() {
+    walking();
     pursuit(); playerPriority(); contacts(); rangedAttacks(); casualties(); landingWarning(); appearanceCycle(); appearanceLighting();
     std::cout << "ChaseEnemy checks passed: inheritance, size/speed, global player pursuit, map routes, "
         "swept contacts, casualties, transport stop/resume, stable IDs, growth, reset, timed reappearance and two lighting blinks\n";
@@ -672,7 +697,7 @@ with tempfile.TemporaryDirectory(prefix="chase-enemy-") as temporary:
     for name in ("enemy.h", "ChaseEnemy.cpp", "ChaseEnemy.h", "FollowerCar.cpp", "FollowerCar.h",
                  "CollectibleItem.cpp", "CollectibleItem.h"):
         (directory / "gameobject" / name).write_bytes((root / "gameobject" / name).read_bytes())
-    for name in ("EnemyNavigation.h", "TransportNavigation.h", "FloorIntro.h", "DeliveryRewardNotice.h"):
+    for name in ("EnemyNavigation.h", "TransportNavigation.h", "FloorIntro.h", "DeliveryRewardNotice.h", "MoleWalk.h", "MoleModelParts.h"):
         (directory / "system" / name).write_bytes((root / "system" / name).read_bytes())
     (directory / "check.cpp").write_text(harness)
     executable = directory / "check"
@@ -682,3 +707,4 @@ with tempfile.TemporaryDirectory(prefix="chase-enemy-") as temporary:
                     str(directory / "gameobject/FollowerCar.cpp"), str(directory / "gameobject/CollectibleItem.cpp"),
                     "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
+

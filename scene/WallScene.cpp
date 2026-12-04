@@ -10,6 +10,7 @@
 #include	<vector>
 #include	<cmath>
 #include	"WallScene.h"
+#include "../gameobject/MoleDraw.h"
 #include "ResultScene.h"
 #include "Stage0.h"
 #include "Stage1.h"
@@ -315,7 +316,7 @@ namespace {
 
 	const StageModel TEXTURED_WALL_MODEL{ "floor-textured-wall.obj", { 0, 0, 0 }, { 1, 1, 1 } };
 
-	std::array<Load3DInfo, 11> g_loadmodel =
+	std::array<Load3DInfo, 15> g_loadmodel =
 	{
 			Load3DInfo("normal_beetle.obj", "assets/model/normal_beetle.obj", "assets/model/"),
 			Load3DInfo(
@@ -328,10 +329,11 @@ namespace {
 				"assets/model/follower_ant.obj",	// 車と全長を揃えた黄色いアリ
 				"assets/model/"),					// テクスチャのパス
 
-			Load3DInfo(
-				"chase_mole.obj",
-				"assets/model/chase_mole.obj",			// モデル名
-				"assets/model/"),					// テクスチャのパス
+			Load3DInfo("chase_mole_body.obj", "assets/model/chase_mole_body.obj", "assets/model/"),
+			Load3DInfo("chase_mole_fore_l.obj", "assets/model/chase_mole_fore_l.obj", "assets/model/"),
+			Load3DInfo("chase_mole_fore_r.obj", "assets/model/chase_mole_fore_r.obj", "assets/model/"),
+			Load3DInfo("chase_mole_hind_l.obj", "assets/model/chase_mole_hind_l.obj", "assets/model/"),
+			Load3DInfo("chase_mole_hind_r.obj", "assets/model/chase_mole_hind_r.obj", "assets/model/"),
 
 			Load3DInfo("car_white.x", "assets/model/car_white.x", "assets/model/"),
 
@@ -3411,7 +3413,8 @@ void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, 
         visit(m_enemies[i]->meshId(), pose);
     }
     for (const auto& chase : m_chaseEnemies)
-        if (chase && chase->isVisible()) visit("chase_mole.obj", chase->getSRT());
+		if (chase && chase->isVisible())
+			forEachMoleDrawPose(chase->getSRT(), chase->walkGait(), visit);
     for (const auto& item : m_collectibleItems)
     {
         if (!item || !item->getDrawSRT(pose)) continue;
@@ -3629,14 +3632,18 @@ void WallScene::draw(uint64_t deltatime)
 		}
 	}
 
-	// ChaseEnemyの車体を描く。
+	// モグラの手足は、影と共通の関節姿勢で描く。
 	for (const auto& chaseEnemy : m_chaseEnemies)
 	{
         if (!chaseEnemy->isVisible()) continue;
-		Matrix4x4 world = chaseEnemy->getSRT().GetMatrix();
-		Renderer::SetWorldMatrix(&world);
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		MeshManager::getRenderer<CStaticMeshRenderer>("chase_mole.obj")->Draw();
+		forEachMoleDrawPose(chaseEnemy->getSRT(), chaseEnemy->walkGait(),
+			[](const char* id, const SRT& pose)
+			{
+				Matrix4x4 world = pose.GetMatrix();
+				Renderer::SetWorldMatrix(&world);
+				MeshManager::getRenderer<CStaticMeshRenderer>(id)->Draw();
+			});
 	}
 
 	// 通常アイテムは人型、倒した敵アイテムは敵と同じ車モデルで描画する。
@@ -6127,4 +6134,5 @@ void WallScene::DebugFieldUnduration() {
 
 	ImGui::End();
 }
+
 
