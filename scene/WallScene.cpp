@@ -652,8 +652,10 @@ namespace {
         const float height = static_cast<float>(Application::GetHeight());
         if (width <= 1.0f || height <= 1.0f) return false;
 
-        const float mouseX = std::clamp(static_cast<float>(input.GetMouseX()), 0.0f, width - 1.0f);
-        const float mouseY = std::clamp(static_cast<float>(input.GetMouseY()), 0.0f, height - 1.0f);
+        const float mouseX = camera.IsFirstPerson() ? width * 0.5f :
+            std::clamp(static_cast<float>(input.GetMouseX()), 0.0f, width - 1.0f);
+        const float mouseY = camera.IsFirstPerson() ? height * 0.5f :
+            std::clamp(static_cast<float>(input.GetMouseY()), 0.0f, height - 1.0f);
         const Matrix4x4 view = camera.GetViewMatrix();
         const Matrix4x4 projection = camera.GetProjMatrix();
         const auto unproject = [&](float depth)
@@ -1349,7 +1351,13 @@ void WallScene::update(uint64_t deltatime)
 		m_playerSettingsOpen = !m_playerSettingsOpen;
 
 	// 開閉・決定したフレームもゲームへ入力を渡さず、全てのゲーム更新より先に止める。
-	if (updatePauseMenu()) return;
+	if (updatePauseMenu())
+    {
+        CInputManager::GetInstance().SetMouseLookEnabled(false);
+        return;
+    }
+    if (!m_isFirstPersonCamera || m_floorIntro.isActive() || m_exitConfirmationOpen || m_playerSettingsOpen)
+        CInputManager::GetInstance().SetMouseLookEnabled(false);
 
 	// デバッグ移動。0はテスト空間、1〜5は各階を初期状態から開始（タイトル・リザルトでは無効）。
 	if (!ImGui::GetIO().WantCaptureKeyboard)
@@ -1442,13 +1450,25 @@ void WallScene::update(uint64_t deltatime)
 		if (collectible) collectible->update(deltatime);
 	}
 
-	// Cキーを押した瞬間に、通常追従と見下ろし視点を切り替える。
+	// Cキーを押した瞬間に、見下ろし・三人称・一人称を順に切り替える。
 	// デバッグUIへ文字入力中は誤操作を防ぐため切り替えない。
 	if (!ImGui::GetIO().WantCaptureKeyboard &&
 		CInputManager::GetInstance().IsKeyTriggered(DIK_C))
 	{
-		m_isTopDownCamera = !m_isTopDownCamera;
+        if (m_isTopDownCamera) m_isTopDownCamera = false;
+        else if (!m_isFirstPersonCamera) m_isFirstPersonCamera = true;
+        else { m_isFirstPersonCamera = false; m_isTopDownCamera = true; }
+        m_camera.SetFirstPersonView(m_isFirstPersonCamera, m_player->getSRT().rot.y);
 	}
+
+    auto& lookInput = CInputManager::GetInstance();
+    const auto& lookIO = ImGui::GetIO();
+    const bool allowMouseLook = m_isFirstPersonCamera && !m_playerSettingsOpen &&
+        !lookIO.WantCaptureKeyboard && (!lookIO.WantCaptureMouse || lookInput.IsMouseLookEnabled());
+    lookInput.SetMouseLookEnabled(allowMouseLook);
+    if (lookInput.IsMouseLookEnabled())
+        m_camera.ApplyFirstPersonLook(static_cast<float>(lookInput.GetMouseDeltaX()),
+            static_cast<float>(lookInput.GetMouseDeltaY()));
 
 	// 見下ろし中だけホイールで傾きを変える。上回転で真上、下回転で斜めへ動かす。
 	const float cameraWheelSteps = m_pendingTopDownCameraWheelSteps;
@@ -1539,6 +1559,7 @@ void WallScene::update(uint64_t deltatime)
     }
 	resolvedPlayerSrt.pos.y = m_field->GetHeight2(resolvedPlayerSrt.pos);
 	m_player->setSRT(resolvedPlayerSrt);
+	if (m_isFirstPersonCamera) updateGameplayCamera(0);
 	// 入力ではなく壁・床の解決後の実移動から、足元の砂煙を生成する。
 	m_dustParticles.Update(deltatime);
 	if (!m_player->isDead())
@@ -1865,7 +1886,8 @@ void WallScene::update(uint64_t deltatime)
 
 	// 右ボタン中は遠距離呼び戻しの照準を更新する。
 	auto& gameplayInput = CInputManager::GetInstance();
-	const bool isGameplayMouseInput = !ImGui::GetIO().WantCaptureMouse;
+	const bool isGameplayMouseInput = !ImGui::GetIO().WantCaptureMouse ||
+        CInputManager::GetInstance().IsMouseLookEnabled();
 	m_isRecallAiming =
 		isGameplayMouseInput &&
 		(gameplayInput.IsMouseTriggered(CInputManager::MOUSE_RIGHT) ||
@@ -3080,6 +3102,12 @@ void WallScene::update(uint64_t deltatime)
 void WallScene::updateGameplayCamera(uint64_t deltaMicroseconds, bool snap)
 {
 	const SRT playerSrt = m_player->getSRT();
+    if (m_isFirstPersonCamera)
+    {
+        m_camera.FollowFirstPerson(playerSrt.pos, m_playerModel.standingHeight() * m_playerModelScale,
+            deltaMicroseconds, snap);
+        return;
+    }
 	std::array<CameraWall, WALLNUM> walls{};
 	size_t wallCount = 0;
 	if (!m_isTopDownCamera)
@@ -3541,7 +3569,7 @@ void WallScene::draw(uint64_t deltatime)
 	// プレイヤーモデル
 	if (spotActive) m_playerSpotShader.SetGPU();
 	else ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-	m_playerModel.draw(m_player->getSRT(), m_playerModelScale);
+	if (!m_isFirstPersonCamera) m_playerModel.draw(m_player->getSRT(), m_playerModelScale);
 
 
 	// 生存中の大型敵だけを描画する。体力0の敵は同じ見た目の収集アイテムへ切り替わる。
@@ -3719,6 +3747,7 @@ void WallScene::draw(uint64_t deltatime)
 	m_dustParticles.Draw(m_camera.GetViewMatrix());
 	// 半透明の当たり判定表示や壁より後に描き、火花を見えやすくする。
 	m_collisionParticles.Draw();
+	drawFirstPersonReticle();
 
 	// 収集アイテム上端の3D位置を画面座標へ変換し、「接続済み/必要台数」を表示する。
 	if (m_collectibleTextRenderer)
@@ -4990,6 +5019,21 @@ void WallScene::init()
 	SphereDrawerInit();
 }
 
+void WallScene::onExit()
+{
+    CInputManager::GetInstance().SetMouseLookEnabled(false);
+}
+
+void WallScene::drawFirstPersonReticle()
+{
+    if (!m_isFirstPersonCamera || m_isPaused || m_floorIntro.isActive() ||
+        m_exitConfirmationOpen || !m_collectibleTextRenderer) return;
+    const float x = static_cast<float>(Application::GetWidth()) * 0.5f;
+    const float y = static_cast<float>(Application::GetHeight()) * 0.5f;
+    m_collectibleTextRenderer->DrawString("+", D2D1::RectF(x - 16, y - 16, x + 16, y + 16),
+        D2D1_DRAW_TEXT_OPTIONS_NONE, false);
+}
+
 void WallScene::onEnter()
 {
 	applySceneLighting(false);
@@ -5089,6 +5133,8 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		FollowerCar::getSettings();
 
 	// 初期視点はcamera.cppで設定する。デフォルトは見下ろし視点。
+	m_isFirstPersonCamera = false;
+	CInputManager::GetInstance().SetMouseLookEnabled(false);
 	m_isTopDownCamera = cameraSettings.startTopDown;
 	m_pendingTopDownCameraWheelSteps = 0.0f;
 	m_topDownCameraAngleDegrees = Camera::clampTopDownAngle(
@@ -5730,6 +5776,7 @@ void WallScene::spawnFollowerCars(int count, const Vector3& center,
 
 void WallScene::dispose()
 {
+	onExit();
 	m_floorIntro.reset();
 	m_deliveryRewardNotice.reset();
     if (m_chaseWarningTextRenderer)

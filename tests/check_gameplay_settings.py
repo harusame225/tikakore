@@ -49,7 +49,8 @@ assert "throwSettings.throwGravity * frameScale" in scene
 assert "throwSettings.guideMarkerRadius" in scene
 assert "BOSS_ENEMY_SETTINGS" not in scene and "ENEMYMAX" not in scene_header
 assert "m_isTopDownCamera = cameraSettings.startTopDown;" in scene
-assert "m_isTopDownCamera = !m_isTopDownCamera;" in scene
+assert "else if (!m_isFirstPersonCamera) m_isFirstPersonCamera = true;" in scene
+assert "m_isFirstPersonCamera = false; m_isTopDownCamera = true;" in scene
 assert "cameraSettings.topDownWheelAngleStepDegrees" in scene
 assert scene.count("m_camera.FollowPlayer(") == 1  # 共通の壁の参照処理を使う。
 assert "updateGameplayCamera(deltatime);" in block(scene, "void WallScene::update(")
@@ -129,6 +130,46 @@ access_checks = "\n".join(
 )
 checks = r'''
 bool near(float a, float b) { return std::abs(a-b) < 0.001f; }
+void checkFirstPersonCamera() {
+    Camera camera;
+    const Vector3 feet{10, 5, 20};
+    camera.SetFirstPersonView(true, 0);
+    camera.FollowFirstPerson(feet, 40, 0, true);
+    assert(camera.IsFirstPerson());
+    assert(near(camera.GetPosition().x,feet.x) && near(camera.GetPosition().z,feet.z));
+    assert(near(camera.GetPosition().y,feet.y + 40 * Camera::getSettings().firstPersonEyeHeightRatio));
+    assert(camera.GetLookat().z < feet.z && near(camera.GetLookat().x,feet.x));
+    camera.ApplyFirstPersonLook(100,-100);
+    camera.FollowFirstPerson(feet,40,16667);
+    assert(camera.GetLookat().x < feet.x && camera.GetLookat().y > camera.GetPosition().y);
+    const float yaw=camera.GetFirstPersonYaw();
+    camera.ApplyFirstPersonLook(0,1000000);
+    camera.FollowFirstPerson(feet,40,0);
+    assert(near(camera.GetFirstPersonYaw(),yaw));
+    assert(camera.GetLookat().y < camera.GetPosition().y);
+    assert(std::hypot(camera.GetLookat().x-feet.x,camera.GetLookat().z-feet.z)>1);
+    camera.Draw();
+    assert(near(camera.GetProjMatrix().first,
+        DirectX::XMConvertToRadians(Camera::getSettings().firstPersonFieldOfViewDegrees)));
+    // 相対入力を分割しても視線は一致する。上下の入力は水平移動の向きを変えない。
+    Camera whole,split;
+    whole.SetFirstPersonView(true,0);split.SetFirstPersonView(true,0);
+    whole.ApplyFirstPersonLook(200,-100);
+    for(int i=0;i<20;++i) split.ApplyFirstPersonLook(10,-5);
+    whole.FollowFirstPerson(feet,40,0);split.FollowFirstPerson(feet,40,0);
+    assert(near(whole.GetFirstPersonYaw(),split.GetFirstPersonYaw()));
+    assert(near(whole.GetLookat().y,split.GetLookat().y));
+    camera.StartDamageShake();camera.FollowFirstPerson(feet,40,10000);
+    camera.Draw();
+    assert(std::abs(Renderer::projection._31)+std::abs(Renderer::projection._32)>0);
+    camera.FollowPlayer(feet,0,false,70,0,{},true);
+    assert(!camera.IsFirstPerson());
+    camera.SetFirstPersonView(true,PI*.5f);
+    camera.FollowFirstPerson(feet,40,0,true);
+    assert(near(camera.GetFirstPersonYaw(),PI*.5f));
+    assert(near(camera.GetLookat().y,camera.GetPosition().y));
+    std::cout << "First person camera passed: eye height, mouse look, pitch limits, FOV, input partitioning, shake and switching\n";
+}
 void checkRearCamera() {
     const auto& settings=Camera::getSettings();
     const float d=settings.followDistance, h=settings.followHeight;
@@ -243,8 +284,8 @@ void checkDamageShake() {
             const auto labelProjection=camera.GetRenderProjMatrix();
             assert(render._31==labelProjection._31 && render._32==labelProjection._32);
             const float remaining=std::max(0.0f,1.0f-frame/18.0f);
-            assert(std::abs(render._31)<=.006f*remaining*remaining+.000001f);
-            assert(std::abs(render._32)<=.006f*.65f*remaining*remaining+.000001f);
+            assert(std::abs(render._31)<=DAMAGE_SHAKE_CLIP_AMPLITUDE*remaining*remaining+.000001f);
+            assert(std::abs(render._32)<=DAMAGE_SHAKE_CLIP_AMPLITUDE*.65f*remaining*remaining+.000001f);
             assert(camera.GetProjMatrix()._31==0 && camera.GetProjMatrix()._32==0);
             assert(near(camera.GetViewMatrix().first,baseView.first));
             assert(near(camera.GetViewMatrix().second,baseView.second));
@@ -273,6 +314,7 @@ void checkDamageShake() {
 }
 int main() {
     ACCESS_CHECKS
+    checkFirstPersonCamera();
     checkDamageShake();
     checkRearCamera();
     const auto& throwSettings = player::getThrowSettings();
