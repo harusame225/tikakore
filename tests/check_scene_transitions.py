@@ -11,7 +11,7 @@ for project in root.glob('*.vcxproj*'):
     for name in ('TitleScene', 'WallScene', 'ResultScene'):
         for extension in ('h', 'cpp'):
             assert entries.count(f'scene\\{name}.{extension}') == 1
-assert 'SceneManager::SetCurrentScene("TitleScene")' in (root / 'game.cpp').read_text(encoding='utf-8-sig')
+assert b'SceneManager::SetCurrentScene("TitleScene")' in (root / 'game.cpp').read_bytes()
 
 rendering = r'''
 #pragma once
