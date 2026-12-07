@@ -19,5 +19,5 @@ def enemy_logic():
         "TransportNavigation::Point enemy::navigate", "const EnemySettings& enemy::getSettings",
         "const EnemyAttackSettings& enemy::getAttackSettings", "float enemy::updateIdleScan", "int enemy::selectChaseTarget",
         "uint64_t enemy::attackSpinDurationMicroseconds", "void enemy::updateAttackAnimation",
-        "float enemy::attackSpinAngle", "int enemy::updateFollowerAttack", "float enemy::getChaseMoveDistance",
+        "float enemy::attackSpinAngle", "float enemy::attackHeadPitch", "int enemy::updateFollowerAttack", "float enemy::getChaseMoveDistance",
         "const std::vector<Vector3>& enemy::getSpawnPositions", "void enemy::init()"))

@@ -21,4 +21,5 @@ inline constexpr std::array<ModelPart, 7> BEETLE_PARTS{{
     {"normal_beetle_middle_r.obj", 2.657000000f, 1.438000000f, -0.611000000f, 3.978104692f},
     {"normal_beetle_rear_r.obj", 2.379000000f, 1.359000000f, 2.800000000f, 3.307537820f},
 }};
+inline constexpr ModelPart BEETLE_HEAD{"normal_beetle_head.obj", 0.000000000f, 1.900000000f, -5.100000000f, 0.000000000f};
 }

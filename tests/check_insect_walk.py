@@ -21,6 +21,10 @@ def geometry_check(name, label):
     section = header.split(label, 1)[1].split("}};", 1)[0]
     parts = re.findall(r'\{"([^"]+)", ([^}]+)\}', section)
     assert len(parts) == 7
+    if label == "BEETLE_PARTS":
+        head = re.search(r'BEETLE_HEAD\{"([^"]+)", ([^}]+)\}', header)
+        assert head
+        parts.append(head.groups())
 
     buckets = defaultdict(list)
     for position in source[0]:
@@ -48,7 +52,15 @@ def geometry_check(name, label):
         mesh = splitter.read_obj(root / "assets/model" / filename)
         actual.update(canonical(mesh, (x, y, -z)))
         all_points.append(mesh[0])
-        if part:
+        if part == 7:
+            # 首の上下動の全振幅でも、口元や触角が地面に潜らない。
+            assert x == 0 and reach == 0
+            for step in range(117):
+                pitch = -0.40 + step * 0.005
+                for _, py, pz in mesh[0]:
+                    height = y + py * math.cos(pitch) + pz * math.sin(pitch)
+                    assert height >= -2e-7, (filename, pitch, height)
+        elif part:
             # 元の6本の脚は左右で分離され、前・中・後の正しい支点を持つ。
             assert x < 0 if part <= 3 else x > 0
             assert reach > 2
@@ -179,6 +191,23 @@ int main() {
         });
         assert(count==7);
         assert(rest.phase()==0 && rest.weight()==0);
+    }
+    SRT root;root.pos={100,0,200};root.scale={2,2,2};root.rot.y=TAU/4;
+    for(float pitch:{0.18f,-0.40f,-0.30f,0.0f}) {
+        int count=0;
+        forEachBeetleDrawPose(root,rest,pitch,[&](const char* id,const SRT& pose) {
+            if(count<7) {
+                assert(std::string(id)==BEETLE_PARTS[count].meshId);
+                assert(pose.rot.x==root.rot.x && pose.rot.y==root.rot.y);
+            } else {
+                assert(std::string(id)==BEETLE_HEAD.meshId);
+                assert(near(pose.rot.x,pitch) && pose.rot.y==root.rot.y);
+                assert(near(pose.pos.x,root.pos.x+BEETLE_HEAD.z*2));
+                assert(near(pose.pos.y,BEETLE_HEAD.y*2) && near(pose.pos.z,root.pos.z));
+            }
+            ++count;
+        });
+        assert(count==8);
     }
 }
 '''

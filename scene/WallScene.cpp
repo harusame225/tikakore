@@ -3452,8 +3452,7 @@ void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, 
         pose = m_enemies[i]->getSRT();
         pose.rot.y += m_enemies[i]->attackSpinAngle();
         if (std::string_view(m_enemies[i]->meshId()) == "normal_beetle.obj")
-            forEachInsectDrawPose(pose, m_enemies[i]->insectGait(),
-                InsectWalk::BEETLE_PARTS, InsectWalk::BEETLE_STRIDE, visit);
+            forEachBeetleDrawPose(pose, m_enemies[i]->insectGait(), m_enemies[i]->attackHeadPitch(), visit);
         else visit(m_enemies[i]->meshId(), pose);
     }
     for (const auto& chase : m_chaseEnemies)
@@ -3601,8 +3600,8 @@ void WallScene::draw(uint64_t deltatime)
 			MeshManager::getRenderer<CStaticMeshRenderer>(id)->Draw();
 		};
 		if (std::string_view(m_enemies[bossIndex]->meshId()) == "normal_beetle.obj")
-			forEachInsectDrawPose(attackSrt, m_enemies[bossIndex]->insectGait(),
-				InsectWalk::BEETLE_PARTS, InsectWalk::BEETLE_STRIDE, drawPart);
+			forEachBeetleDrawPose(attackSrt, m_enemies[bossIndex]->insectGait(),
+				m_enemies[bossIndex]->attackHeadPitch(), drawPart);
 		else drawPart(m_enemies[bossIndex]->meshId(), attackSrt);
 
 		const GM31::GE::Collision::BoundingSphere bossSphere =
@@ -5021,18 +5020,20 @@ void WallScene::init()
 			g_loadmodel[cnt].meshid, std::move(meshrenderer));
 	}
 
-	// 分割モデルは全個体で共有し、胴体と各脚の姿勢だけを個別に変える。
+	// 分割モデルは全個体で共有し、頭部と各脚の姿勢だけを個別に変える。
+	const auto loadInsectPart = [&](const InsectWalk::ModelPart& part)
+	{
+		auto mesh = std::make_unique<CStaticMesh>();
+		mesh->Load(std::string("assets/model/") + part.meshId, "assets/model/");
+		auto renderer = std::make_unique<CStaticMeshRenderer>();
+		renderer->Init(*mesh);
+		m_actorShadows.registerMesh(part.meshId, mesh->GetVertices());
+		MeshManager::RegisterMesh<CStaticMesh>(part.meshId, std::move(mesh));
+		MeshManager::RegisterMeshRenderer<CStaticMeshRenderer>(part.meshId, std::move(renderer));
+	};
 	for (const auto* parts : { &InsectWalk::ANT_PARTS, &InsectWalk::BEETLE_PARTS })
-		for (const auto& part : *parts)
-		{
-			auto mesh = std::make_unique<CStaticMesh>();
-			mesh->Load(std::string("assets/model/") + part.meshId, "assets/model/");
-			auto renderer = std::make_unique<CStaticMeshRenderer>();
-			renderer->Init(*mesh);
-			m_actorShadows.registerMesh(part.meshId, mesh->GetVertices());
-			MeshManager::RegisterMesh<CStaticMesh>(part.meshId, std::move(mesh));
-			MeshManager::RegisterMeshRenderer<CStaticMeshRenderer>(part.meshId, std::move(renderer));
-		}
+		for (const auto& part : *parts) loadInsectPart(part);
+	loadInsectPart(InsectWalk::BEETLE_HEAD);
 
 	m_playerModel.init();
 
