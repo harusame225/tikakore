@@ -89,6 +89,7 @@ float player::getHealthRatio() const
 }
 
 void player::init() {
+    m_previousInputX = m_previousInputZ = 0.0f;
     resetHealth();
 
 	m_srt.pos = Vector3(0, 0, 0);
@@ -114,6 +115,7 @@ void player::update(uint64_t dt) {
     if (useKeyboard && input.IsKeyPressed(DIK_A)) inputX -= 1.0f; // 左
     if (useKeyboard && input.IsKeyPressed(DIK_D)) inputX += 1.0f; // 右
 
+    const bool holdDirection = cam->IsRearFollow();
     // 移動入力がある場合のみ処理する
     if (inputX != 0.0f || inputZ != 0.0f) {
 
@@ -131,6 +133,13 @@ void player::update(uint64_t dt) {
 
         float worldRadian = localRadian + cameraRotY;
 
+        // 背面カメラが回り込んでも、押し続けたキーで進む方向を保つ。
+        if (holdDirection) {
+            if (inputX != m_previousInputX || inputZ != m_previousInputZ)
+                m_heldMoveYaw = worldRadian;
+            worldRadian = m_heldMoveYaw;
+        }
+
         // 目標角度をセット
         if (!firstPerson) m_destrot.y = worldRadian;
         if (!braking)
@@ -140,6 +149,9 @@ void player::update(uint64_t dt) {
         }
     }
 
+
+    m_previousInputX = holdDirection ? inputX : 0.0f;
+    m_previousInputZ = holdDirection ? inputZ : 0.0f;
 
     if (!firstPerson && useKeyboard && input.IsKeyPressed(DIK_RIGHT)) {
         // 左回転

@@ -8,7 +8,7 @@
 #include	"CPolar3D.h"
 #include	"../application.h"
 
-// ”’l‚Í camera.cpp ‚Ì GAMEPLAY_CAMERA_SETTINGS ‚Å’²®‚·‚éB
+// æ•°å€¤ã¯ camera.cpp ã® GAMEPLAY_CAMERA_SETTINGS ã§èª¿æ•´ã™ã‚‹ã€‚
 struct GameplayCameraSettings
 {
 	bool startTopDown;
@@ -32,7 +32,7 @@ struct GameplayCameraSettings
 	float firstPersonFieldOfViewDegrees;
 };
 
-// •Ç‚Ì’†S‚ÆÀ¡B‚‚³‚ª•Ï‚í‚é”j‰ó•Ç‚É‚àŒ»İ‚ÌŒ`ó‚ğg‚¤B
+// å£ã®ä¸­å¿ƒã¨å®Ÿå¯¸ã€‚é«˜ã•ãŒå¤‰ã‚ã‚‹ç ´å£Šå£ã«ã‚‚ç¾åœ¨ã®å½¢çŠ¶ã‚’ä½¿ã†ã€‚
 struct CameraWall
 {
 	Vector3 center;
@@ -43,10 +43,21 @@ struct CameraWall
 };
 
 class Camera {
-	// ƒvƒŒƒC’†‚Ì’²®’lBƒXƒe[ƒW‰Šú‰»‚Å‚Í‰Šú’l‚É–ß‚³‚È‚¢B
+	// ãƒ—ãƒ¬ã‚¤ä¸­ã®èª¿æ•´å€¤ã€‚ã‚¹ãƒ†ãƒ¼ã‚¸åˆæœŸåŒ–ã§ã¯åˆæœŸå€¤ã«æˆ»ã•ãªã„ã€‚
 	float m_followHeight{getSettings().followHeight};
 	float m_topDownHeight{getSettings().topDownHeight};
+	enum class CorridorAxis { None, X, Z };
+	CorridorAxis detectCorridor(const Vector3& position, std::span<const CameraWall> walls) const;
+	void updateFollowHeading(const Vector3& position, float seconds, std::span<const CameraWall> walls);
 	float m_followYaw{};
+	float m_targetYaw{};
+	Vector3 m_previousPosition{};
+	Vector3 m_motionAnchor{};
+	CorridorAxis m_corridor{CorridorAxis::None};
+	CorridorAxis m_candidateCorridor{CorridorAxis::None};
+	float m_candidateSeconds{};
+	float m_corridorBlend{};
+	float m_reverseDistance{};
 	float m_followDistanceFraction{1.0f};
 	bool m_rearFollowActive{};
 	uint64_t m_damageShakeRemaining{};
@@ -55,12 +66,12 @@ class Camera {
 	float m_firstPersonPitch{};
 
 protected:
-	Vector3	m_position{};	// ƒJƒƒ‰ˆÊ’u
+	Vector3	m_position{};	// ã‚«ãƒ¡ãƒ©ä½ç½®
 
-	Vector3		m_lookat{0,0,0};				// ’‹“_
-	Vector3		m_up = { 0,1,0 };		// ƒAƒbƒvƒxƒNƒgƒ‹			
-	Matrix4x4	m_viewmtx{};			// ƒrƒ…[•ÏŠ·s—ñ
-	Matrix4x4   m_projmtx{};			// ƒvƒƒWƒFƒNƒVƒ‡ƒ“s—ñ
+	Vector3		m_lookat{0,0,0};				// æ³¨è¦–ç‚¹
+	Vector3		m_up = { 0,1,0 };		// ã‚¢ãƒƒãƒ—ãƒ™ã‚¯ãƒˆãƒ«			
+	Matrix4x4	m_viewmtx{};			// ãƒ“ãƒ¥ãƒ¼å¤‰æ›è¡Œåˆ—
+	Matrix4x4   m_projmtx{};			// ãƒ—ãƒ­ã‚¸ã‚§ã‚¯ã‚·ãƒ§ãƒ³è¡Œåˆ—
 
 public:
 	virtual ~Camera(){}
@@ -80,15 +91,16 @@ public:
 		bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
 		std::span<const CameraWall> walls = {}, bool snap = false);
 
-	// ˆêlÌ‚ÌŒü‚«‚ÍˆÚ“®•ûŒü‚©‚ç•ª—£‚µA‰¡ˆÚ“®‚µ‚Ä‚à‹ü‚ğ‰ñ‚³‚È‚¢B
+	// ä¸€äººç§°ã®å‘ãã¯ç§»å‹•æ–¹å‘ã‹ã‚‰åˆ†é›¢ã—ã€æ¨ªç§»å‹•ã—ã¦ã‚‚è¦–ç·šã‚’å›ã•ãªã„ã€‚
 	void SetFirstPersonView(bool enabled, float playerYaw);
+	bool IsRearFollow() const { return m_rearFollowActive; }
 	bool IsFirstPerson() const { return m_firstPersonActive; }
 	float GetFirstPersonYaw() const { return m_firstPersonYaw; }
 	void ApplyFirstPersonLook(float deltaX, float deltaY);
 	void FollowFirstPerson(const Vector3& feet, float standingHeight,
 		uint64_t deltaMicroseconds, bool snap = false);
 
-	// ”íƒ_ƒ[ƒW‚Ì’Z‚¢—h‚êBÆ€—p‚Ìs—ñ‚ğ•Ï‚¦‚¸A•`‰æ‚¾‚¯“K—p‚·‚éB
+	// è¢«ãƒ€ãƒ¡ãƒ¼ã‚¸æ™‚ã®çŸ­ã„æºã‚Œã€‚ç…§æº–ç”¨ã®è¡Œåˆ—ã‚’å¤‰ãˆãšã€æç”»æ™‚ã ã‘é©ç”¨ã™ã‚‹ã€‚
 	void StartDamageShake();
 
 	void Init();
@@ -105,7 +117,7 @@ public:
 
 	Matrix4x4 GetViewMatrix() const { return m_viewmtx; }
 	Matrix4x4 GetProjMatrix() const { return m_projmtx; }
-	// 3D‚É’Ç]‚·‚éƒ‰ƒxƒ‹‚É‚ÍA•`‰æ‚Æ“¯‚¶—h‚ê‚ğ”½‰f‚·‚éB
+	// 3Dã«è¿½å¾“ã™ã‚‹ãƒ©ãƒ™ãƒ«ã«ã¯ã€æç”»ã¨åŒã˜æºã‚Œã‚’åæ˜ ã™ã‚‹ã€‚
 	Matrix4x4 GetRenderProjMatrix() const;
 
 	Vector3 GetPosition() const{

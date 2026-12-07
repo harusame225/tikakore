@@ -81,11 +81,12 @@ struct Vector3 {
 struct SRT {Vector3 pos{},rot{};};
 struct Matrix {float _13{},_33{1};};
 struct Camera {
-    bool firstPerson{};
+    bool firstPerson{}, rear{};
+    bool IsRearFollow()const{return rear;}
     float yaw{};
     bool IsFirstPerson()const{return firstPerson;}
     float GetFirstPersonYaw()const{return yaw;}
-    Matrix GetViewMatrix()const{return {};}
+    Matrix GetViewMatrix()const{return {std::sin(yaw),std::cos(yaw)};}
     void SetFirstPersonView(bool enabled,float value){firstPerson=enabled;if(enabled)yaw=value;}
 };
 struct IScene {virtual ~IScene()=default;};
@@ -103,6 +104,7 @@ struct player {
     IScene* m_ownerscene{};
     SRT m_srt;
     Vector3 m_move{},m_destrot{};
+    float m_previousInputX{},m_previousInputZ{},m_heldMoveYaw{};
     float m_spaceHoldTime{},m_boostTime{};
     bool m_isBoosting{};
     SRT getSRT()const{return m_srt;}
@@ -139,6 +141,16 @@ int main(){
     scene.cycle();assert(!scene.m_isTopDownCamera && !scene.m_isFirstPersonCamera);
     scene.cycle();assert(scene.m_isFirstPersonCamera && scene.camera.IsFirstPerson());
     scene.cycle();assert(scene.m_isTopDownCamera && !scene.m_isFirstPersonCamera && !scene.camera.IsFirstPerson());
+    // 通路で引き返す途中にカメラが半回転しても、押し続けたキーの移動方向を保つ。
+    scene.camera.rear=true;
+    device.keys[DIK_S]=true;input.Update();model.update(16667);
+    assert(model.m_move.z<0);
+    scene.camera.yaw=PI;model.m_move={};model.update(16667);
+    assert(model.m_move.z<0);
+    device.keys.fill(false);input.Update();model.update(16667);
+    device.keys[DIK_S]=true;input.Update();model.m_move={};model.update(16667);
+    assert(model.m_move.z>0);
+    scene.camera.rear=false;
     scene.camera.firstPerson=true;
     // マウスで向いた方向へ前進し、後退・横移動では視線を変えない。
     for(float yaw:{0.0f,PI*.5f,-PI*.5f}) for(int key:{DIK_W,DIK_S,DIK_A,DIK_D}){
