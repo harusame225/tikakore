@@ -1728,7 +1728,7 @@ int main() {
         assert(scene.m_stageNumber==3 && scene.m_totalCollectibleItemCount==10);
         assert(scene.getLivingFollowerCount()==16 && scene.m_gameTimer.getRemainingMilliseconds()==300000);
         assert(scene.m_enemies.size()==6 && scene.m_collectibleItems.size()==4 && scene.m_chaseEnemies.size()==1);
-        assert(scene.m_stageSettings.fixedWalls.size()==17 && scene.m_stageSettings.breakableWalls.size()==7);
+        assert(scene.m_stageSettings.fixedWalls.size()==18 && scene.m_stageSettings.breakableWalls.size()==7);
         checkPosition(scene,scene.m_playerRespawnPosition,{0,0,0});
         checkPosition(scene,scene.m_stageExitPosition,{-350,0,-450});
         checkRespawnMarks(scene,{{-100,0,-350},{350,0,-250},{-350,0,250}});
@@ -1739,6 +1739,16 @@ int main() {
         };
         std::vector<TransportNavigation::Wall> patrolWalls;
         for(const auto& wall:scene.getActiveWalls()) patrolWalls.push_back(wallFootprint(wall));
+        // ゴール円を塞がず、開口部全幅の場外への移動を固定壁で遮る（全反転）。
+        const auto exit=scene.m_stageExitPosition;
+        const TransportNavigation::Point goal{exit.x,exit.z};
+        assert(TransportNavigation::isClear(goal,goal,scene.m_stageExitRadius,patrolWalls));
+        for(int x=-399;x<=-301;++x) {
+            const auto inside=expectedPosition(scene,{static_cast<float>(x),0,-475});
+            const auto outside=expectedPosition(scene,{static_cast<float>(x),0,-501});
+            assert(!TransportNavigation::isClear({inside.x,inside.z},
+                {outside.x,outside.z},0,patrolWalls));
+        }
         for(size_t i=0;i<scene.m_enemies.size();++i) {
             const auto* breath=dynamic_cast<BreathEnemy*>(scene.m_enemies[i].get());
             assert((breath!=nullptr)==(i>=2));
