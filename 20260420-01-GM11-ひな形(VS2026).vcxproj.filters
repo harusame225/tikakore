@@ -33,6 +33,15 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="gameobject\FrogDraw.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="system\FrogWalk.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="system\FrogModelParts.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="system\AimOrientation.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>

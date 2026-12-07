@@ -57,7 +57,7 @@ void water() {
     assert(e.settings().scale==enemy::getSettings().scale);
     assert(e.settings().defeatedCollectibleRequiredFollowerCount==7);
     assert(e.movementDistance(16667)==enemy::getChaseMoveDistance(16667));
-    assert(e.attackSpinDurationMicroseconds()==0 && std::string(e.meshId())=="car_white.x");
+    assert(e.attackSpinDurationMicroseconds()==0 && std::string(e.meshId())=="breath_frog.obj");
     assert(BreathEnemy::getFollowerDeathDelayMicroseconds()>0);
     assert(e.selectFollowerTarget(-2,{}, {})==-2); // プレイヤーを代わりの対象にしない。
     assert(e.selectFollowerTarget(-2,{},targets)==-2);

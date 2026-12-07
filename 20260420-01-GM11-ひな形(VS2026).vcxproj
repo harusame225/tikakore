@@ -146,6 +146,9 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="gameobject\FrogDraw.h" />
+    <ClInclude Include="system\FrogWalk.h" />
+    <ClInclude Include="system\FrogModelParts.h" />
     <ClInclude Include="Application.h" />
     <ClInclude Include="fpscontrol.h" />
     <ClInclude Include="game.h" />

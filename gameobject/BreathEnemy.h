@@ -26,7 +26,7 @@ public:
     static uint64_t getFollowerDeathDelayMicroseconds();
     const EnemySettings& settings() const override;
     const EnemyAttackSettings& attackSettings() const override;
-    const char* meshId() const override { return "car_white.x"; }
+    const char* meshId() const override { return "breath_frog.obj"; }
     float visionRange() const override;
     float movementDistance(uint64_t delta) const override;
     uint64_t attackSpinDurationMicroseconds() const override { return 0; }

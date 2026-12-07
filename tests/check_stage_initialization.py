@@ -1405,7 +1405,7 @@ void checkWaterEscapeLifecycle() {
     assert(scene.m_enemies[0]->settings().maxHealth==enemy::getSettings().maxHealth);
     assert(scene.m_enemies[0]->settings().scale==enemy::getSettings().scale);
     assert(scene.m_enemies[0]->movementDistance(16667)==enemy::getChaseMoveDistance(16667));
-    assert(std::string(scene.m_enemies[0]->meshId())=="car_white.x");
+    assert(std::string(scene.m_enemies[0]->meshId())=="breath_frog.obj");
     const auto deathDelay = BreathEnemy::getFollowerDeathDelayMicroseconds();
     assert(deathDelay > 1);
     // ほかの運搬車を失ったり、車が直ちに消滅したりせずに、すべての接続を解除する。
@@ -1482,9 +1482,9 @@ void checkWaterEscapeLifecycle() {
     assert(scene.m_throwingFollowerIndex == -1 && !scene.m_hasQueuedThrow);
     scene.damageEnemy(0,1000);
     assert(scene.m_collectibleItems.back()->getRequiredFollowerCount()==7);
-    assert(std::string(scene.m_collectibleItems.back()->getDefeatedEnemyMeshId())=="car_white.x");
+    assert(std::string(scene.m_collectibleItems.back()->getDefeatedEnemyMeshId())=="breath_frog.obj");
     assert(scene.m_collectibleItems.back()->isTransportLocked());
-    std::cout<<"BreathEnemy scene integration: Stage0 spawn, seven carriers, white corpse, detach, timed death, blue-circle rescue, HUD loss and resets passed.\n";
+    std::cout<<"BreathEnemy scene integration: Stage0 spawn, seven carriers, frog corpse, detach, timed death, blue-circle rescue, HUD loss and resets passed.\n";
 }
 
 int main() {
@@ -1771,7 +1771,7 @@ int main() {
         assert(scene.m_collectibleItems.size()==10 && scene.m_totalCollectibleItemCount==10);
         for(size_t i=6;i<10;++i) {
             assert(scene.m_collectibleItems[i]->getRequiredFollowerCount()==7);
-            assert(std::string(scene.m_collectibleItems[i]->getDefeatedEnemyMeshId())=="car_white.x");
+            assert(std::string(scene.m_collectibleItems[i]->getDefeatedEnemyMeshId())=="breath_frog.obj");
             assert(scene.m_collectibleItems[i]->isTransportLocked());
         }
     }
