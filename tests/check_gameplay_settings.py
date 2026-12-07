@@ -217,27 +217,53 @@ void checkRearCamera() {
     camera.FollowPlayer(focus,0,false,angle,0,sealed);
     assert(camera.GetPosition().y>focus.y+h*2);
 
-    // 平行移動だけではカメラを回転せず、新しい向きへの回転を滑らかにする。
-    camera.FollowPlayer(focus,0,false,angle,0,{},true);
-    const Vector3 moved=focus+Vector3(d*.75f,0,0);
-    camera.FollowPlayer(moved,0,false,angle,16667);
-    assert(near(camera.GetPosition().x,moved.x) && near(camera.GetPosition().z,moved.z+d));
+    // その場の旋回・小さな左右の往復で視点は回らない。
     auto yaw=[&](Vector3 position){const auto delta=camera.GetPosition()-position;return std::atan2(delta.x,delta.z);};
-    camera.FollowPlayer(moved,PI*.5f,false,angle,16667);
-    assert(yaw(moved)>0 && yaw(moved)<=DirectX::XMConvertToRadians(settings.followMaxTurnDegreesPerSecond)*.016667f+.0001f);
-    for(int frame=0;frame<180;++frame)camera.FollowPlayer(moved,PI*.5f,false,angle,16667);
-    assert(std::abs(yaw(moved)-PI*.5f)<.01f);
-    const float start=DirectX::XMConvertToRadians(179);
-    camera.FollowPlayer(focus,start,false,angle,0,{},true);
-    camera.FollowPlayer(focus,-start,false,angle,16667);
-    const float wrappedStep=std::remainder(yaw(focus)-start,2*PI);
-    assert(wrappedStep>0 && wrappedStep<DirectX::XMConvertToRadians(2));
-    auto turnAfterHalfSecond=[&](int frames){
-        camera.FollowPlayer(focus,0,false,angle,0,{},true);
-        for(int i=0;i<frames;++i)camera.FollowPlayer(focus,PI/9,false,angle,500000/frames);
-        return yaw(focus);
-    };
-    assert(near(turnAfterHalfSecond(15),turnAfterHalfSecond(30)));
+    camera.FollowPlayer(focus,0,false,angle,0,{},true);
+    for(int frame=0;frame<90;++frame){
+        const Vector3 pos=focus+Vector3(frame%2,0,0);
+        camera.FollowPlayer(pos,PI*.5f,false,angle,16667);
+        assert(near(yaw(pos),0));
+    }
+    // 体が横向きでも実移動に追従し、1フレームの旋回量を制限する。
+    Vector3 pos=focus;
+    float lastYaw=0;
+    for(int frame=0;frame<220;++frame){
+        pos.x-=2;
+        camera.FollowPlayer(pos,0,false,angle,16667);
+        assert(std::abs(yaw(pos)-lastYaw)<=DirectX::XMConvertToRadians(settings.followMaxTurnDegreesPerSecond)*.016667f+.0001f);
+        lastYaw=yaw(pos);
+    }
+    assert(std::abs(lastYaw-PI*.5f)<.01f);
+
+    // Z方向の通路で横移動、短い後退、引き返し、壁の消失を順に確認する。
+    pos=focus;
+    const std::array<CameraWall,2> corridor{{
+        {{pos.x-55,pos.y,pos.z},0,10,100,2000},
+        {{pos.x+55,pos.y,pos.z},PI*.5f,2000,100,10}
+    }};
+    camera.FollowPlayer(pos,0,false,angle,0,corridor,true);
+    for(int frame=0;frame<100;++frame){
+        pos.z-=1;
+        camera.FollowPlayer(pos,PI,false,angle,16667,corridor);
+    }
+    const float raised=camera.GetPosition().y;
+    assert(raised>focus.y+h+25);
+    for(int frame=0;frame<20;++frame){
+        pos.x+=1;
+        pos.z+=1;
+        camera.FollowPlayer(pos,PI*.5f,false,angle,16667,corridor);
+        assert(near(yaw(pos),0));
+    }
+    for(int frame=0;frame<300;++frame){
+        pos.z+=1;
+        camera.FollowPlayer(pos,0,false,angle,16667,corridor);
+    }
+    assert(std::abs(std::abs(yaw(pos))-PI)<.01f);
+    for(int frame=0;frame<10;++frame) camera.FollowPlayer(pos,0,false,angle,16667);
+    assert(camera.GetPosition().y>focus.y+h+25);
+    for(int frame=0;frame<180;++frame) camera.FollowPlayer(pos,0,false,angle,16667);
+    assert(near(camera.GetPosition().y,focus.y+h));
 
     // 見下ろし視点から切り替えると、壁の判定前に実際の背面方向を選ぶ。
     camera.FollowPlayer(focus,0,true,angle,16667,sealed);
