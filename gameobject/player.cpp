@@ -103,8 +103,6 @@ void player::update(uint64_t dt) {
     const bool useKeyboard = !ImGui::GetIO().WantCaptureKeyboard;
     const bool braking = useKeyboard && input.IsKeyPressed(DIK_SPACE);
     Camera* cam = static_cast<WallScene*>(m_ownerscene)->getcamera();
-    const bool firstPerson = cam->IsFirstPerson();
-    if (firstPerson) m_srt.rot.y = m_destrot.y = cam->GetFirstPersonYaw();
 
     // 1. キー入力から移動ベクトル（ローカル）を決定
     float inputX = 0.0f;
@@ -121,15 +119,13 @@ void player::update(uint64_t dt) {
 
         float localRadian = std::atan2(-inputX, -inputZ);
 
-        // 一人称は上下の視線に影響されず、水平な向きを基準に移動する。
 
         auto viewMatrix = cam->GetViewMatrix();
 
         float cameraForwardX = viewMatrix._13;
         float cameraForwardZ = viewMatrix._33;
 
-        float cameraRotY = firstPerson ? cam->GetFirstPersonYaw() + PI :
-            std::atan2(cameraForwardX, cameraForwardZ);
+        float cameraRotY = std::atan2(cameraForwardX, cameraForwardZ);
 
         float worldRadian = localRadian + cameraRotY;
 
@@ -141,7 +137,7 @@ void player::update(uint64_t dt) {
         }
 
         // 目標角度をセット
-        if (!firstPerson) m_destrot.y = worldRadian;
+        m_destrot.y = worldRadian;
         if (!braking)
         {
             m_move.x -= std::sinf(worldRadian) * VALUE_MOVE_MODEL;
@@ -153,7 +149,7 @@ void player::update(uint64_t dt) {
     m_previousInputX = holdDirection ? inputX : 0.0f;
     m_previousInputZ = holdDirection ? inputZ : 0.0f;
 
-    if (!firstPerson && useKeyboard && input.IsKeyPressed(DIK_RIGHT)) {
+    if (useKeyboard && input.IsKeyPressed(DIK_RIGHT)) {
         // 左回転
         m_destrot.y = m_srt.rot.y - VALUE_ROTATE_MODEL;
         if (m_destrot.y < -PI) {
@@ -161,7 +157,7 @@ void player::update(uint64_t dt) {
         }
     }
 
-    if (!firstPerson && useKeyboard && input.IsKeyPressed(DIK_LEFT)) {
+    if (useKeyboard && input.IsKeyPressed(DIK_LEFT)) {
         // 右回転
         m_destrot.y = m_srt.rot.y + VALUE_ROTATE_MODEL;
         if (m_destrot.y > PI) {

@@ -129,7 +129,6 @@ private:
 	GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3& feet, float scale) const;
 	GM31::GE::Collision::BoundingSphere getPlayerFootprint() const;
 	void drawTimer();
-	void drawFirstPersonReticle();
 	bool updatePauseMenu();
 	void drawPauseMenu();
 	void restartCurrentStage();
@@ -266,7 +265,6 @@ private:
 	CMaterial m_wallModelMaterial;
 
 	Camera m_camera;									// プレイヤー追従カメラ
-	bool m_isFirstPersonCamera{};
 	bool m_isTopDownCamera{};				// Cキーで切り替える見下ろし視点
 	float m_topDownCameraAngleDegrees{ 0.0f };	// 見下ろし角度（90度に近いほど真上）
 	float m_pendingTopDownCameraWheelSteps{ 0.0f };	// 描画側で取得し、次の更新で使うホイール量

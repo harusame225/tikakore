@@ -26,10 +26,6 @@ struct GameplayCameraSettings
 	float fieldOfViewDegrees;
 	float nearPlane;
 	float farPlane;
-	float firstPersonEyeHeightRatio;
-	float firstPersonMouseSensitivity;
-	float firstPersonMaxPitchDegrees;
-	float firstPersonFieldOfViewDegrees;
 };
 
 // 壁の中心と実寸。高さが変わる破壊壁にも現在の形状を使う。
@@ -52,18 +48,13 @@ class Camera {
 	float m_followYaw{};
 	float m_targetYaw{};
 	Vector3 m_previousPosition{};
-	Vector3 m_motionAnchor{};
 	CorridorAxis m_corridor{CorridorAxis::None};
 	CorridorAxis m_candidateCorridor{CorridorAxis::None};
 	float m_candidateSeconds{};
 	float m_corridorBlend{};
-	float m_reverseDistance{};
 	float m_followDistanceFraction{1.0f};
 	bool m_rearFollowActive{};
 	uint64_t m_damageShakeRemaining{};
-	bool m_firstPersonActive{};
-	float m_firstPersonYaw{};
-	float m_firstPersonPitch{};
 
 protected:
 	Vector3	m_position{};	// カメラ位置
@@ -91,14 +82,7 @@ public:
 		bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
 		std::span<const CameraWall> walls = {}, bool snap = false);
 
-	// 一人称の向きは移動方向から分離し、横移動しても視線を回さない。
-	void SetFirstPersonView(bool enabled, float playerYaw);
 	bool IsRearFollow() const { return m_rearFollowActive; }
-	bool IsFirstPerson() const { return m_firstPersonActive; }
-	float GetFirstPersonYaw() const { return m_firstPersonYaw; }
-	void ApplyFirstPersonLook(float deltaX, float deltaY);
-	void FollowFirstPerson(const Vector3& feet, float standingHeight,
-		uint64_t deltaMicroseconds, bool snap = false);
 
 	// 被ダメージ時の短い揺れ。照準用の行列を変えず、描画時だけ適用する。
 	void StartDamageShake();

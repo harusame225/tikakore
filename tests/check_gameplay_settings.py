@@ -49,8 +49,8 @@ assert "throwSettings.throwGravity * frameScale" in scene
 assert "throwSettings.guideMarkerRadius" in scene
 assert "BOSS_ENEMY_SETTINGS" not in scene and "ENEMYMAX" not in scene_header
 assert "m_isTopDownCamera = cameraSettings.startTopDown;" in scene
-assert "else if (!m_isFirstPersonCamera) m_isFirstPersonCamera = true;" in scene
-assert "m_isFirstPersonCamera = false; m_isTopDownCamera = true;" in scene
+assert "m_isTopDownCamera = !m_isTopDownCamera;" in scene
+assert "FirstPerson" not in scene
 assert "cameraSettings.topDownWheelAngleStepDegrees" in scene
 assert scene.count("m_camera.FollowPlayer(") == 1  # 共通の壁の参照処理を使う。
 assert "updateGameplayCamera(deltatime);" in block(scene, "void WallScene::update(")
@@ -130,46 +130,6 @@ access_checks = "\n".join(
 )
 checks = r'''
 bool near(float a, float b) { return std::abs(a-b) < 0.001f; }
-void checkFirstPersonCamera() {
-    Camera camera;
-    const Vector3 feet{10, 5, 20};
-    camera.SetFirstPersonView(true, 0);
-    camera.FollowFirstPerson(feet, 40, 0, true);
-    assert(camera.IsFirstPerson());
-    assert(near(camera.GetPosition().x,feet.x) && near(camera.GetPosition().z,feet.z));
-    assert(near(camera.GetPosition().y,feet.y + 40 * Camera::getSettings().firstPersonEyeHeightRatio));
-    assert(camera.GetLookat().z < feet.z && near(camera.GetLookat().x,feet.x));
-    camera.ApplyFirstPersonLook(100,-100);
-    camera.FollowFirstPerson(feet,40,16667);
-    assert(camera.GetLookat().x < feet.x && camera.GetLookat().y > camera.GetPosition().y);
-    const float yaw=camera.GetFirstPersonYaw();
-    camera.ApplyFirstPersonLook(0,1000000);
-    camera.FollowFirstPerson(feet,40,0);
-    assert(near(camera.GetFirstPersonYaw(),yaw));
-    assert(camera.GetLookat().y < camera.GetPosition().y);
-    assert(std::hypot(camera.GetLookat().x-feet.x,camera.GetLookat().z-feet.z)>1);
-    camera.Draw();
-    assert(near(camera.GetProjMatrix().first,
-        DirectX::XMConvertToRadians(Camera::getSettings().firstPersonFieldOfViewDegrees)));
-    // 相対入力を分割しても視線は一致する。上下の入力は水平移動の向きを変えない。
-    Camera whole,split;
-    whole.SetFirstPersonView(true,0);split.SetFirstPersonView(true,0);
-    whole.ApplyFirstPersonLook(200,-100);
-    for(int i=0;i<20;++i) split.ApplyFirstPersonLook(10,-5);
-    whole.FollowFirstPerson(feet,40,0);split.FollowFirstPerson(feet,40,0);
-    assert(near(whole.GetFirstPersonYaw(),split.GetFirstPersonYaw()));
-    assert(near(whole.GetLookat().y,split.GetLookat().y));
-    camera.StartDamageShake();camera.FollowFirstPerson(feet,40,10000);
-    camera.Draw();
-    assert(std::abs(Renderer::projection._31)+std::abs(Renderer::projection._32)>0);
-    camera.FollowPlayer(feet,0,false,70,0,{},true);
-    assert(!camera.IsFirstPerson());
-    camera.SetFirstPersonView(true,PI*.5f);
-    camera.FollowFirstPerson(feet,40,0,true);
-    assert(near(camera.GetFirstPersonYaw(),PI*.5f));
-    assert(near(camera.GetLookat().y,camera.GetPosition().y));
-    std::cout << "First person camera passed: eye height, mouse look, pitch limits, FOV, input partitioning, shake and switching\n";
-}
 void checkRearCamera() {
     const auto& settings=Camera::getSettings();
     const float d=settings.followDistance, h=settings.followHeight;
@@ -225,7 +185,7 @@ void checkRearCamera() {
         camera.FollowPlayer(pos,PI*.5f,false,angle,16667);
         assert(near(yaw(pos),0));
     }
-    // 体が横向きでも実移動に追従し、1フレームの旋回量を制限する。
+    // 広場では長距離の横移動・後退・方向転換でもカメラの向きを固定する。
     Vector3 pos=focus;
     float lastYaw=0;
     for(int frame=0;frame<220;++frame){
@@ -234,7 +194,7 @@ void checkRearCamera() {
         assert(std::abs(yaw(pos)-lastYaw)<=DirectX::XMConvertToRadians(settings.followMaxTurnDegreesPerSecond)*.016667f+.0001f);
         lastYaw=yaw(pos);
     }
-    assert(std::abs(lastYaw-PI*.5f)<.01f);
+    assert(near(lastYaw,0));
 
     // Z方向の通路で横移動、短い後退、引き返し、壁の消失を順に確認する。
     pos=focus;
@@ -259,13 +219,40 @@ void checkRearCamera() {
         pos.z+=1;
         camera.FollowPlayer(pos,0,false,angle,16667,corridor);
     }
-    assert(std::abs(std::abs(yaw(pos))-PI)<.01f);
+    assert(near(yaw(pos),0));
     for(int frame=0;frame<10;++frame) camera.FollowPlayer(pos,0,false,angle,16667);
     assert(camera.GetPosition().y>focus.y+h+25);
     for(int frame=0;frame<180;++frame) camera.FollowPlayer(pos,0,false,angle,16667);
     assert(near(camera.GetPosition().y,focus.y+h));
 
-    // 見下ろし視点から切り替えると、壁の判定前に実際の背面方向を選ぶ。
+    // X方向の通路へ入ると速度制限付きで切り替え、広場へ出てもその向きを保つ。
+    pos=focus;
+    const std::array<CameraWall,2> crossCorridor{{
+        {{pos.x,pos.y,pos.z-55},0,2000,100,10},
+        {{pos.x,pos.y,pos.z+55},0,2000,100,10}
+    }};
+    camera.FollowPlayer(pos,0,false,angle,0,{},true);
+    lastYaw=0;
+    for(int frame=0;frame<240;++frame){
+        pos.x+=1;
+        camera.FollowPlayer(pos,PI,false,angle,16667,crossCorridor);
+        const float currentYaw=yaw(pos);
+        assert(std::abs(currentYaw-lastYaw)<=DirectX::XMConvertToRadians(settings.followMaxTurnDegreesPerSecond)*.016667f+.0001f);
+        lastYaw=currentYaw;
+    }
+    assert(std::abs(lastYaw+PI*.5f)<.01f);
+    for(int frame=0;frame<180;++frame){
+        pos.z+=1;
+        camera.FollowPlayer(pos,0,false,angle,16667);
+    }
+    assert(std::abs(yaw(pos)+PI*.5f)<.01f);
+    // 見下ろしから戻しても、体の向きで固定方向をリセットしない。
+    camera.FollowPlayer(pos,0,true,angle,16667);
+    camera.FollowPlayer(pos,0,false,angle,16667);
+    assert(std::abs(yaw(pos)+PI*.5f)<.01f);
+
+    // ステージ初期化後も、見下ろしから戻した時に壁の判定を行う。
+    camera.FollowPlayer(focus,0,false,angle,0,{},true);
     camera.FollowPlayer(focus,0,true,angle,16667,sealed);
     const auto topDown=focus+camera.calculateTopDownOffset(angle);
     assert(near(camera.GetPosition().y,topDown.y) && near(camera.GetPosition().z,topDown.z));
@@ -340,7 +327,7 @@ void checkDamageShake() {
 }
 int main() {
     ACCESS_CHECKS
-    checkFirstPersonCamera();
+    assert(!Camera::getSettings().startTopDown);
     checkDamageShake();
     checkRearCamera();
     const auto& throwSettings = player::getThrowSettings();
