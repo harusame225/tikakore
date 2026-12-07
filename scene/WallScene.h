@@ -41,7 +41,7 @@ class WallScene : public IScene
 {
 public:
 	static constexpr int BOUNDARY_WALL_COUNT = 4;
-	static constexpr int FIXED_INTERIOR_WALL_COUNT = 37;
+	static constexpr int FIXED_INTERIOR_WALL_COUNT = 38;
 	static constexpr int BREAKABLE_WALL_COUNT = 12;
 	static constexpr int BREAKABLE_WALL_FIRST_INDEX =
 		BOUNDARY_WALL_COUNT + FIXED_INTERIOR_WALL_COUNT;
@@ -369,3 +369,4 @@ private:
 	GM31::GE::Collision::BoundingSphere m_localbscollectible{};
 
 };
+

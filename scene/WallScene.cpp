@@ -5234,7 +5234,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	m_player->setSRT(playerStartSrt);
 
     const auto& boundarySpans = stageSettings.boundaryWallSpans;
-	const bool useBoundaryWalls = m_stageNumber != 1 && m_stageNumber != 5;
+	const bool useBoundaryWalls = m_stageNumber != 1 && m_stageNumber != 3;
 	for (int wcnt = 0; wcnt < WALLNUM; ++wcnt)
 	{
 		if (wcnt < BOUNDARY_WALL_COUNT && (!useBoundaryWalls ||
@@ -5679,7 +5679,7 @@ void WallScene::drawStageWalls(bool depthOnly)
 			drawStageModel(SHUTTER_MODEL, wallData, nullptr, depthOnly);
 			continue;
 		}
-        if (m_stageNumber == 6)
+        if (m_stageNumber == 4)
         {
             // field::drawは床を0.2下げる。壁の上面と占有範囲は維持し、
             // 下端だけを床面より下へ埋め込む。
@@ -6250,5 +6250,6 @@ void WallScene::DebugFieldUnduration() {
 
 	ImGui::End();
 }
+
 
 

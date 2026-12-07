@@ -140,7 +140,7 @@ Stage0::Stage0()
     // 0番の枠は2マス分の感圧ゲートで、フォロワー5台の接続で開く。
     m_settings.fixedWalls = {
         { Vector3(0.0f, 0.0f, 275.0f), 0.0f,
-            100.0f, FIXED_WALL_HEIGHT, CELL_SIZE }
+            100.0f, FIXED_WALL_HEIGHT, BREAKABLE_WALL_DEPTH }
     };
     m_settings.pressureGates = {
         { 1, tileCenter(19, 11), CELL_SIZE, 5, 0 }
@@ -181,3 +181,4 @@ Stage0::Stage0()
     assert(m_settings.fixedWalls.size() <= 31);
     assert(m_settings.breakableWalls.size() <= 12);
 }
+

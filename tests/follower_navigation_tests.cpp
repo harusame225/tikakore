@@ -70,7 +70,8 @@ int main()
     // 実際の4つの階で、ゲートが開くと、すべての収集物の初期位置から帰還できることを確認する。
     for(Point p:stage1Items)reaches(p,stage1Base,stage1FixedWalls);
     for(Point p:stage2Items)reaches(p,stage2Base,stage2FixedWalls);
-    for(Point p:stage3Items)reaches(p,stage3Base,stage3FixedWalls);
+    for(Point p:stage5Items)reaches(p,stage5Base,stage5FixedWalls);
     for(Point p:mapItems)reaches(p,mapBase,mapFixedWalls);
     std::cout<<"Follower navigation: U-turn, moving target, rotated walls, formation fallback, gates, reset and four floors passed.\n";
 }
+
