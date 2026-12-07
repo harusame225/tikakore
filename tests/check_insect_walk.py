@@ -123,6 +123,7 @@ checks = r'''
 #include <limits>
 #include <string>
 #include "gameobject/InsectDraw.h"
+#include "system/FrogWalk.h"
 using namespace InsectWalk;
 bool near(float a,float b) {return std::abs(a-b)<0.00005f;}
 int main() {
@@ -252,9 +253,10 @@ void integrationChecks() {
     scene.m_followerCarStates[4].attachedEnemyIndex=0;
     scene.m_followerCarStates[5].attachedBreakableWallSlot=0;
     scene.m_followerCars[6]->pose.pos.y=2; // 地面より上を落下中。
-    scene.m_enemies={std::make_shared<Actor>(),std::make_shared<Actor>()};
+    scene.m_enemies={std::make_shared<Actor>(),std::make_shared<Actor>(),std::make_shared<Actor>()};
     scene.m_enemies[1]->model="car000.x";
-    scene.m_bossEnemyHealth={30,30};
+    scene.m_enemies[2]->model="breath_frog.obj";
+    scene.m_bossEnemyHealth={30,30,30};
     scene.updateInsectAnimations(16667);
     for(int frame=0;frame<20;++frame) {
         for(auto& actor:scene.m_followerCars)actor->pose.pos.x+=.1f;
@@ -264,9 +266,14 @@ void integrationChecks() {
     assert(scene.m_followerCars[0]->gait.weight()>.99f);
     for(int i=1;i<7;++i)assert(scene.m_followerCars[i]->gait.weight()==0);
     assert(scene.m_enemies[0]->gait.weight()>.99f && scene.m_enemies[1]->gait.weight()==0);
+    assert(scene.m_enemies[2]->gait.weight()>.99f);
+    const float frogPhase=scene.m_enemies[2]->gait.phase();
+    for(int frame=0;frame<90;++frame)scene.updateInsectAnimations(16667);
+    assert(scene.m_enemies[2]->gait.weight()==0 && scene.m_enemies[2]->gait.phase()==frogPhase);
     scene.m_bossEnemyHealth[0]=0;
+    scene.m_bossEnemyHealth[2]=0;
     scene.updateInsectAnimations(16667);
-    assert(scene.m_enemies[0]->gait.weight()==0);
+    assert(scene.m_enemies[0]->gait.weight()==0 && scene.m_enemies[2]->gait.weight()==0);
     // 運搬中は実移動から歩数を得るため、setMove(0)でも歩行を継続できる。
     const float old=scene.m_followerCars[0]->gait.phase();
     scene.m_followerCars[0]->pose.pos.z+=.1f;
@@ -281,7 +288,7 @@ with tempfile.TemporaryDirectory(prefix="insect-walk-") as temp:
     directory = Path(temp)
     (directory / "system").mkdir()
     (directory / "gameobject").mkdir()
-    for name in ("system/InsectWalk.h", "system/InsectModelParts.h", "gameobject/InsectDraw.h"):
+    for name in ("system/InsectWalk.h", "system/InsectModelParts.h", "gameobject/InsectDraw.h", "system/FrogWalk.h", "system/FrogModelParts.h"):
         (directory / name).write_bytes((root / name).read_bytes())
     (directory / "system/transform.h").write_text(engine)
     cpp, exe = directory / "check.cpp", directory / "check"

@@ -12,6 +12,7 @@
 #include	"WallScene.h"
 #include "../gameobject/MoleDraw.h"
 #include "../gameobject/InsectDraw.h"
+#include "../gameobject/FrogDraw.h"
 #include "ResultScene.h"
 #include "Stage0.h"
 #include "Stage1.h"
@@ -336,7 +337,7 @@ namespace {
 			Load3DInfo("chase_mole_hind_l.obj", "assets/model/chase_mole_hind_l.obj", "assets/model/"),
 			Load3DInfo("chase_mole_hind_r.obj", "assets/model/chase_mole_hind_r.obj", "assets/model/"),
 
-			Load3DInfo("car_white.x", "assets/model/car_white.x", "assets/model/"),
+			Load3DInfo("breath_frog.obj", "assets/model/breath_frog.obj", "assets/model/"),
 
 			Load3DInfo(
 				"man.fbx",
@@ -3453,6 +3454,8 @@ void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, 
         pose.rot.y += m_enemies[i]->attackSpinAngle();
         if (std::string_view(m_enemies[i]->meshId()) == "normal_beetle.obj")
             forEachBeetleDrawPose(pose, m_enemies[i]->insectGait(), m_enemies[i]->attackHeadPitch(), visit);
+        else if (std::string_view(m_enemies[i]->meshId()) == "breath_frog.obj")
+            forEachFrogDrawPose(pose, m_enemies[i]->insectGait(), visit);
         else visit(m_enemies[i]->meshId(), pose);
     }
     for (const auto& chase : m_chaseEnemies)
@@ -3602,6 +3605,8 @@ void WallScene::draw(uint64_t deltatime)
 		if (std::string_view(m_enemies[bossIndex]->meshId()) == "normal_beetle.obj")
 			forEachBeetleDrawPose(attackSrt, m_enemies[bossIndex]->insectGait(),
 				m_enemies[bossIndex]->attackHeadPitch(), drawPart);
+		else if (std::string_view(m_enemies[bossIndex]->meshId()) == "breath_frog.obj")
+			forEachFrogDrawPose(attackSrt, m_enemies[bossIndex]->insectGait(), drawPart);
 		else drawPart(m_enemies[bossIndex]->meshId(), attackSrt);
 
 		const GM31::GE::Collision::BoundingSphere bossSphere =
@@ -4456,11 +4461,13 @@ void WallScene::updateInsectAnimations(uint64_t deltaMicroseconds)
 	}
 	for (size_t i = 0; i < m_enemies.size(); ++i)
 	{
-		if (!m_enemies[i] || std::string_view(m_enemies[i]->meshId()) != "normal_beetle.obj") continue;
+		if (!m_enemies[i]) continue;
+		const auto id = std::string_view(m_enemies[i]->meshId());
+		if (id != "normal_beetle.obj" && id != "breath_frog.obj") continue;
 		const SRT pose = m_enemies[i]->getSRT();
 		m_enemies[i]->insectGait().observe(deltaMicroseconds, pose.pos.x, pose.pos.z,
 			pose.rot.y, pose.scale.x, m_bossEnemyHealth[i] > 0 && !m_enemies[i]->isAirborne(),
-			InsectWalk::BEETLE_STRIDE);
+			id == "breath_frog.obj" ? FrogWalk::STRIDE : InsectWalk::BEETLE_STRIDE);
 	}
 }
 
@@ -5034,6 +5041,8 @@ void WallScene::init()
 	for (const auto* parts : { &InsectWalk::ANT_PARTS, &InsectWalk::BEETLE_PARTS })
 		for (const auto& part : *parts) loadInsectPart(part);
 	loadInsectPart(InsectWalk::BEETLE_HEAD);
+	for (const auto& part : FrogWalk::PARTS)
+		loadInsectPart({ part.meshId, part.x, part.y, part.z, part.reach });
 
 	m_playerModel.init();
 
