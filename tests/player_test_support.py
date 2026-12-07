@@ -18,7 +18,11 @@ def player_health_logic():
         'void player::update(uint64_t) {}\nvoid player::draw(uint64_t) {}\nvoid player::dispose() {}\n')
 
 def player_capsule_types():
-    collision = (root / 'system/collision.h').read_text(encoding='utf-8-sig')
+    raw = (root / 'system/collision.h').read_bytes()
+    try:
+        collision = raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        collision = raw.decode('cp932')
     return ('namespace GM31::GE::Collision {\n' + block(collision, 'struct BoundingCapsule') + ';\n}\n' + r'''
 struct HumanActor {
     PLAYER_MODEL_SCALE_DECLARATION
