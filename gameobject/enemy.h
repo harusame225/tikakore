@@ -74,8 +74,11 @@ public:
 	virtual const EnemySettings& settings() const { return getSettings(); }
 	virtual const EnemyAttackSettings& attackSettings() const { return getAttackSettings(); }
     virtual uint64_t attackSpinDurationMicroseconds() const;
+    // 既存の攻撃タイマーを共用し、コガネムシは頭部、徘徊敵は回転を動かす。
+    virtual bool usesFeedingAttack() const { return true; }
     void updateAttackAnimation(uint64_t deltaMicroseconds);
     float attackSpinAngle() const;
+    float attackHeadPitch() const;
     bool isAttackSpinning() const { return m_attackSpinDuration > 0; }
 	virtual float visionRange() const { return getVisionRange(); }
 	float updateIdleScan(uint64_t deltaMicroseconds, float yaw, bool idle);

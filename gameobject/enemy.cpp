@@ -21,8 +21,8 @@ namespace
 	// 通常敵の追跡解除距離。対象との中心間距離（XZ）がこの値を超えると帰還する。
 	constexpr float ENEMY_CHASE_RELEASE_DISTANCE = 200.0f;
 
-    // 通常敵が攻撃時に1回転する時間。350000マイクロ秒 = 0.35秒。
-    constexpr uint64_t ENEMY_ATTACK_SPIN_DURATION_US = 350000;
+    // コガネムシが頭を持ち上げ、噛みつき、咀嚼して戻るまでの時間。
+    constexpr uint64_t ENEMY_FEEDING_DURATION_US = 650000;
 
 	// 通常敵だけの攻撃設定。3項目をそれぞれ変更できる。
 	const EnemyAttackSettings ENEMY_ATTACK_SETTINGS
@@ -201,7 +201,7 @@ int enemy::selectChaseTarget(int currentTarget, const Vector3& center, float yaw
 
 uint64_t enemy::attackSpinDurationMicroseconds() const
 {
-    return ENEMY_ATTACK_SPIN_DURATION_US;
+    return ENEMY_FEEDING_DURATION_US;
 }
 
 void enemy::updateAttackAnimation(uint64_t deltaMicroseconds)
@@ -214,9 +214,31 @@ void enemy::updateAttackAnimation(uint64_t deltaMicroseconds)
 
 float enemy::attackSpinAngle() const
 {
-    if (!isAttackSpinning()) return 0.0f;
+    if (!isAttackSpinning() || usesFeedingAttack()) return 0.0f;
     return PI * 2.0f * static_cast<float>(m_attackSpinElapsed) /
         static_cast<float>(m_attackSpinDuration);
+}
+
+float enemy::attackHeadPitch() const
+{
+    if (!isAttackSpinning() || !usesFeedingAttack()) return 0.0f;
+    const float progress = static_cast<float>(m_attackSpinElapsed) /
+        static_cast<float>(m_attackSpinDuration);
+    // 正の角度で頭を上げ、負の角度で口元を下げる。単位はラジアン。
+    // 大きく噛みついた後は、小さな上下動を2回繰り返して捕食を表す。
+    constexpr float keys[][2] = {
+        {0.00f, 0.00f}, {0.12f, 0.18f}, {0.32f, -0.40f}, {0.50f, -0.20f},
+        {0.64f, -0.34f}, {0.78f, -0.18f}, {0.88f, -0.30f}, {1.00f, 0.00f}
+    };
+    for (std::size_t i = 1; i < sizeof(keys) / sizeof(keys[0]); ++i)
+    {
+        if (progress > keys[i][0]) continue;
+        const float t = std::clamp((progress - keys[i - 1][0]) /
+            (keys[i][0] - keys[i - 1][0]), 0.0f, 1.0f);
+        const float blend = t * t * (3.0f - 2.0f * t);
+        return keys[i - 1][1] + (keys[i][1] - keys[i - 1][1]) * blend;
+    }
+    return 0.0f;
 }
 
 int enemy::updateFollowerAttack(uint64_t deltaMicroseconds, const Vector3& center,
@@ -254,7 +276,7 @@ int enemy::updateFollowerAttack(uint64_t deltaMicroseconds, const Vector3& cente
 	if (m_attackElapsedSeconds + 1.0e-9 < std::max(settings.intervalSeconds, 0.0f)) return -1;
 	// 大きなdeltaでも連続消去をせず、次の攻撃まで改めて間隔を空ける。
 	m_attackElapsedSeconds = 0.0;
-    // 命中した台数ではなく、攻撃判定を出した瞬間に1回だけ回転を開始する。
+    // 命中した台数ではなく、攻撃判定を出した瞬間に1回だけモーションを開始する。
     m_attackSpinDuration = attackSpinDurationMicroseconds();
     m_attackSpinElapsed = 0;
 	return victim;

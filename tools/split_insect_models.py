@@ -29,7 +29,7 @@ def read_obj(path):
     return vertices, uv, normals, faces
 
 
-def split(name, expected_vertices, ranges, pivots):
+def split(name, expected_vertices, ranges, pivots, head_ranges=(), head_pivot=(0, 0, 0)):
     vertices, uv, normals, faces = read_obj(ROOT / f"assets/model/{name}.obj")
     assert len(vertices) == expected_vertices, "元モデル変更時は脚の割り当てを更新する"
     owner = [0] * len(vertices)
@@ -38,15 +38,22 @@ def split(name, expected_vertices, ranges, pivots):
             for i in range(begin, end):
                 assert owner[i] == 0
                 owner[i] = part
-    partitions = [[] for _ in range(7)]
+    for begin, end in head_ranges:
+        for i in range(begin, end):
+            assert owner[i] == 0
+            owner[i] = 7
+    partitions = [[] for _ in range(8 if head_ranges else 7)]
     for material, face in faces:
         part = owner[face[0][0]]
         assert all(owner[v] == part for v, _, _ in face), "脚の境界で三角形が分断されている"
         partitions[part].append((material, face))
 
     descriptors = []
-    for part, suffix in enumerate(("body", "front_l", "middle_l", "rear_l", "front_r", "middle_r", "rear_r")):
-        pivot = (0.0, 0.0, 0.0) if part == 0 else pivots[part - 1]
+    suffixes = ("body", "front_l", "middle_l", "rear_l", "front_r", "middle_r", "rear_r")
+    if head_ranges:
+        suffixes += ("head",)
+    for part, suffix in enumerate(suffixes):
+        pivot = (0.0, 0.0, 0.0) if part == 0 else head_pivot if part == 7 else pivots[part - 1]
         group = partitions[part]
         assert group
         used = [sorted({corner[a] for _, face in group for corner in face}) for a in range(3)]
@@ -65,7 +72,7 @@ def split(name, expected_vertices, ranges, pivots):
         filename = f"{name}_{suffix}.obj"
         (ROOT / "assets/model" / filename).write_text("\n".join(output) + "\n")
         # 低い頂点から接地点を推定し、脚ごとの横幅に合わせて振り角を変える。
-        if part:
+        if 1 <= part <= 6:
             low = min(p[1] for p in points)
             toes = [p for p in points if p[1] < low + 0.15]
             reach = abs(sum(p[0] for p in toes) / len(toes))
@@ -74,7 +81,7 @@ def split(name, expected_vertices, ranges, pivots):
         # Assimpの読み込みでZが反転するので、支点も同じ座標系へ変換する。
         descriptors.append((filename, (pivot[0], pivot[1], -pivot[2], reach)))
     assert sum(map(len, partitions)) == len(faces)
-    print(f"{name}: {len(faces)} triangles, body + six legs")
+    print(f"{name}: {len(faces)} triangles, {len(partitions)} parts")
     return descriptors
 
 
@@ -92,15 +99,21 @@ def main():
          [(1280, 1366), (2038, 2148), (3060, 3226), (3852, 3882)],
          [(1366, 1452), (2148, 2258), (3226, 3392), (3882, 3912)]],
         [(-2.1018, 1.5173, 3.9422), (-2.657, 1.438, 0.611), (-2.379, 1.359, -2.8),
-         (2.1018, 1.5173, 3.9422), (2.657, 1.438, 0.611), (2.379, 1.359, -2.8)])
+         (2.1018, 1.5173, 3.9422), (2.657, 1.438, 0.611), (2.379, 1.359, -2.8)],
+        # 頭・目・口元・触角を同じ首の支点で動かす。脚の付け根は胴体側に残す。
+        head_ranges=[(783, 936), (1452, 1525), (1855, 1928), (3392, 3496), (3534, 3633), (3723, 3822)],
+        head_pivot=(0.0, 1.9, 5.1))
     output = ["// tools/split_insect_models.pyで生成。支点はAssimp変換後のモデル座標。",
               "#pragma once", "#include <array>", "namespace InsectWalk {",
               "struct ModelPart { const char* meshId; float x, y, z, reach; };"]
-    for label, parts in (("ANT_PARTS", ant), ("BEETLE_PARTS", beetle)):
+    for label, parts in (("ANT_PARTS", ant), ("BEETLE_PARTS", beetle[:7])):
         output.append(f"inline constexpr std::array<ModelPart, 7> {label}{{{{")
         for filename, values in parts:
             output.append('    {"' + filename + '", ' + ", ".join(f"{v:.9f}f" for v in values) + "},")
         output.append("}};")
+    filename, values = beetle[7]
+    output.append('inline constexpr ModelPart BEETLE_HEAD{"' + filename + '", ' +
+                  ", ".join(f"{v:.9f}f" for v in values) + "};")
     output.append("}")
     (ROOT / "system/InsectModelParts.h").write_text("\n".join(output) + "\n")
 

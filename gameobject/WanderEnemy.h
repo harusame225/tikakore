@@ -15,6 +15,7 @@ public:
     const EnemySettings& settings() const override;
     const EnemyAttackSettings& attackSettings() const override;
     uint64_t attackSpinDurationMicroseconds() const override;
+    bool usesFeedingAttack() const override { return false; }
     float visionRange() const override;
     float chaseReleaseDistance() const override;
     float movementDistance(uint64_t delta) const override;

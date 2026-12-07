@@ -22,3 +22,16 @@ void forEachInsectDrawPose(const SRT& root, const InsectWalk::Gait& gait,
         visit(part.meshId, pose);
     }
 }
+
+template<class Visit>
+void forEachBeetleDrawPose(const SRT& root, const InsectWalk::Gait& gait,
+    float headPitch, Visit&& visit)
+{
+    forEachInsectDrawPose(root, gait, InsectWalk::BEETLE_PARTS, InsectWalk::BEETLE_STRIDE, visit);
+    const auto& head = InsectWalk::BEETLE_HEAD;
+    SRT pose = root;
+    pose.pos = Vector3::Transform(Vector3(head.x, head.y, head.z), root.GetMatrix());
+    pose.pivot = Vector3(0, 0, 0);
+    pose.rot.x += headPitch;
+    visit(head.meshId, pose);
+}

@@ -190,18 +190,25 @@ void attackAnimation() {
     assert(boss.updateFollowerAttack(1,{},cars,{})==3);
     assert(boss.isAttackSpinning() && boss.attackSpinAngle()==0);
     const auto duration=boss.attackSpinDurationMicroseconds();
-    assert(duration==350000);
-    boss.updateAttackAnimation(duration/4);
-    assert(std::abs(boss.attackSpinAngle()-PI*.5f)<.0001f);
+    assert(duration==650000);
+    assert(boss.usesFeedingAttack() && boss.attackHeadPitch()==0);
+    boss.updateAttackAnimation(duration*12/100);
+    assert(std::abs(boss.attackHeadPitch()-.18f)<.0001f && boss.attackSpinAngle()==0);
     boss.updateAttackAnimation(0);
-    assert(std::abs(boss.attackSpinAngle()-PI*.5f)<.0001f);
-    boss.beginReturnHome(); // 対象が倒されたり消えたりしても、回転途中の動作を取り消さない。
-    boss.updateAttackAnimation(duration/2);
-    assert(std::abs(boss.attackSpinAngle()-PI*1.5f)<.0001f);
-    boss.updateAttackAnimation(duration/4-1);
-    assert(boss.attackSpinAngle()>PI*1.99f);
-    boss.updateAttackAnimation(1);
-    assert(!boss.isAttackSpinning() && boss.attackSpinAngle()==0);
+    assert(std::abs(boss.attackHeadPitch()-.18f)<.0001f);
+    boss.beginReturnHome(); // 捕食中に対象が消えても、モーションを最後まで再生する。
+    boss.updateAttackAnimation(duration*20/100);
+    assert(std::abs(boss.attackHeadPitch()+.40f)<.0001f);
+    boss.updateAttackAnimation(duration*18/100);
+    assert(std::abs(boss.attackHeadPitch()+.20f)<.0001f);
+    boss.updateAttackAnimation(duration*14/100);
+    assert(std::abs(boss.attackHeadPitch()+.34f)<.0001f);
+    boss.updateAttackAnimation(duration*14/100);
+    assert(std::abs(boss.attackHeadPitch()+.18f)<.0001f);
+    boss.updateAttackAnimation(duration*10/100);
+    assert(std::abs(boss.attackHeadPitch()+.30f)<.0001f);
+    boss.updateAttackAnimation(duration*12/100);
+    assert(!boss.isAttackSpinning() && boss.attackSpinAngle()==0 && boss.attackHeadPitch()==0);
     assert(boss.getSRT().pos.x==pose.pos.x && boss.getSRT().rot.y==pose.rot.y);
     boss.init();boss.updateFollowerAttack(1500000,{},cars,{});
     boss.updateAttackAnimation(UINT64_MAX);assert(!boss.isAttackSpinning());
@@ -391,7 +398,7 @@ void idleScan() {
 }
 int main() { breathCombatDispatch(); targeting(); attacks(); attackAnimation(); integration(); returning(); idleScan();
     attachedFollowerFacing(false); attachedFollowerFacing(true);
-    std::cout << "Normal enemy combat passed: follower priority, attacks, release distance, wall-safe return, reacquisition, reset, death, transport casualties and one-turn attack animation\n";
+    std::cout << "Normal enemy combat passed: follower priority, attacks, release distance, wall-safe return, reacquisition, reset, death, transport casualties and feeding head animation\n";
 }
 '''
 for marker, value in {'ANIMATION_UPDATE':re.search(r'bossEnemy->updateAttackAnimation\(deltatime\);',scene)[0], 'ENEMY_CODE':enemy_code, 'DECLARATIONS':declarations, 'DEAD':dead,
@@ -400,7 +407,9 @@ for marker, value in {'ANIMATION_UPDATE':re.search(r'bossEnemy->updateAttackAnim
     harness = harness.replace('\n'+marker+'\n', '\n'+value+'\n')
 draw=block(scene, 'void WallScene::draw(')
 assert 'attackSrt.rot.y += m_enemies[bossIndex]->attackSpinAngle();' in draw
-assert 'forEachInsectDrawPose(attackSrt' in draw and 'InsectWalk::BEETLE_PARTS' in draw
+assert 'forEachBeetleDrawPose(attackSrt' in draw and 'm_enemies[bossIndex]->attackHeadPitch()' in draw
+shadow=block(scene, 'void WallScene::forEachStaticShadowCaster(')
+assert 'forEachBeetleDrawPose(pose' in shadow and 'm_enemies[i]->attackHeadPitch()' in shadow
 chase_draw=block(draw, 'for (const auto& chaseEnemy : m_chaseEnemies)')
 assert 'attackSpin' not in chase_draw and 'forEachMoleDrawPose(chaseEnemy->getSRT()' in chase_draw
 with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
