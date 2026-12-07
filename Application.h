@@ -50,7 +50,7 @@ public:
     void Run();
 
     /**
-     * @brief ゲーム内部の描画幅を取得します（フルスクリーンでも固定）.
+     * @brief ゲーム内部の描画幅を取得します（最大化・サイズ変更でも固定）.
      * @return 描画領域の横幅を返します.
      */
     static uint32_t GetWidth() {
@@ -58,16 +58,13 @@ public:
     }
     
     /**
-     * @brief ゲーム内部の描画高さを取得します（フルスクリーンでも固定）.
+     * @brief ゲーム内部の描画高さを取得します（最大化・サイズ変更でも固定）.
      * @return 描画領域の縦幅を返します.
      */
     static uint32_t GetHeight() {
         return m_Height;
     }
 
-    // Fキーで枠なしフルスクリーンを切り替える。描画解像度は保つ。
-    static bool ToggleFullscreen();
-    static bool IsFullscreen() { return m_isFullscreen; }
     // 拡大表示中も、マウス座標をゲーム内部の描画座標へ合わせる。
     static POINT ClientToRenderPoint(POINT point);
 
@@ -92,10 +89,6 @@ private:
     static HWND        m_hWnd;     ///< ウィンドウハンドルです.
     static uint32_t    m_Width;    ///< ウィンドウの横幅です.
     static uint32_t    m_Height;   ///< ウィンドウの縦幅です.
-    static bool        m_isFullscreen;
-    static LONG_PTR    m_windowedStyle;
-    static LONG_PTR    m_windowedExtendedStyle;
-    static WINDOWPLACEMENT m_windowedPlacement;
 
     static bool InitApp();
     static void TermApp();

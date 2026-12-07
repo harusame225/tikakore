@@ -1,4 +1,4 @@
-"""記録用のWin32代替処理を使い、実際の全画面切り替えと座標処理を確認する。
+"""記録用のWin32代替処理を使い、標準の最大化操作と拡大時の座標処理を確認する。
 
 WindowsとDXGIによる実際の画面表示には、Windowsでのビルドが必要。
 """
@@ -24,6 +24,11 @@ mouse = block(read('system/CDirectInput.h'), 'void GetMouseState()')
 assert mouse.index('ScreenToClient') < mouse.index('Application::ClientToRenderPoint(m_MousePoint)')
 assert 'RenderAtGameResolution(ImGui::GetDrawData())' in debug
 assert 'DXGI_MWA_NO_ALT_ENTER' in block(read('system/renderer.cpp'), 'void Renderer::Init()')
+init_window = block(application, 'bool Application::InitWnd()')
+assert 'const auto style = WS_OVERLAPPEDWINDOW;' in init_window
+assert 'AdjustWindowRect(&rc, style, FALSE)' in init_window
+assert 'ToggleFullscreen' not in application + read('Application.h')
+
 harness = r'''
 #include <algorithm>
 #include <cassert>
@@ -31,62 +36,21 @@ harness = r'''
 #include <cstdint>
 #include <iostream>
 #include <vector>
-using LONG=int32_t;using LONG_PTR=intptr_t;using LPARAM=intptr_t;using WPARAM=uintptr_t;
+using LONG=int32_t;using LPARAM=intptr_t;using WPARAM=uintptr_t;
 using UINT=unsigned;using DWORD=unsigned;using BOOL=int;using HWND=void*;using LRESULT=intptr_t;
 #define CALLBACK
 constexpr BOOL FALSE=0;
-constexpr DWORD ERROR_SUCCESS=0;
-constexpr int GWL_STYLE=-16,GWL_EXSTYLE=-20;
-constexpr LONG_PTR WS_CAPTION=0x00c00000,WS_SYSMENU=0x00080000,WS_VISIBLE=0x10000000;
-constexpr LONG_PTR WS_OVERLAPPEDWINDOW=0x00cf0000,WS_POPUP=0x80000000;
-constexpr LONG_PTR WS_EX_DLGMODALFRAME=1,WS_EX_WINDOWEDGE=0x100,WS_EX_CLIENTEDGE=0x200,WS_EX_STATICEDGE=0x20000;
-constexpr UINT SWP_NOSIZE=1,SWP_NOMOVE=2,SWP_NOZORDER=4,SWP_NOACTIVATE=16,SWP_FRAMECHANGED=32,SWP_SHOWWINDOW=64;
-constexpr UINT MONITOR_DEFAULTTONEAREST=2,WM_KEYDOWN=0x100,WM_KEYUP=0x101,WM_DESTROY=2;
-constexpr HWND HWND_TOP=nullptr;
+constexpr UINT WM_KEYDOWN=0x100,WM_KEYUP=0x101,WM_DESTROY=2,WM_SYSCOMMAND=0x112;
+constexpr WPARAM SC_MAXIMIZE=0xf030,SC_RESTORE=0xf120,SC_MINIMIZE=0xf020;
 struct POINT {LONG x{},y{};};
 struct RECT {LONG left{},top{},right{},bottom{};};
-struct WINDOWPLACEMENT {UINT length{},flags{},showCmd{};POINT ptMinPosition{},ptMaxPosition{};RECT rcNormalPosition{};};
-struct MONITORINFO {DWORD cbSize{};RECT rcMonitor{},rcWork{};DWORD dwFlags{};};
-RECT windowRect{100,80,1396,839},monitorRect{0,0,1920,1080};
-LONG_PTR style=WS_CAPTION|WS_SYSMENU|WS_VISIBLE,extendedStyle=0;
-DWORD lastError{};
-bool failMonitor{},failGetPlacement{},failSetPlacement{},failPosition{},minimized{};
-int failAttribute{},positions{},quits{};
-bool same(RECT a,RECT b){return a.left==b.left && a.top==b.top && a.right==b.right && a.bottom==b.bottom;}
-void SetLastError(DWORD value){lastError=value;}
-DWORD GetLastError(){return lastError;}
-LONG_PTR GetWindowLongPtr(HWND,int index){return index==GWL_STYLE?style:extendedStyle;}
-LONG_PTR SetWindowLongPtr(HWND,int index,LONG_PTR value) {
-    if(failAttribute==index){failAttribute=0;lastError=5;return 0;}
-    auto& target=index==GWL_STYLE?style:extendedStyle;const auto before=target;target=value;return before;
-}
-BOOL GetWindowPlacement(HWND,WINDOWPLACEMENT* value) {
-    assert(value->length==sizeof(*value));if(failGetPlacement)return FALSE;
-    value->showCmd=1;value->rcNormalPosition=windowRect;return 1;
-}
-BOOL SetWindowPlacement(HWND,const WINDOWPLACEMENT* value) {
-    if(failSetPlacement){failSetPlacement=false;return FALSE;}
-    assert(value->length==sizeof(*value));windowRect=value->rcNormalPosition;return 1;
-}
-BOOL GetWindowRect(HWND,RECT* value){*value=windowRect;return 1;}
-int MonitorFromWindow(HWND,UINT flags){assert(flags==MONITOR_DEFAULTTONEAREST);return 1;}
-BOOL GetMonitorInfo(int,MONITORINFO* value) {
-    assert(value->cbSize==sizeof(*value));if(failMonitor)return FALSE;
-    value->rcMonitor=monitorRect;return 1;
-}
-BOOL SetWindowPos(HWND,HWND after,int x,int y,int width,int height,UINT flags) {
-    assert(after==nullptr);++positions;
-    if(failPosition){failPosition=false;return FALSE;}
-    const LONG w=windowRect.right-windowRect.left,h=windowRect.bottom-windowRect.top;
-    if(!(flags&SWP_NOMOVE)){windowRect.left=x;windowRect.top=y;windowRect.right=x+w;windowRect.bottom=y+h;}
-    if(!(flags&SWP_NOSIZE)){windowRect.right=windowRect.left+width;windowRect.bottom=windowRect.top+height;}
-    assert(flags&SWP_FRAMECHANGED);return 1;
-}
+RECT clientRect{0,0,1280,720};
+bool minimized{};
+int quits{},defaultCalls{};
+UINT lastMessage{};WPARAM lastParameter{};
 BOOL GetClientRect(HWND window,RECT* value) {
     if(!window)return FALSE;
-    *value={};if(minimized)return 1;
-    value->right=windowRect.right-windowRect.left-((style&WS_CAPTION)?16:0);
-    value->bottom=windowRect.bottom-windowRect.top-((style&WS_CAPTION)?39:0);return 1;
+    *value=minimized?RECT{}:clientRect;return 1;
 }
 namespace ImGui {
     struct IO {bool WantCaptureKeyboard{};};
@@ -96,20 +60,17 @@ namespace ImGui {
 }
 LRESULT ImGui_ImplWin32_WndProcHandler(HWND,UINT,WPARAM,LPARAM){return ImGui::handled;}
 void PostQuitMessage(int){++quits;}
-LRESULT DefWindowProc(HWND,UINT,WPARAM,LPARAM){return 77;}
+LRESULT DefWindowProc(HWND,UINT msg,WPARAM wp,LPARAM){
+    ++defaultCalls;lastMessage=msg;lastParameter=wp;return 77;
+}
 struct Application {
     static inline HWND m_hWnd=reinterpret_cast<HWND>(1);
     static inline uint32_t m_Width=1280,m_Height=720;
-    static inline bool m_isFullscreen=false;
-    static inline LONG_PTR m_windowedStyle{},m_windowedExtendedStyle{};
-    static inline WINDOWPLACEMENT m_windowedPlacement{sizeof(WINDOWPLACEMENT)};
-    static bool ToggleFullscreen();
     static POINT ClientToRenderPoint(POINT point);
     static LRESULT WndProc(HWND,UINT,WPARAM,LPARAM);
     static uint32_t GetWidth(){return m_Width;}
     static uint32_t GetHeight(){return m_Height;}
 };
-TOGGLE
 MOUSE
 WNDPROC
 struct ImVec2 {float x{},y{};ImVec2()=default;ImVec2(float a,float b):x(a),y(b){}};
@@ -141,49 +102,41 @@ void ImGui_ImplDX11_RenderDrawData(ImDrawData* data) {
 IMGUI_RENDER
 void windows() {
     const HWND handle=Application::m_hWnd;
-    Application::m_hWnd=nullptr;assert(!Application::ToggleFullscreen());
+    Application::m_hWnd=nullptr;
     const auto missing=Application::ClientToRenderPoint({12,34});assert(missing.x==12 && missing.y==34);
     Application::m_hWnd=handle;
-    for(const RECT monitor:std::vector<RECT>{{0,0,1920,1080},{0,0,3840,2160},{-2560,0,0,1440},{0,-1200,1920,0}}) {
-        monitorRect=monitor;
-        const RECT original{monitor.left+100,monitor.top+80,monitor.left+1396,monitor.top+839};
-        const LONG_PTR originalStyle=WS_CAPTION|WS_SYSMENU|WS_VISIBLE,originalEx=WS_EX_WINDOWEDGE|WS_EX_CLIENTEDGE;
-        windowRect=original;style=originalStyle;extendedStyle=originalEx;
-        for(int repeat=0;repeat<5;++repeat) {
-            assert(Application::WndProc(handle,WM_KEYDOWN,'F',0)==0);
-            assert(Application::m_isFullscreen && same(windowRect,monitor));
-            assert((style&WS_CAPTION)==0 && (style&WS_POPUP)!=0 && extendedStyle==0);
-            const int calls=positions;
-            Application::WndProc(handle,WM_KEYDOWN,'F',static_cast<LPARAM>(1)<<30);
-            Application::WndProc(handle,WM_KEYUP,'F',0);assert(positions==calls && Application::m_isFullscreen);
-            const int width=monitor.right-monitor.left,height=monitor.bottom-monitor.top;
-            const auto center=Application::ClientToRenderPoint({width/2,height/2});assert(center.x==640 && center.y==360);
-            const auto last=Application::ClientToRenderPoint({width-1,height-1});assert(last.x==1279 && last.y==719);
-            const auto outside=Application::ClientToRenderPoint({-1,-1});assert(outside.x<0 && outside.y<0);
-            assert(Application::GetWidth()==1280 && Application::GetHeight()==720);
-            Application::WndProc(handle,WM_KEYDOWN,'F',0);
-            assert(!Application::m_isFullscreen && same(windowRect,original));
-            assert(style==originalStyle && extendedStyle==originalEx);
-            const auto point=Application::ClientToRenderPoint({321,234});assert(point.x==321 && point.y==234);
+    // 最大化・復元・最小化をWindowsの標準処理へ渡す。
+    for(WPARAM command:{SC_MAXIMIZE,SC_RESTORE,SC_MINIMIZE}) {
+        const int before=defaultCalls;
+        assert(Application::WndProc(handle,WM_SYSCOMMAND,command,0)==77);
+        assert(defaultCalls==before+1 && lastMessage==WM_SYSCOMMAND && lastParameter==command);
+    }
+    // Fキーでは表示を切り替えず、通常のキー入力として処理する。
+    for(bool context:{false,true}) for(bool capture:{false,true}) {
+        ImGui::context=context;ImGui::io.WantCaptureKeyboard=capture;
+        for(UINT message:{WM_KEYDOWN,WM_KEYUP}) for(LPARAM repeat:{LPARAM{0},LPARAM{1}<<30}) {
+            const int before=defaultCalls;
+            assert(Application::WndProc(handle,message,'F',repeat)==77);
+            assert(defaultCalls==before+1 && lastMessage==message && lastParameter=='F');
         }
     }
-    const RECT original=windowRect;const auto oldStyle=style,oldEx=extendedStyle;
-    failMonitor=true;assert(!Application::ToggleFullscreen());failMonitor=false;
-    failGetPlacement=true;assert(!Application::ToggleFullscreen());failGetPlacement=false;
-    failAttribute=GWL_EXSTYLE;assert(!Application::ToggleFullscreen());
-    assert(!Application::m_isFullscreen && same(windowRect,original) && style==oldStyle && extendedStyle==oldEx);
-    failPosition=true;assert(!Application::ToggleFullscreen());
-    assert(!Application::m_isFullscreen && same(windowRect,original) && style==oldStyle && extendedStyle==oldEx);
-    assert(Application::ToggleFullscreen());const auto fullStyle=style,fullEx=extendedStyle;
-    failSetPlacement=true;assert(!Application::ToggleFullscreen());
-    assert(Application::m_isFullscreen && same(windowRect,monitorRect) && style==fullStyle && extendedStyle==fullEx);
-    failPosition=true;assert(!Application::ToggleFullscreen());assert(Application::m_isFullscreen && same(windowRect,monitorRect));
-    assert(Application::ToggleFullscreen());assert(same(windowRect,original));
-    ImGui::io.WantCaptureKeyboard=true;Application::WndProc(handle,WM_KEYDOWN,'F',0);assert(!Application::m_isFullscreen);
-    ImGui::io.WantCaptureKeyboard=false;ImGui::context=false;
-    Application::WndProc(handle,WM_KEYDOWN,'F',0);assert(Application::m_isFullscreen);
-    ImGui::context=true;assert(Application::ToggleFullscreen());
-    ImGui::handled=true;assert(Application::WndProc(handle,WM_KEYDOWN,'A',0)==1);ImGui::handled=false;
+    ImGui::context=true;
+    // Windowsが変更したクライアント領域に対し、描画解像度と選択位置を保つ。
+    for(const RECT size:std::vector<RECT>{{0,0,1280,720},{0,0,1920,1080},{0,0,3840,2160},
+                                        {0,0,2560,1080},{0,0,800,600},{0,0,1280,720}}) {
+        clientRect=size;
+        const int width=size.right,height=size.bottom;
+        const auto center=Application::ClientToRenderPoint({width/2,height/2});assert(center.x==640 && center.y==360);
+        const auto last=Application::ClientToRenderPoint({width-1,height-1});
+        assert(last.x==(width==800?1278:1279) && last.y==(height==600?718:719));
+        const auto outside=Application::ClientToRenderPoint({-1,-1});assert(outside.x<0 && outside.y<0);
+        assert(Application::GetWidth()==1280 && Application::GetHeight()==720);
+    }
+    const auto point=Application::ClientToRenderPoint({321,234});assert(point.x==321 && point.y==234);
+    ImGui::handled=true;
+    const int before=defaultCalls;
+    assert(Application::WndProc(handle,WM_KEYDOWN,'F',0)==1);assert(defaultCalls==before);
+    assert(Application::WndProc(handle,WM_KEYDOWN,'A',0)==1);ImGui::handled=false;
     assert(Application::WndProc(handle,WM_KEYDOWN,'A',0)==77);
     minimized=true;const auto zero=Application::ClientToRenderPoint({7,8});assert(zero.x==7 && zero.y==8);minimized=false;
     Application::WndProc(handle,WM_DESTROY,0,0);assert(quits==1);
@@ -204,10 +157,9 @@ void imgui() {
     }
     const int before=renders;RenderAtGameResolution(nullptr);ImDrawData zero;RenderAtGameResolution(&zero);assert(renders==before);
 }
-int main(){windows();imgui();std::cout<<"Fullscreen: F/repeat/capture, original window restore, multiple monitors, rollback, mouse mapping and ImGui scaling passed.\n";}
+int main(){windows();imgui();std::cout<<"Window controls: native maximize/restore/minimize, F has no toggle, mouse mapping and ImGui scaling passed.\n";}
 '''
 for marker, code in {
-    'TOGGLE': block(application, 'bool Application::ToggleFullscreen()'),
     'MOUSE': block(application, 'POINT Application::ClientToRenderPoint('),
     'WNDPROC': block(application, 'LRESULT CALLBACK Application::WndProc('),
     'IMGUI_RENDER': block(debug, 'void RenderAtGameResolution('),
