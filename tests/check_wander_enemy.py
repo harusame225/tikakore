@@ -237,7 +237,7 @@ with tempfile.TemporaryDirectory(prefix='wander-enemy-') as temp:
         (directory/'system'/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ['enemy.h','WanderEnemy.h','WanderEnemy.cpp']:
         (directory/'gameobject'/name).write_bytes((root/'gameobject'/name).read_bytes())
-    for name in ['EnemyNavigation.h','TransportNavigation.h']:
+    for name in ['EnemyNavigation.h','TransportNavigation.h','InsectWalk.h']:
         (directory/'system'/name).write_bytes((root/'system'/name).read_bytes())
     (directory/'check.cpp').write_text(harness)
     command=['g++','-std=c++20','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-O1',

@@ -1094,7 +1094,7 @@ harness = harness.replace("ENEMY_REQUIRED", enemy_required)
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "REWARD_LAUNCH_DURATION_MICROSECONDS",
      "m_stage", "m_stageSettings", "m_abyssTransportWalls", "m_bridgeDeliveredBoards", "m_bridgeReservedBoards",
-     "m_pressureGateCounts", "m_boardRoutes", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
+     "m_pressureGateCounts", "m_boardRoutes", "m_stageReflection", "m_grassReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
      "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim",
      "DEFAULT_PLAYER_MODEL_SCALE", "m_playerCollisionScale",
      "m_collectibleItems", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
@@ -1121,7 +1121,7 @@ with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
         (directory / "system" / name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ("player.h", "CollectibleItem.cpp", "CollectibleItem.h", "FollowerCar.cpp", "FollowerCar.h"):
         (directory / "gameobject" / name).write_bytes((root / "gameobject" / name).read_bytes())
-    for name in ("DeliveryRewardNotice.h", "Timer.cpp", "Timer.h", "FloorIntro.h", "EnemyNavigation.h", "TransportNavigation.h"):
+    for name in ("DeliveryRewardNotice.h", "Timer.cpp", "Timer.h", "FloorIntro.h", "EnemyNavigation.h", "TransportNavigation.h", "InsectWalk.h"):
         (directory / "system" / name).write_bytes((root / "system" / name).read_bytes())
     source = directory / "check.cpp"
     source.write_text(harness)

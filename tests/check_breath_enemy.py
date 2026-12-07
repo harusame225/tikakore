@@ -254,7 +254,7 @@ with tempfile.TemporaryDirectory(prefix='breath-enemy-') as temp:
         (d/'system'/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ('enemy.h','BreathEnemy.h','BreathEnemy.cpp','FollowerCar.h','FollowerCar.cpp'):
         (d/'gameobject'/name).write_bytes((root/'gameobject'/name).read_bytes())
-    for name in ('EnemyNavigation.h','TransportNavigation.h','FollowerEscape.h'):
+    for name in ('EnemyNavigation.h','TransportNavigation.h','FollowerEscape.h','InsectWalk.h'):
         (d/'system'/name).write_bytes((root/'system'/name).read_bytes())
     (d/'check.cpp').write_text(harness)
     subprocess.run(['g++','-std=c++20','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-Wno-unused-const-variable',

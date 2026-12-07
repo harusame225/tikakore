@@ -11,7 +11,7 @@ for project in root.glob('*.vcxproj*'):
     for name in ('TitleScene', 'WallScene', 'ResultScene'):
         for extension in ('h', 'cpp'):
             assert entries.count(f'scene\\{name}.{extension}') == 1
-assert 'SceneManager::SetCurrentScene("TitleScene")' in (root / 'game.cpp').read_text(encoding='cp932')
+assert 'SceneManager::SetCurrentScene("TitleScene")' in (root / 'game.cpp').read_text(encoding='utf-8-sig')
 
 rendering = r'''
 #pragma once
@@ -33,12 +33,14 @@ struct Vector2 {
     Vector2 operator-(Vector2 p) const { return {x - p.x, y - p.y}; }
     Vector2 operator*(float scale) const { return {x * scale, y * scale}; }
 };
+struct Matrix4x4;
 struct Vector3 {
     float x{}, y{}, z{};
     float Length() const { return std::sqrt(x * x + y * y + z * z); }
     Vector3 operator+(Vector3 v) const { return {x + v.x, y + v.y, z + v.z}; }
     Vector3 operator-(Vector3 v) const { return {x - v.x, y - v.y, z - v.z}; }
     Vector3 operator*(float scale) const { return {x * scale, y * scale, z * scale}; }
+    static Vector3 Transform(Vector3, const Matrix4x4&);
 };
 struct Vector4 {
     float x{}, y{}, z{}, w{};
@@ -51,8 +53,13 @@ struct Matrix4x4 {
     float width{}, height{};
     Vector3 position, scale, rotation;
 };
+inline Vector3 Vector3::Transform(Vector3 p, const Matrix4x4& m) {
+    const float c=std::cos(m.rotation.y),s=std::sin(m.rotation.y);
+    return {m.position.x+p.x*m.scale.x*c+p.z*m.scale.z*s,
+            m.position.y+p.y*m.scale.y,m.position.z-p.x*m.scale.x*s+p.z*m.scale.z*c};
+}
 struct SRT {
-    Vector3 pos{}, scale{1.0f, 1.0f, 1.0f}, rot{};
+    Vector3 pos{}, scale{1.0f, 1.0f, 1.0f}, rot{}, pivot{};
     Matrix4x4 GetMatrix() const { return {0.0f, 0.0f, pos, scale, rot}; }
 };
 namespace DirectX {
@@ -100,12 +107,13 @@ struct CShader {
     void SetGPU() { bound = true; }
 };
 struct CStaticMesh {
-    enum class Asset { Follower, Chase, ChaseLimb };
+    enum class Asset { Follower, Chase, ChaseLimb, FollowerLimb };
     Asset asset{};
     void Load(const std::string& filename, const std::string& directory) {
         assert(directory == "assets/model/");
-        assert(filename == "assets/model/follower_ant.obj" || filename.starts_with("assets/model/chase_mole_"));
-        asset = filename == "assets/model/follower_ant.obj" ? Asset::Follower :
+        assert(filename.starts_with("assets/model/follower_ant_") || filename.starts_with("assets/model/chase_mole_"));
+        asset = filename == "assets/model/follower_ant_body.obj" ? Asset::Follower :
+            filename.starts_with("assets/model/follower_ant_") ? Asset::FollowerLimb :
             filename == "assets/model/chase_mole_body.obj" ? Asset::Chase : Asset::ChaseLimb;
     }
 };
@@ -161,15 +169,18 @@ struct GrassBatch {
 };
 struct CStaticMeshRenderer {
     using Asset = CStaticMesh::Asset;
-    struct DrawnCar { Vector2 position; float yaw, scale; Asset asset; float pitch, height; };
+    struct DrawnCar { Vector2 position; float yaw, scale; Asset asset; float pitch, height, roll; };
     static inline int loads{}, disposals{};
     static inline std::vector<DrawnCar> cars, shadows;
+    static inline std::vector<DrawnCar> antLegs, antLegShadows;
     Asset asset{};
     void Init(CStaticMesh& mesh) { asset = mesh.asset; ++loads; }
     void Draw() {
         assert(CShader::bound && (depthPass || Renderer::brightness > 0.32f) && Renderer::world.scale.x > 0.0f);
-        (depthPass ? shadows : cars).push_back({Renderer::screenPoint(Renderer::world.position),
-                        Renderer::world.rotation.y, Renderer::world.scale.x, asset, Renderer::world.rotation.x, Renderer::world.position.y});
+        auto& target = asset == Asset::FollowerLimb ? (depthPass ? antLegShadows : antLegs) : (depthPass ? shadows : cars);
+        target.push_back({Renderer::screenPoint(Renderer::world.position),
+                        Renderer::world.rotation.y, Renderer::world.scale.x, asset, Renderer::world.rotation.x,
+                        Renderer::world.position.y, Renderer::world.rotation.z});
     }
     ~CStaticMeshRenderer() { ++disposals; }
 };
@@ -332,6 +343,8 @@ void frame(bool enter, int x = 0, int y = 0, bool click = false, uint64_t elapse
     DirectWrite::lines.clear();
     DirectWrite::hovered.clear();
     CStaticMeshRenderer::shadows.clear();
+    CStaticMeshRenderer::antLegShadows.clear();
+    CStaticMeshRenderer::antLegs.clear();
     HumanActor::shadows.clear();
     TitleShadows::glyphs.clear();
     CStaticMeshRenderer::cars.clear();
@@ -341,6 +354,16 @@ void frame(bool enter, int x = 0, int y = 0, bool click = false, uint64_t elapse
     if (dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene())) {
         assert(GrassBatch::loads == 1 && GrassBatch::draws == field::draws);
         assert(CStaticMeshRenderer::cars.size() == CStaticMeshRenderer::shadows.size());
+        const auto& legs = CStaticMeshRenderer::antLegs;
+        const auto& legShadows = CStaticMeshRenderer::antLegShadows;
+        assert(legs.size() == legShadows.size());
+        assert(legs.size() == 6 * static_cast<size_t>(std::count_if(CStaticMeshRenderer::cars.begin(), CStaticMeshRenderer::cars.end(),
+            [](const auto& car) { return car.asset == CStaticMesh::Asset::Follower; })));
+        for (size_t i = 0; i < legs.size(); ++i) {
+            assert(legs[i].yaw == legShadows[i].yaw && legs[i].roll == legShadows[i].roll);
+            assert(legs[i].position.x == legShadows[i].position.x && legs[i].position.y == legShadows[i].position.y);
+            assert(legs[i].height == legShadows[i].height);
+        }
         for (size_t i = 0; i < CStaticMeshRenderer::cars.size(); ++i) {
             const auto& car = CStaticMeshRenderer::cars[i];
             const auto& shadow = CStaticMeshRenderer::shadows[i];
@@ -569,7 +592,7 @@ int main() {
     assert(dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene()));
     assert(!SceneManager::GetCurrentScene()->showsDebugInformation());
     assert(field::loads == 1 && field::draws == 1 && WallScene::loads == 0);
-    assert(CShader::loads == 1 && CStaticMeshRenderer::loads == 6 && HumanActor::loads == 1);
+    assert(CShader::loads == 1 && CStaticMeshRenderer::loads == 12 && HumanActor::loads == 1);
     checkIntro(1280, 720);
     checkCrossings(1280, 720);
 
@@ -665,7 +688,7 @@ int main() {
     SceneManager::Draw(16667);
     assert(!SceneManager::GetCurrentScene());
     assert(field::disposals == 1 && WallScene::disposals == 1 && DirectWrite::destructions == 4);
-    assert(CStaticMeshRenderer::disposals == 6 && HumanActor::disposals == 1);
+    assert(CStaticMeshRenderer::disposals == 12 && HumanActor::disposals == 1);
     assert(GrassBatch::disposals == 1);
     assert(DustParticleSystem::current == nullptr);
     std::cout << "Scene transitions passed: title deliveries, eight randomized two-second crossings, loading, controls and replay.\n";
@@ -679,6 +702,7 @@ with tempfile.TemporaryDirectory(prefix='scene-transitions-') as tmp:
                'scene/TitleScene.h', 'scene/ResultScene.h', 'system/GrassPlacement.h',
                'system/MoleWalk.h', 'system/MoleModelParts.h', 'gameobject/MoleDraw.h')
     headers += ('system/DustParticles.h',)
+    headers += ('system/InsectWalk.h', 'system/InsectModelParts.h', 'gameobject/InsectDraw.h')
     for name in (*sources, *headers):
         dest = directory / name
         dest.parent.mkdir(parents=True, exist_ok=True)

@@ -5,6 +5,7 @@
 #include <random>
 #include "../system/IScene.h"
 #include "../system/MoleWalk.h"
+#include "../system/InsectWalk.h"
 
 class TitleShadows;
 class GrassBatch;
@@ -33,13 +34,16 @@ private:
 
 	void updateMouseMenu();
 	void updateCrossing(float seconds);
+	void updateCarrierGaits(uint64_t deltaMicroseconds);
 	void drawCrossing(float viewWidth, float viewHeight);
 	std::unique_ptr<field> m_floor;
 	std::unique_ptr<GrassBatch> m_grass;
 	std::unique_ptr<TitleShadows> m_shadows;
 	std::unique_ptr<CShader> m_modelShader;
 	std::unique_ptr<HumanActor> m_playerModel;
-	std::unique_ptr<CStaticMeshRenderer> m_followerRenderer;
+	std::array<std::unique_ptr<CStaticMeshRenderer>, 7> m_followerRenderers;
+	std::array<InsectWalk::Gait, 4> m_carrierGaits;
+	std::array<InsectWalk::Gait, 10> m_crossingFollowerGaits;
 	std::array<std::unique_ptr<CStaticMeshRenderer>, 5> m_chaseRenderers;
 	MoleWalk::Gait m_chaseGait;
 	std::unique_ptr<DustParticleSystem> m_dustParticles;

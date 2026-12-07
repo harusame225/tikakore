@@ -400,9 +400,9 @@ for marker, value in {'ANIMATION_UPDATE':re.search(r'bossEnemy->updateAttackAnim
     harness = harness.replace('\n'+marker+'\n', '\n'+value+'\n')
 draw=block(scene, 'void WallScene::draw(')
 assert 'attackSrt.rot.y += m_enemies[bossIndex]->attackSpinAngle();' in draw
-assert 'bossWorldMtx = attackSrt.GetMatrix();' in draw
+assert 'forEachInsectDrawPose(attackSrt' in draw and 'InsectWalk::BEETLE_PARTS' in draw
 chase_draw=block(draw, 'for (const auto& chaseEnemy : m_chaseEnemies)')
-assert 'attackSpin' not in chase_draw and 'getSRT().GetMatrix()' in chase_draw
+assert 'attackSpin' not in chase_draw and 'forEachMoleDrawPose(chaseEnemy->getSRT()' in chase_draw
 with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
     directory=Path(temp)
     (directory/'gameobject').mkdir(); (directory/'system').mkdir()
@@ -411,7 +411,7 @@ with tempfile.TemporaryDirectory(prefix='normal-enemy-combat-') as temp:
         (directory/'system'/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
     for name in ('enemy.h','BreathEnemy.h','BreathEnemy.cpp','FollowerCar.h','FollowerCar.cpp','CollectibleItem.h','CollectibleItem.cpp'):
         (directory/'gameobject'/name).write_bytes((root/'gameobject'/name).read_bytes())
-    for name in ('EnemyNavigation.h','TransportNavigation.h','DeliveryRewardNotice.h'):
+    for name in ('EnemyNavigation.h','TransportNavigation.h','DeliveryRewardNotice.h','InsectWalk.h'):
         (directory/'system'/name).write_bytes((root/'system'/name).read_bytes())
     (directory/'check.cpp').write_text(harness)
     executable=directory/'check'

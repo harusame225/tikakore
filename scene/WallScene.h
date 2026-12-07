@@ -150,6 +150,7 @@ private:
 	Vector3 getHeldFollowerPosition() const;
 	SRT getFollowerContactSRT(size_t followerIndex) const;
 	bool getFollowerDrawSRT(size_t followerIndex, SRT& pose) const;
+	void updateInsectAnimations(uint64_t deltaMicroseconds);
 	size_t getLivingFollowerCount() const;
 	void removeFollower(size_t followerIndex);
 	bool removeFollowerOnBlackFloor(size_t followerIndex, const Vector3& position);

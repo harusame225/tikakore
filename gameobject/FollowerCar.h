@@ -5,6 +5,7 @@
 #include "../system/IScene.h"
 #include "../system/commontypes.h"
 #include "../system/EnemyNavigation.h"
+#include "../system/InsectWalk.h"
 
 // フォロワーの追従パラメータ。投擲ガイドと投擲は player.cpp で調整する。
 // 実際の数値は FollowerCar.cpp の FOLLOWER_CAR_SETTINGS で設定する。
@@ -22,6 +23,8 @@ class FollowerCar : public gameobject
 {
 public:
 	static const FollowerCarSettings& getSettings();
+	InsectWalk::Gait& walkGait() { return m_walkGait; }
+	const InsectWalk::Gait& walkGait() const { return m_walkGait; }
 
 	explicit FollowerCar(IScene* scene)
 		: gameobject(scene)
@@ -64,6 +67,7 @@ public:
 	}
 
 private:
+	InsectWalk::Gait m_walkGait;
 	EnemyNavigation::ChaseRoute m_followRoute;
 	Vector3 m_move{ 0, 0, 0 };
 	bool m_wallHit{ false };

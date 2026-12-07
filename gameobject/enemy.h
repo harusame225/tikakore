@@ -8,6 +8,7 @@
 #include "../system/collision.h"
 #include "../system/TransportNavigation.h"
 #include "../system/EnemyNavigation.h"
+#include "../system/InsectWalk.h"
 
 // 敵の数値は enemy.cpp の ENEMY_SETTINGS / ENEMY_VISION_RANGE で調整する。
 struct EnemySettings
@@ -51,6 +52,8 @@ struct EnemyFollowerTarget
 class enemy : public gameobject {
 
 public:
+    InsectWalk::Gait& insectGait() { return m_insectGait; }
+    const InsectWalk::Gait& insectGait() const { return m_insectGait; }
     virtual int contactDamage() const;
     virtual const char* meshId() const { return "normal_beetle.obj"; }
 	// 扇形の視界の距離は enemy.cpp の ENEMY_VISION_RANGE で調整する。
@@ -166,6 +169,7 @@ protected:
 	void finishReturnHome() { m_returningHome = false; m_returnRoute.reset(); stopMove(); }
 
 private:
+	InsectWalk::Gait m_insectGait;
 	Vector3 m_homePosition{0, 0, 0};
 	bool m_returningHome{false};
 	TransportNavigation::Route m_returnRoute;

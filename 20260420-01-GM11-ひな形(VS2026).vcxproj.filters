@@ -347,6 +347,15 @@
     <ClInclude Include="system\MoleWalk.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="system\InsectWalk.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="system\InsectModelParts.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="gameobject\InsectDraw.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="gameobject\MoleDraw.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
