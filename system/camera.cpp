@@ -14,8 +14,8 @@ namespace
 	const GameplayCameraSettings GAMEPLAY_CAMERA_SETTINGS
 	{
 		true,	// startTopDown: trueで見下ろし視点から開始（Cキーで切り替え）
-		300.0f,	// followDistance: 通常視点のプレイヤー後方距離
-		130.0f,	// followHeight: 通常視点の高さ
+		180.0f,	// followDistance: 通常視点のプレイヤー後方距離
+		100.0f,	// followHeight: 通常視点の高さ
 		3.0f,	// followTurnResponse: 大きいほど車の向きに早く追いつく
 		90.0f,	// followMaxTurnDegreesPerSecond: 背面カメラの最大旋回速度（度/秒）
 		4.0f,	// followWallClearance: カメラと壁の間に残す余裕
