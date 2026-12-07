@@ -6,32 +6,28 @@
 
 namespace
 {
-	// ‰æ–Ê•‚Ì–ñ0.3%‚ğãŒÀ‚ÉA0.18•b‚ÅŒ¸Š‚·‚é”íƒ_ƒ[ƒW‰‰oB
+	// ç”»é¢å¹…ã®ç´„0.3%ã‚’ä¸Šé™ã«ã€0.18ç§’ã§æ¸›è¡°ã™ã‚‹è¢«ãƒ€ãƒ¡ãƒ¼ã‚¸æ¼”å‡ºã€‚
 	constexpr uint64_t DAMAGE_SHAKE_DURATION_MICROSECONDS = 180000;
 	constexpr float DAMAGE_SHAKE_CLIP_AMPLITUDE = 0.050f;
-	// ’Êí‹“_‚ÆŒ©‰º‚ë‚µ‹“_‚Ì‚‚³EŠp“xEƒzƒC[ƒ‹Š´“x‚Í‚±‚±‚Å’²®‚·‚éB
-	// Œ©‰º‚ë‚µŠp“x‚Í90“x‚É‹ß‚¢‚Ù‚Ç^ãA”’l‚ğ‰º‚°‚é‚Ù‚ÇÎ‚ß‚É‚È‚éB
+	// é€šå¸¸è¦–ç‚¹ã¨è¦‹ä¸‹ã‚ã—è¦–ç‚¹ã®é«˜ã•ãƒ»è§’åº¦ãƒ»ãƒ›ã‚¤ãƒ¼ãƒ«æ„Ÿåº¦ã¯ã“ã“ã§èª¿æ•´ã™ã‚‹ã€‚
+	// è¦‹ä¸‹ã‚ã—è§’åº¦ã¯90åº¦ã«è¿‘ã„ã»ã©çœŸä¸Šã€æ•°å€¤ã‚’ä¸‹ã’ã‚‹ã»ã©æ–œã‚ã«ãªã‚‹ã€‚
 	const GameplayCameraSettings GAMEPLAY_CAMERA_SETTINGS
 	{
-		true,	// startTopDown: true‚ÅŒ©‰º‚ë‚µ‹“_‚©‚çŠJniCƒL[‚ÅØ‚è‘Ö‚¦j
-		180.0f,	// followDistance: ’Êí‹“_‚ÌƒvƒŒƒCƒ„[Œã•û‹——£
-		100.0f,	// followHeight: ’Êí‹“_‚Ì‚‚³
-		2.5f,	// followTurnResponse: ˆÚ“®•ûŒü‚Ö‚Ì’Ç]‚Ì‘¬‚³
-		65.0f,	// followMaxTurnDegreesPerSecond: ”w–ÊƒJƒƒ‰‚ÌÅ‘åù‰ñ‘¬“xi“x/•bj
-		4.0f,	// followWallClearance: ƒJƒƒ‰‚Æ•Ç‚ÌŠÔ‚Éc‚·—]—T
-		5.0f,	// followDistanceRecovery: •Ç‚ª‚È‚­‚È‚Á‚½ŒãAŒ³‚Ì‹——£‚É–ß‚é‘¬‚³
-		280.0f,	// topDownHeight: Œ©‰º‚ë‚µ‹“_‚Ì‚‚³
-		85.0f,	// topDownInitialAngleDegrees: ƒQ[ƒ€ŠJn‚Ì‰ŠúŠp“x
-		50.0f,	// topDownMinimumAngleDegrees: Å‚àÎ‚ß‚É‚µ‚½Šp“x
-		85.0f,	// topDownMaximumAngleDegrees: Å‚à^ã‚É‹ß‚Ã‚¯‚½Šp“x
-		5.0f,	// topDownWheelAngleStepDegrees: ƒzƒC[ƒ‹1–Ú·‚è“–‚½‚è‚ÌŠp“x•Ï‰»
-		40.0f,	// fieldOfViewDegrees: ƒJƒƒ‰‚Ì‰æŠp
-		1.0f,	// nearPlane: Å‚àè‘O‚Ì•`‰æ‹——£
-		10000.0f,	// farPlane: Å‚à‰“‚¢•`‰æ‹——£
-		0.90f, // firstPersonEyeHeightRatio: g’·‚É‘Î‚·‚é–Ú‚Ì‚‚³
-		0.0025f, // firstPersonMouseSensitivity: ƒ}ƒEƒXˆÚ“®—Ê‚É‘Î‚·‚é‰ñ“]Špiƒ‰ƒWƒAƒ“j
-		85.0f, // firstPersonMaxPitchDegrees: ã‰º‚ğŒ©‰ñ‚¹‚éŠp“x
-		65.0f // firstPersonFieldOfViewDegrees: ˆêlÌ‚Ì‰æŠp
+		false,	// startTopDown: falseã§ä¸‰äººç§°è¦–ç‚¹ã‹ã‚‰é–‹å§‹ï¼ˆCã‚­ãƒ¼ã§è¦‹ä¸‹ã‚ã—ã¸åˆ‡ã‚Šæ›¿ãˆï¼‰
+		180.0f,	// followDistance: é€šå¸¸è¦–ç‚¹ã®ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼å¾Œæ–¹è·é›¢
+		100.0f,	// followHeight: é€šå¸¸è¦–ç‚¹ã®é«˜ã•
+		2.5f,	// followTurnResponse: é€šè·¯æ–¹å‘ã¸åˆ‡ã‚Šæ›¿ãˆã‚‹é€Ÿã•
+		65.0f,	// followMaxTurnDegreesPerSecond: èƒŒé¢ã‚«ãƒ¡ãƒ©ã®æœ€å¤§æ—‹å›é€Ÿåº¦ï¼ˆåº¦/ç§’ï¼‰
+		4.0f,	// followWallClearance: ã‚«ãƒ¡ãƒ©ã¨å£ã®é–“ã«æ®‹ã™ä½™è£•
+		5.0f,	// followDistanceRecovery: å£ãŒãªããªã£ãŸå¾Œã€å…ƒã®è·é›¢ã«æˆ»ã‚‹é€Ÿã•
+		280.0f,	// topDownHeight: è¦‹ä¸‹ã‚ã—è¦–ç‚¹ã®é«˜ã•
+		85.0f,	// topDownInitialAngleDegrees: ã‚²ãƒ¼ãƒ é–‹å§‹æ™‚ã®åˆæœŸè§’åº¦
+		50.0f,	// topDownMinimumAngleDegrees: æœ€ã‚‚æ–œã‚ã«ã—ãŸè§’åº¦
+		85.0f,	// topDownMaximumAngleDegrees: æœ€ã‚‚çœŸä¸Šã«è¿‘ã¥ã‘ãŸè§’åº¦
+		5.0f,	// topDownWheelAngleStepDegrees: ãƒ›ã‚¤ãƒ¼ãƒ«1ç›®ç››ã‚Šå½“ãŸã‚Šã®è§’åº¦å¤‰åŒ–
+		40.0f,	// fieldOfViewDegrees: ã‚«ãƒ¡ãƒ©ã®ç”»è§’
+		1.0f,	// nearPlane: æœ€ã‚‚æ‰‹å‰ã®æç”»è·é›¢
+		10000.0f,	// farPlane: æœ€ã‚‚é ã„æç”»è·é›¢
 	};
 
 	float followBlend(float response, float seconds)
@@ -39,7 +35,7 @@ namespace
 		return 1.0f - std::exp(-std::max(response, 0.0f) * seconds);
 	}
 
-	// ’‹“_‚©‚çƒJƒƒ‰‚Ü‚Å‚Ìü•ª‚ğA—]—T‚ğ‚½‚¹‚½‰ñ“]•t‚«•Ç‚É‘Î‚µ‚Ä”»’è‚·‚éB
+	// æ³¨è¦–ç‚¹ã‹ã‚‰ã‚«ãƒ¡ãƒ©ã¾ã§ã®ç·šåˆ†ã‚’ã€ä½™è£•ã‚’æŒãŸã›ãŸå›è»¢ä»˜ãå£ã«å¯¾ã—ã¦åˆ¤å®šã™ã‚‹ã€‚
 	bool clipCameraBoom(const Vector3& origin, const Vector3& offset, const CameraWall& wall,
 		float clearance, float& enter, float& leave)
 	{
@@ -89,11 +85,11 @@ namespace
 				if (enter - skin <= nearest) clearAfter = std::max(clearAfter, leave + skin);
 				else farthest = std::min(farthest, enter - skin);
 			}
-			// ’‹“_‚ª•Ç‚Ì—]—T‚É“ü‚éê‡‚Å‚àA•Ç‚Æ•Ç‚ÌŠÔ‚ÌÅ‰‚Ì‹óŠÔ‚Ü‚Å”²‚¯‚éB
+			// æ³¨è¦–ç‚¹ãŒå£ã®ä½™è£•ã«å…¥ã‚‹å ´åˆã§ã‚‚ã€å£ã¨å£ã®é–“ã®æœ€åˆã®ç©ºé–“ã¾ã§æŠœã‘ã‚‹ã€‚
 			if (clearAfter <= nearest) return { nearest, farthest };
 			nearest = clearAfter;
 		}
-		return { 1.0f, 0.0f }; // ü•ª‘S‘Ì‚ªÇ‚ª‚ê‚Ä‚¢‚éB
+		return { 1.0f, 0.0f }; // ç·šåˆ†å…¨ä½“ãŒå¡ãŒã‚Œã¦ã„ã‚‹ã€‚
 	}
 
 }
@@ -140,11 +136,11 @@ Vector3 Camera::calculateTopDownOffset(float angleDegrees) const
 	const float horizontalDistance =
 		height / std::tan(angleRadians);
 
-	// -Z‘¤‚ÖŒX‚¯‚é‚±‚Æ‚ÅA‰æ–Êã•ûŒü‚ğ]—ˆ‚Æ“¯‚¶ƒ[ƒ‹ƒh+Z‚É•Û‚ÂB
+	// -Zå´ã¸å‚¾ã‘ã‚‹ã“ã¨ã§ã€ç”»é¢ä¸Šæ–¹å‘ã‚’å¾“æ¥ã¨åŒã˜ãƒ¯ãƒ¼ãƒ«ãƒ‰+Zã«ä¿ã¤ã€‚
 	return Vector3(0.0f, height, -horizontalDistance);
 }
 
-// ƒ}ƒbƒv‚Ì’¼ü’Ê˜H‚Í X/Z ²‚É‰ˆ‚¤B—¼‘¤‚Ì•Ç‚Ì“à–ÊŠÔ‚Ì•‚Å”»’è‚·‚éB
+// ãƒãƒƒãƒ—ã®ç›´ç·šé€šè·¯ã¯ X/Z è»¸ã«æ²¿ã†ã€‚ä¸¡å´ã®å£ã®å†…é¢é–“ã®å¹…ã§åˆ¤å®šã™ã‚‹ã€‚
 Camera::CorridorAxis Camera::detectCorridor(const Vector3& position, std::span<const CameraWall> walls) const
 {
 	constexpr float maxWidth = 125.0f;
@@ -181,8 +177,6 @@ void Camera::updateFollowHeading(const Vector3& position, float seconds, std::sp
 	if (candidate != m_corridor && m_candidateSeconds >= (candidate == CorridorAxis::None ? 0.35f : 0.18f))
 	{
 		m_corridor = candidate;
-		m_reverseDistance = 0.0f;
-		m_motionAnchor = position;
 		if (m_corridor != CorridorAxis::None)
 		{
 			const bool alongX = m_corridor == CorridorAxis::X;
@@ -193,32 +187,7 @@ void Camera::updateFollowHeading(const Vector3& position, float seconds, std::sp
 		}
 	}
 
-	if (m_corridor != CorridorAxis::None)
-	{
-		// ˆê•à‰º‚ª‚Á‚½‚è‰¡‚ğŒü‚¢‚½‚è‚µ‚Ä‚à”½“]‚¹‚¸AÀÛ‚Éˆø‚«•Ô‚µ‚½‹——£‚ÅŒˆ‚ß‚éB
-		const float backward = movement.x * std::sin(m_targetYaw) + movement.z * std::cos(m_targetYaw);
-		m_reverseDistance = std::max(0.0f, m_reverseDistance + backward);
-		if (m_reverseDistance >= 28.0f)
-		{
-			m_targetYaw = std::remainder(m_targetYaw + PI, 2.0f * PI);
-			m_reverseDistance = 0.0f;
-		}
-	}
-	else
-	{
-		if (std::hypot(movement.x, movement.z) < 0.001f)
-		{
-			m_motionAnchor = position;
-			m_targetYaw = m_followYaw;
-			return;
-		}
-		const Vector3 travel = position - m_motionAnchor;
-		if (std::hypot(travel.x, travel.z) >= 8.0f)
-		{
-			m_targetYaw = std::atan2(-travel.x, -travel.z);
-			m_motionAnchor = position;
-		}
-	}
+	// åºƒå ´ã§ã®ç§»å‹•ãƒ»æ—‹å›ãƒ»å¾Œé€€ã§ã¯å‘ãã‚’å¤‰ãˆãšã€é€šè·¯ã¸ã®é€²å…¥æ™‚ã ã‘åˆ‡ã‚Šæ›¿ãˆã‚‹ã€‚
 
 	const auto& settings = GAMEPLAY_CAMERA_SETTINGS;
 	const float difference = std::remainder(m_targetYaw - m_followYaw, 2.0f * PI);
@@ -231,9 +200,8 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 	bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
 	std::span<const CameraWall> walls, bool snap)
 {
-	m_firstPersonActive = false;
-	// ƒ|[ƒY’†‚Í’Ç]XV‚³‚ê‚È‚¢‚½‚ßA—h‚ê‚ÌŠÔ‚à’â~‚·‚éB
-	// ƒXƒe[ƒWŠJnEÄŠJ‚ÍA‘O‚ÌƒXƒe[ƒW‚Ì—h‚ê‚ğ‚¿‰z‚³‚È‚¢B
+	// ãƒãƒ¼ã‚ºä¸­ã¯è¿½å¾“æ›´æ–°ã•ã‚Œãªã„ãŸã‚ã€æºã‚Œã®æ™‚é–“ã‚‚åœæ­¢ã™ã‚‹ã€‚
+	// ã‚¹ãƒ†ãƒ¼ã‚¸é–‹å§‹ãƒ»å†é–‹æ™‚ã¯ã€å‰ã®ã‚¹ãƒ†ãƒ¼ã‚¸ã®æºã‚Œã‚’æŒã¡è¶Šã•ãªã„ã€‚
 	m_damageShakeRemaining = snap ? 0 :
 		m_damageShakeRemaining - std::min(m_damageShakeRemaining, deltaMicroseconds);
 	if (topDown)
@@ -244,16 +212,17 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 	else
 	{
 		const auto& settings = GAMEPLAY_CAMERA_SETTINGS;
-		// ˆ——‚¿‚µ‚½ƒtƒŒ[ƒ€‚Å‚àAƒJƒƒ‰‚¾‚¯‚ªˆê‹C‚É‰ñ‚è‚Ü‚È‚¢‚æ‚¤‚É‚·‚éB
+		// å‡¦ç†è½ã¡ã—ãŸãƒ•ãƒ¬ãƒ¼ãƒ ã§ã‚‚ã€ã‚«ãƒ¡ãƒ©ã ã‘ãŒä¸€æ°—ã«å›ã‚Šè¾¼ã¾ãªã„ã‚ˆã†ã«ã™ã‚‹ã€‚
 		const float seconds = std::min(static_cast<float>(deltaMicroseconds) * 0.000001f, 0.1f);
 		const bool initialize = snap || !m_rearFollowActive;
 		m_rearFollowActive = true;
 		if (initialize)
 		{
-			m_followYaw = m_targetYaw = playerYaw;
-			m_previousPosition = m_motionAnchor = playerPosition;
+			if (snap) m_followYaw = playerYaw;
+			m_targetYaw = m_followYaw;
+			m_previousPosition = playerPosition;
 			m_corridor = m_candidateCorridor = CorridorAxis::None;
-			m_candidateSeconds = m_reverseDistance = m_corridorBlend = 0.0f;
+			m_candidateSeconds = m_corridorBlend = 0.0f;
 			m_followDistanceFraction = 1.0f;
 		}
 		else
@@ -264,7 +233,7 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 		const float corridorTarget = m_corridor == CorridorAxis::None ? 0.0f : 1.0f;
 		m_corridorBlend += (corridorTarget - m_corridorBlend) * followBlend(4.0f, seconds);
 
-		// ù‰ñŠp‚ÍˆÊ’u‚Æ‚Í•Ê‚É•Û‚µAˆÚ“®‚â•Ç‚Ì‰Ÿ‚µo‚µ‚Å•Ï‚í‚ç‚È‚¢‚æ‚¤‚É‚·‚éB
+		// æ—‹å›è§’ã¯ä½ç½®ã¨ã¯åˆ¥ã«ä¿æŒã—ã€ç§»å‹•ã‚„å£ã®æŠ¼ã—å‡ºã—ã§å¤‰ã‚ã‚‰ãªã„ã‚ˆã†ã«ã™ã‚‹ã€‚
 		const float distance = std::max(settings.followDistance, 1.0f);
 		const Vector3 back(std::sin(m_followYaw), 0.0f, std::cos(m_followYaw));
 		const Vector3 offset = back * distance + Vector3(0.0f, m_followHeight + 30.0f * m_corridorBlend, 0.0f);
@@ -273,7 +242,7 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 			std::max(settings.nearPlane, 0.01f) + 0.05f);
 		if (range.nearest <= range.farthest)
 		{
-			// •Ç‚É“–‚½‚é‚Æ‚·‚®k‚ßA‹ó‚¢‚½•ûŒü‚Ö‚ÍŠÔ‚ğ‚©‚¯‚Ä–ß‚·B
+			// å£ã«å½“ãŸã‚‹ã¨ã™ãç¸®ã‚ã€ç©ºã„ãŸæ–¹å‘ã¸ã¯æ™‚é–“ã‚’ã‹ã‘ã¦æˆ»ã™ã€‚
 			m_followDistanceFraction += (range.farthest - m_followDistanceFraction) *
 				followBlend(settings.followDistanceRecovery, seconds);
 			m_followDistanceFraction = std::clamp(m_followDistanceFraction, range.nearest, range.farthest);
@@ -281,7 +250,7 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 		}
 		else
 		{
-			// –§’…‚µ‚ÄŒã•û‚É‹óŠÔ‚ª‚È‚¢ê‡‚ÍA•Ç‚Ìã‚É‘Ş”ğ‚·‚éB
+			// å¯†ç€ã—ã¦å¾Œæ–¹ã«ç©ºé–“ãŒãªã„å ´åˆã¯ã€å£ã®ä¸Šã«é€€é¿ã™ã‚‹ã€‚
 			m_position = playerPosition + back + Vector3(0.0f, std::max(m_followHeight, 1.0f), 0.0f);
 			for (const auto& wall : walls)
 			{
@@ -293,52 +262,13 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 	}
 	m_lookat = playerPosition;
 	m_up = Vector3(0.0f, 1.0f, 0.0f);
-	// ŠJn’¼Œã‚àAˆÚ“®“ü—ÍEƒ}ƒEƒXÆ€‚ªŒ»İ‚ÌƒJƒƒ‰s—ñ‚ğg‚¦‚é‚æ‚¤‚É‚·‚éB
-	Update();
-}
-
-void Camera::SetFirstPersonView(bool enabled, float playerYaw)
-{
-	if (enabled && !m_firstPersonActive)
-	{
-		m_firstPersonYaw = std::isfinite(playerYaw) ? playerYaw : 0.0f;
-		m_firstPersonPitch = 0.0f;
-	}
-	m_firstPersonActive = enabled;
-	m_rearFollowActive = false;
-}
-
-void Camera::ApplyFirstPersonLook(float deltaX, float deltaY)
-{
-	if (!m_firstPersonActive || !std::isfinite(deltaX) || !std::isfinite(deltaY)) return;
-	const float sensitivity = std::max(GAMEPLAY_CAMERA_SETTINGS.firstPersonMouseSensitivity, 0.0f);
-	m_firstPersonYaw = std::remainder(m_firstPersonYaw + deltaX * sensitivity, 2.0f * PI);
-	const float limit = std::clamp(GAMEPLAY_CAMERA_SETTINGS.firstPersonMaxPitchDegrees, 1.0f, 89.0f) * PI / 180.0f;
-	m_firstPersonPitch = std::clamp(m_firstPersonPitch - deltaY * sensitivity, -limit, limit);
-}
-
-void Camera::FollowFirstPerson(const Vector3& feet, float standingHeight,
-	uint64_t deltaMicroseconds, bool snap)
-{
-	m_damageShakeRemaining = snap ? 0 :
-		m_damageShakeRemaining - std::min(m_damageShakeRemaining, deltaMicroseconds);
-	m_firstPersonActive = true;
-	m_rearFollowActive = false;
-	// …•½ˆÊ’u‚ÍƒvƒŒƒCƒ„[‚Ì“–‚½‚è”»’è‚Ì’†S‚É’u‚«A•Ç‚ğ‰z‚¦‚Ä‘O‚Öo‚³‚È‚¢B
-	const float height = std::max(standingHeight * GAMEPLAY_CAMERA_SETTINGS.firstPersonEyeHeightRatio,
-		GAMEPLAY_CAMERA_SETTINGS.nearPlane + 0.1f);
-	m_position = feet + Vector3(0.0f, height, 0.0f);
-	const float horizontal = std::cos(m_firstPersonPitch);
-	const Vector3 forward(-std::sin(m_firstPersonYaw) * horizontal,
-		std::sin(m_firstPersonPitch), -std::cos(m_firstPersonYaw) * horizontal);
-	m_lookat = m_position + forward * 100.0f;
-	m_up = Vector3(0.0f, 1.0f, 0.0f);
+	// é–‹å§‹ç›´å¾Œã‚‚ã€ç§»å‹•å…¥åŠ›ãƒ»ãƒã‚¦ã‚¹ç…§æº–ãŒç¾åœ¨ã®ã‚«ãƒ¡ãƒ©è¡Œåˆ—ã‚’ä½¿ãˆã‚‹ã‚ˆã†ã«ã™ã‚‹ã€‚
 	Update();
 }
 
 void Camera::StartDamageShake()
 {
-	// ˜A‘±”í’e‚Å‚à‹­‚³‚ğ‰ÁZ‚¹‚¸AT‚¦‚ß‚È—h‚ê‚ğÅ‰‚©‚çÄ¶‚·‚éB
+	// é€£ç¶šè¢«å¼¾ã§ã‚‚å¼·ã•ã‚’åŠ ç®—ã›ãšã€æ§ãˆã‚ãªæºã‚Œã‚’æœ€åˆã‹ã‚‰å†ç”Ÿã™ã‚‹ã€‚
 	m_damageShakeRemaining = DAMAGE_SHAKE_DURATION_MICROSECONDS;
 }
 
@@ -357,47 +287,46 @@ void Camera::Dispose()
 
 void Camera::Update()
 {
-	// ƒrƒ…[•ÏŠ·Œã—ñì¬
+	// ãƒ“ãƒ¥ãƒ¼å¤‰æ›å¾Œåˆ—ä½œæˆ
 	m_viewmtx =
 		DirectX::XMMatrixLookAtLH(
 			m_position,
 			m_lookat,
-			m_up);				// ¶èŒn‚É‚µ‚½@20230511 by suzuki.tomoki
+			m_up);				// å·¦æ‰‹ç³»ã«ã—ãŸã€€20230511 by suzuki.tomoki
 
-	// DIRECTXTK‚Ìƒƒ\ƒbƒh‚Í‰EèŒn@20230511 by suzuki.tomoki
-	// ‰EèŒn‚É‚·‚é‚Æ‚RŠpŒ`’¸“_‚ª”½Œv‰ñ‚è‚É‚È‚é‚Ì‚Å•`‰æ‚³‚ê‚È‚­‚È‚é‚Ì‚Å’ˆÓ
-	// ‚±‚ÌƒR[ƒh‚ÍŠm”FƒeƒXƒg‚Ì‚½‚ß‚Éc‚·
+	// DIRECTXTKã®ãƒ¡ã‚½ãƒƒãƒ‰ã¯å³æ‰‹ç³»ã€€20230511 by suzuki.tomoki
+	// å³æ‰‹ç³»ã«ã™ã‚‹ã¨ï¼“è§’å½¢é ‚ç‚¹ãŒåæ™‚è¨ˆå›ã‚Šã«ãªã‚‹ã®ã§æç”»ã•ã‚Œãªããªã‚‹ã®ã§æ³¨æ„
+	// ã“ã®ã‚³ãƒ¼ãƒ‰ã¯ç¢ºèªãƒ†ã‚¹ãƒˆã®ãŸã‚ã«æ®‹ã™
 	//	m_ViewMatrix = m_ViewMatrix.CreateLookAt(m_Position, m_Target, up);					
 
 
-	//ƒvƒƒWƒFƒNƒVƒ‡ƒ“s—ñ‚Ì¶¬
+	//ãƒ—ãƒ­ã‚¸ã‚§ã‚¯ã‚·ãƒ§ãƒ³è¡Œåˆ—ã®ç”Ÿæˆ
 	const float fieldOfView = DirectX::XMConvertToRadians(
-		std::clamp(m_firstPersonActive ? GAMEPLAY_CAMERA_SETTINGS.firstPersonFieldOfViewDegrees :
-			GAMEPLAY_CAMERA_SETTINGS.fieldOfViewDegrees, 1.0f, 179.0f));
+		std::clamp(GAMEPLAY_CAMERA_SETTINGS.fieldOfViewDegrees, 1.0f, 179.0f));
 
 	const float aspectRatio = static_cast<float>(Application::GetWidth()) /
-		std::max(static_cast<float>(Application::GetHeight()), 1.0f); // ƒAƒXƒyƒNƒg”ä
+		std::max(static_cast<float>(Application::GetHeight()), 1.0f); // ã‚¢ã‚¹ãƒšã‚¯ãƒˆæ¯”
 	const float nearPlane = std::max(GAMEPLAY_CAMERA_SETTINGS.nearPlane, 0.001f);
 	const float farPlane = std::max(GAMEPLAY_CAMERA_SETTINGS.farPlane, nearPlane + 1.0f);
 
-	//ƒvƒƒWƒFƒNƒVƒ‡ƒ“s—ñ‚Ì¶¬
+	//ãƒ—ãƒ­ã‚¸ã‚§ã‚¯ã‚·ãƒ§ãƒ³è¡Œåˆ—ã®ç”Ÿæˆ
 	m_projmtx =
 		DirectX::XMMatrixPerspectiveFovLH(
 			fieldOfView,
 			aspectRatio,
 			nearPlane,
-			farPlane);	// ¶èŒn‚É‚µ‚½@20230511 by suzuki.tomoki
+			farPlane);	// å·¦æ‰‹ç³»ã«ã—ãŸã€€20230511 by suzuki.tomoki
 
-	// DIRECTXTK‚Ìƒƒ\ƒbƒh‚Í‰EèŒn@20230511 by suzuki.tomoki
-	// ‰EèŒn‚É‚·‚é‚Æ‚RŠpŒ`’¸“_‚ª”½Œv‰ñ‚è‚É‚È‚é‚Ì‚Å•`‰æ‚³‚ê‚È‚­‚È‚é‚Ì‚Å’ˆÓ
-	// ‚±‚ÌƒR[ƒh‚ÍŠm”FƒeƒXƒg‚Ì‚½‚ß‚Éc‚·
+	// DIRECTXTKã®ãƒ¡ã‚½ãƒƒãƒ‰ã¯å³æ‰‹ç³»ã€€20230511 by suzuki.tomoki
+	// å³æ‰‹ç³»ã«ã™ã‚‹ã¨ï¼“è§’å½¢é ‚ç‚¹ãŒåæ™‚è¨ˆå›ã‚Šã«ãªã‚‹ã®ã§æç”»ã•ã‚Œãªããªã‚‹ã®ã§æ³¨æ„
+	// ã“ã®ã‚³ãƒ¼ãƒ‰ã¯ç¢ºèªãƒ†ã‚¹ãƒˆã®ãŸã‚ã«æ®‹ã™
 //	projectionMatrix = DirectX::SimpleMath::Matrix::CreatePerspectiveFieldOfView(fieldOfView, aspectRatio, nearPlane, farPlane);
 
 }
 
 Matrix4x4 Camera::GetRenderProjMatrix() const
 {
-	// •`‰æ—p‚ÌË‰es—ñ‚¾‚¯‚ğ‚¸‚ç‚µA•Ç‰ñ”ğEˆÚ“®Eƒ}ƒEƒXÆ€‚É‚Í‰e‹¿‚³‚¹‚È‚¢B
+	// æç”»ç”¨ã®å°„å½±è¡Œåˆ—ã ã‘ã‚’ãšã‚‰ã—ã€å£å›é¿ãƒ»ç§»å‹•ãƒ»ãƒã‚¦ã‚¹ç…§æº–ã«ã¯å½±éŸ¿ã•ã›ãªã„ã€‚
 	Matrix4x4 renderProjection = m_projmtx;
 	if (m_damageShakeRemaining > 0)
 	{

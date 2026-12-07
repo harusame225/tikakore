@@ -1,4 +1,4 @@
-"""本体のマウス制御とプレイヤー更新をコンパイルし、捕捉・解放・横移動を検証する。"""
+"""本体のマウス制御とプレイヤー更新をコンパイルし、捕捉・解放・二視点の切り替えと移動を検証する。"""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,10 +11,10 @@ player_source = (root / "gameobject/player.cpp").read_text(encoding="utf-8-sig")
 scene_manager = (root / "system/scenemanager.cpp").read_text(encoding="utf-8-sig")
 assert "m_currentScene->onExit();" in block(scene_manager, "void SceneManager::applySceneChange()")
 assert "SetMouseLookEnabled(false)" in block(scene, "void WallScene::onExit()")
-assert "if (!m_isFirstPersonCamera) m_playerModel.draw(" in block(scene, "void WallScene::draw(")
+assert "m_playerModel.draw(" in block(scene, "void WallScene::draw(")
+assert "FirstPerson" not in scene
 aim = block(scene, "bool calculateMouseAimPosition(")
-assert "camera.IsFirstPerson() ? width * 0.5f" in aim
-assert "camera.IsFirstPerson() ? height * 0.5f" in aim
+assert "input.GetMouseX()" in aim and "input.GetMouseY()" in aim
 toggle = block(scene[scene.index("// Cキーを押した瞬間"):], "if (")
 toggle_body = toggle[toggle.index("{") + 1:-1]
 
@@ -81,13 +81,10 @@ struct Vector3 {
 struct SRT {Vector3 pos{},rot{};};
 struct Matrix {float _13{},_33{1};};
 struct Camera {
-    bool firstPerson{}, rear{};
+    bool rear{};
     bool IsRearFollow()const{return rear;}
     float yaw{};
-    bool IsFirstPerson()const{return firstPerson;}
-    float GetFirstPersonYaw()const{return yaw;}
     Matrix GetViewMatrix()const{return {std::sin(yaw),std::cos(yaw)};}
-    void SetFirstPersonView(bool enabled,float value){firstPerson=enabled;if(enabled)yaw=value;}
 };
 struct IScene {virtual ~IScene()=default;};
 class player;
@@ -95,7 +92,7 @@ struct WallScene : IScene {
     Camera camera;
     player* m_player{};
     Camera& m_camera=camera;
-    bool m_isTopDownCamera=true,m_isFirstPersonCamera{};
+    bool m_isTopDownCamera=false;
     Camera* getcamera(){return &camera;}
     void cycle();
 };
@@ -138,9 +135,10 @@ int main(){
     minimized=true;input.Update();assert(!input.IsMouseLookEnabled() && !clipped);
     minimized=false;
     WallScene scene;player model;scene.m_player=&model;model.m_ownerscene=&scene;
-    scene.cycle();assert(!scene.m_isTopDownCamera && !scene.m_isFirstPersonCamera);
-    scene.cycle();assert(scene.m_isFirstPersonCamera && scene.camera.IsFirstPerson());
-    scene.cycle();assert(scene.m_isTopDownCamera && !scene.m_isFirstPersonCamera && !scene.camera.IsFirstPerson());
+    for(int i=0;i<5;++i){
+        scene.cycle();assert(scene.m_isTopDownCamera);
+        scene.cycle();assert(!scene.m_isTopDownCamera);
+    }
     // 通路で引き返す途中にカメラが半回転しても、押し続けたキーの移動方向を保つ。
     scene.camera.rear=true;
     device.keys[DIK_S]=true;input.Update();model.update(16667);
@@ -151,14 +149,12 @@ int main(){
     device.keys[DIK_S]=true;input.Update();model.m_move={};model.update(16667);
     assert(model.m_move.z>0);
     scene.camera.rear=false;
-    scene.camera.firstPerson=true;
-    // マウスで向いた方向へ前進し、後退・横移動では視線を変えない。
+    // 両視点でカメラに対するWASDの前後左右を確認する。
     for(float yaw:{0.0f,PI*.5f,-PI*.5f}) for(int key:{DIK_W,DIK_S,DIK_A,DIK_D}){
         device.keys.fill(false);device.keys[key]=true;input.Update();
         model.m_srt={};model.m_move={};scene.camera.yaw=yaw;model.update(16667);
-        assert(near(model.m_srt.rot.y,yaw));
-        const Vector3 forward{-std::sin(yaw),0,-std::cos(yaw)};
-        const Vector3 right{-std::cos(yaw),0,std::sin(yaw)};
+        const Vector3 forward{std::sin(yaw),0,std::cos(yaw)};
+        const Vector3 right{std::cos(yaw),0,-std::sin(yaw)};
         const float forwardMove=model.m_move.x*forward.x+model.m_move.z*forward.z;
         const float sideMove=model.m_move.x*right.x+model.m_move.z*right.z;
         if(key==DIK_W)assert(forwardMove>0 && near(sideMove,0));
@@ -170,7 +166,7 @@ int main(){
     ImGui::GetIO().WantCaptureKeyboard=true;model.m_move={};model.m_srt={};model.update(16667);
     assert(near(model.m_srt.pos.x,0) && near(model.m_srt.pos.z,0));
     input.SetMouseLookEnabled(false);
-    std::cout<<"Mouse capture/release, focus/fullscreen, camera cycling and first person movement passed\n";
+    std::cout<<"Mouse capture/release, focus/fullscreen, two-view cycling and camera-relative movement passed\n";
 }
 '''
 
