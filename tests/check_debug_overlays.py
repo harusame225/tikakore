@@ -369,9 +369,9 @@ int main() {
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.23f));
 
-    // ステージ6の描画専用の裾が、下げた床との隙間を塞ぐことを確認する。
+    // ステージ4の描画専用の裾が、下げた床との隙間を塞ぐことを確認する。
     stageModels.clear();
-    scene.m_stageNumber = 6;
+    scene.m_stageNumber = 4;
     scene.drawWallModels();
     assert(stageModels.size() == 3);
     for (size_t i = 0; i < stageModels.size(); ++i) {
@@ -526,3 +526,4 @@ with tempfile.TemporaryDirectory(prefix='debug-overlays-') as temp:
     exe = source.with_suffix('')
     subprocess.run(['g++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-I', str(root), str(source), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+

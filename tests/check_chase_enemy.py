@@ -650,18 +650,18 @@ methods += "\n" + player_capsule_logic()
 from enemy_test_support import enemy_logic
 enemy_code = enemy_logic()
 
-stage4 = (root / "scene/Stage4.cpp").read_text(encoding="utf-8-sig")
+stage6 = (root / "scene/Stage6.cpp").read_text(encoding="utf-8-sig")
 # 実際の固定壁の形状を使い、この経路確認では壊せるゲートを開いておく。
-settings = block(stage4, "const std::vector<FixedWallSettings>")
+settings = block(stage6, "const std::vector<FixedWallSettings>")
 map_walls = []
 for pos, yaw, width, height, depth in re.findall(r"Vector3\(([^)]+)\),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^,}]+)", settings):
     x, _, z = pos.split(",")
     map_walls.append(f"{{{{{x},{z}}},{yaw},{width},{depth}}}")
 map_walls.extend(("{{0,-500},0,1004,2}", "{{0,500},0,1004,2}",
                   "{{-500,0},PI*0.5f,1004,2}", "{{500,0},PI*0.5f,1004,2}"))
-base = re.search(r"4, Vector3\(([^)]+)\)", stage4)[1].split(",")
+base = re.search(r"6, Vector3\(([^)]+)\)", stage6)[1].split(",")
 map_code = "const std::vector<TransportNavigation::Wall> mapWalls{" + ",".join(map_walls) + "};\n"
-broken_settings = block(stage4, "const std::vector<BreakableWallSettings>")
+broken_settings = block(stage6, "const std::vector<BreakableWallSettings>")
 broken_walls = []
 for pos, yaw, width, height, depth in re.findall(r"Vector3\(([^)]+)\),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^,}]+)", broken_settings):
     x, _, z = pos.split(",")
@@ -711,4 +711,5 @@ with tempfile.TemporaryDirectory(prefix="chase-enemy-") as temporary:
                     str(directory / "gameobject/FollowerCar.cpp"), str(directory / "gameobject/CollectibleItem.cpp"),
                     "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
+
 

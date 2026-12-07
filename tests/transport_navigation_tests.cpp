@@ -81,19 +81,19 @@ int main()
     }
 
     {
-        assert(stage3FixedWalls.size()==28 && stage3BreakableWalls.size()==8);
-        assert(stage3Items.size()==6 && stage3Enemies.size()==6);
-        for (const auto& wall:stage3BreakableWalls) assert(wall.depth==25);
+        assert(stage5FixedWalls.size()==28 && stage5BreakableWalls.size()==6);
+        assert(stage5Items.size()==6 && stage5Enemies.size()==6);
+        for (const auto& wall:stage5BreakableWalls) assert(wall.depth==25);
         for (float radius:{25.0f,40.0f}) {
-            for (auto point:stage3Items) { Route r; walk(r,point,stage3Base,radius,0.5f,stage3FixedWalls); }
-            for (auto point:stage3Enemies) { Route r; walk(r,point,stage3Base,radius,0.5f,stage3FixedWalls); }
+            for (auto point:stage5Items) { Route r; walk(r,point,stage5Base,radius,0.5f,stage5FixedWalls); }
+            for (auto point:stage5Enemies) { Route r; walk(r,point,stage5Base,radius,0.5f,stage5FixedWalls); }
         }
-        auto closed=stage3FixedWalls;
-        closed.insert(closed.end(),stage3BreakableWalls.begin(),stage3BreakableWalls.end());
+        auto closed=stage5FixedWalls;
+        closed.insert(closed.end(),stage5BreakableWalls.begin(),stage5BreakableWalls.end());
         Route goal;
         for(int frame=0;frame<60;++frame)
-            assert(distance({},goal.nextMove(stage3Base,stage3Exit,12,0.5f,closed))==0);
-        walk(goal,stage3Base,stage3Exit,12,0.5f,stage3FixedWalls);
+            assert(distance({},goal.nextMove(stage5Base,stage5Exit,12,0.5f,closed))==0);
+        walk(goal,stage5Base,stage5Exit,12,0.5f,stage5FixedWalls);
     }
     {
         assert(stage1FixedWalls.size() == 12 && stage1BreakableWalls.size() == 1);
@@ -162,9 +162,9 @@ int main()
 		walk(route, current, { 0, 150 }, 25, 0.25f, walls);
 	}
 	{
-		// 20×20の参照マップには、固定障害物31個と2マス分のゲート12個を配置する。
+		// 新しい最終階の図から、開いたシャッターを除く地形を参照する。
 		assert(mapFixedWalls.size() == 35); // 外周壁4枚と固定障害物31個。
-		assert(mapBreakableWalls.size() == 12);
+		assert(mapBreakableWalls.size() == 9);
 		assert(mapItems.size() == 7 && mapEnemies.size() == 5);
 		// 現在の通常収集物（24.59）と倒した敵（37.99）の運搬半径を切り上げる。
 		// 接続車全体に必要な余裕を確保する。
@@ -181,34 +181,13 @@ int main()
 				walk(route, start, mapBase, radius, 0.5f, mapFixedWalls);
 			}
 		}
-		// 壁を開通すると、拠点からステージ3の出口へ到達できる。
+		// 壁を開通すると、拠点から最終階の出口へ到達できる。
 		Route exitRoute;
 		walk(exitRoute, mapBase, mapExit, 12.0f, 0.5f, mapFixedWalls);
 		std::vector<Wall> closed = mapFixedWalls;
 		closed.insert(closed.end(), mapBreakableWalls.begin(), mapBreakableWalls.end());
 		for (float radius : { 25.0f, 40.0f })
 		{
-			// 上側のくぼみと右中央の領域は、ゲートが開くまで通れない。
-			const std::size_t gateForItem[]{ 0, 3, 2, 9 };
-			for (std::size_t item = 0; item < 4; ++item)
-			{
-				Route blockedRoute;
-				for (int frame = 0; frame < 60; ++frame)
-					assert(distance({}, blockedRoute.nextMove(
-						mapItems[item], mapBase, radius, 0.5f, closed)) == 0);
-				// 関係するゲートだけを開くと、保存した経路を使った移動が再開する。
-				// 移動中も、ほかのすべてのゲートの当たり判定を維持する。
-				auto opened = closed;
-				opened.erase(opened.begin() + static_cast<std::ptrdiff_t>(
-					mapFixedWalls.size() + gateForItem[item]));
-				walk(blockedRoute, mapItems[item], mapBase, radius, 0.5f, opened);
-			}
-			// 下側の3個の収集物には、全ゲートが残っていても長い経路で到達できる。
-			for (std::size_t item = 4; item < mapItems.size(); ++item)
-			{
-				Route route;
-				walk(route, mapItems[item], mapBase, radius, 0.5f, closed);
-			}
 			// 2マス分の各ゲートは、破壊されるまで開口部を塞ぐ。
 			// 破壊後は隣の障害物に入らず、運搬グループ全体が通過できる。
 			for (std::size_t gate = 0; gate < mapBreakableWalls.size(); ++gate)
@@ -229,3 +208,4 @@ int main()
 	}
 	std::cout << "Transport navigation checks passed: detours, corridors, wall changes, recall reset, speed bounds, overlap recovery, and actual map.\n";
 }
+

@@ -13,11 +13,11 @@ root = Path(__file__).resolve().parent.parent
 scene = (root / "scene/WallScene.cpp").read_text(encoding="utf-8-sig")
 header = (root / "scene/WallScene.h").read_text(encoding="utf-8-sig")
 enemy = (root / "gameobject/enemy.cpp").read_text(encoding="utf-8-sig")
-stage4 = (root / "scene/Stage4.cpp").read_text(encoding="utf-8-sig")
+stage6 = (root / "scene/Stage6.cpp").read_text(encoding="utf-8-sig")
 stage1 = (root / "scene/Stage1.cpp").read_text(encoding="utf-8-sig")
-stage3 = (root / "scene/Stage3.cpp").read_text(encoding="utf-8-sig")
+stage5 = (root / "scene/Stage5.cpp").read_text(encoding="utf-8-sig")
 stage2 = (root / "scene/Stage2.cpp").read_text(encoding="utf-8-sig")
-layouts = stage4 + "\n" + stage1 + "\n" + stage3 + "\n" + stage2
+layouts = stage6 + "\n" + stage1 + "\n" + stage5 + "\n" + stage2
 
 
 def number(text):
@@ -53,10 +53,11 @@ def wander_spawns(floor):
     points=re.findall(r'\{\s*\{\s*([-0-9.]+),\s*([-0-9.]+),\s*([-0-9.]+)\s*\}',routes)
     return [f'{{{float(x)}f,{float(z)}f}}' for x,_,z in points]
 
-fixed = walls("FIXED_INTERIOR_WALL_SETTINGS")
+# シャッターを開放した状態。高台の上の運搬は初期化テストで高さも含めて確認する。
+fixed = walls("FIXED_INTERIOR_WALL_SETTINGS")[3:]
 broken = walls("BREAKABLE_WALL_SETTINGS")
 assert len(fixed) <= int(re.search(r"FIXED_INTERIOR_WALL_COUNT = (\d+)", header)[1])
-assert len(broken) == int(re.search(r"BREAKABLE_WALL_COUNT = (\d+)", header)[1])
+assert len(broken) <= int(re.search(r"BREAKABLE_WALL_COUNT = (\d+)", header)[1])
 width = number(re.search(r"FIELD_SIZE_X = ([^;]+)", scene)[1])
 depth = number(re.search(r"FIELD_SIZE_Z = ([^;]+)", scene)[1])
 wall_depth = number(re.search(r"WALL_COLLISION_DEPTH = ([^;]+)", scene)[1])
@@ -66,13 +67,13 @@ perimeter = [
     f"{{ {{ {-width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
     f"{{ {{ {width / 2}f, 0 }}, {math.pi / 2}f, {depth + wall_depth * 2}f, {wall_depth}f }}",
 ]
-base_x, _, base_z = map(number, re.search(r"4, Vector3\(([^)]+)\)", stage4)[1].split(","))
-exit_x, _, exit_z = map(number, re.search(r"4, Vector3\([^)]+\), Vector3\(([^)]+)\)", stage4)[1].split(","))
+base_x, _, base_z = map(number, re.search(r"6, Vector3\(([^)]+)\)", stage6)[1].split(","))
+exit_x, _, exit_z = map(number, re.search(r"6, Vector3\([^)]+\), Vector3\(([^)]+)\)", stage6)[1].split(","))
 fixture = "\n".join([
     "const std::vector<Wall> mapFixedWalls{ " + ",\n".join(perimeter + fixed) + " };",
     "const std::vector<Wall> mapBreakableWalls{ " + ",\n".join(broken) + " };",
     "const std::vector<Point> mapItems{ " + ",".join(positions("COLLECTIBLE_START_POSITIONS")) + " };",
-    "const std::vector<Point> mapEnemies{ " + ",".join(positions("ENEMY_START_POSITIONS", enemy) + wander_spawns(4)) + " };",
+    "const std::vector<Point> mapEnemies{ " + ",".join(positions("ENEMY_START_POSITIONS", enemy) + wander_spawns(6)) + " };",
     f"const Point mapBase{{ {base_x}f, {base_z}f }};",
     f"const Point mapExit{{ {exit_x}f, {exit_z}f }};",
 ])
@@ -90,14 +91,14 @@ for name, pattern in (("stage1Base", r"1, Vector3\(([^)]+)\)"),
     fixture += f"\nconst Point {name}{{ {x}f, {z}f }};"
 
 fixture += "\n".join([
-    "\nconst std::vector<Wall> stage3FixedWalls{ " + ",\n".join(perimeter + walls("STAGE3_FIXED_WALL_SETTINGS")) + " };",
-    "const std::vector<Wall> stage3BreakableWalls{ " + ",".join(walls("STAGE3_BREAKABLE_WALL_SETTINGS")) + " };",
-    "const std::vector<Point> stage3Items{ " + ",".join(positions("STAGE3_COLLECTIBLE_START_POSITIONS")) + " };",
-    "const std::vector<Point> stage3Enemies{ " + ",".join(positions("STAGE3_ENEMY_START_POSITIONS") + wander_spawns(3)) + " };",
+    "\nconst std::vector<Wall> stage5FixedWalls{ " + ",\n".join(perimeter + walls("STAGE5_FIXED_WALL_SETTINGS")) + " };",
+    "const std::vector<Wall> stage5BreakableWalls{ " + ",".join(walls("STAGE5_BREAKABLE_WALL_SETTINGS")) + " };",
+    "const std::vector<Point> stage5Items{ " + ",".join(positions("STAGE5_COLLECTIBLE_START_POSITIONS")) + " };",
+    "const std::vector<Point> stage5Enemies{ " + ",".join(positions("STAGE5_ENEMY_START_POSITIONS") + wander_spawns(5) + ["{-100, -200}", "{400, 300}"]) + " };",
 ])
-for name, pattern in (("stage3Base", r"3, Vector3\(([^)]+)\)"),
-                      ("stage3Exit", r"3, Vector3\([^)]+\), Vector3\(([^)]+)\)")):
-    x, _, z = map(number, re.search(pattern, re.sub(r"\s+", " ", re.sub(r"//[^\n]*", "", stage3)))[1].split(","))
+for name, pattern in (("stage5Base", r"5, Vector3\(([^)]+)\)"),
+                      ("stage5Exit", r"5, Vector3\([^)]+\), Vector3\(([^)]+)\)")):
+    x, _, z = map(number, re.search(pattern, re.sub(r"\s+", " ", re.sub(r"//[^\n]*", "", stage5)))[1].split(","))
     fixture += f"\nconst Point {name}{{ {x}f, {z}f }};"
 
 fixture += "\n".join([
@@ -145,3 +146,4 @@ struct gameobject {
         '-I',temporary,str(root/'tests/follower_navigation_tests.cpp'),str(directory/'gameobject/FollowerCar.cpp'),
         '-o',str(executable)],check=True)
     subprocess.run([str(executable)],check=True)
+

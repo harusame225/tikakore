@@ -163,10 +163,10 @@ struct CInputManager {
 };
 const Vector3 STAGE1_EXIT_POSITION(150,0,-250);
 const Vector3 STAGE2_EXIT_POSITION(0,0,-450);
-const Vector3 STAGE3_EXIT_POSITION(-50,0,-450);
-const Vector3 STAGE4_EXIT_POSITION(450,0,-450);
-const Vector3 STAGE5_EXIT_POSITION(-350,0,-450);
-const Vector3 STAGE6_EXIT_POSITION(440,0,-445);
+const Vector3 STAGE3_EXIT_POSITION(-350,0,-450);
+const Vector3 STAGE4_EXIT_POSITION(440,0,-445);
+const Vector3 STAGE5_EXIT_POSITION(-50,0,-450);
+const Vector3 STAGE6_EXIT_POSITION(450,0,-450);
 #include "scene/Stage.h"
 struct TestStage : Stage {
     StageSettings settings{};
@@ -226,17 +226,17 @@ DECLARATIONS
     void restartCurrentStage();
     void initializeStage(std::unique_ptr<Stage> stage,bool chooseReflection=true) {
         const int number=stage->getSettings().number;
-        const size_t items[]{0,1,4,6,7,4,5}, enemies[]{1,1,0,6,5,6,0};
+        const size_t items[]{0,1,4,4,5,6,7}, enemies[]{1,1,0,6,2,6,5};
         resetProgress(items[number],enemies[number],number,chooseReflection);
     }
-    void initializeStage4() { resetProgress(7, 5, 4); }
-    void initializeStage5() { resetProgress(4, 6, 5); }
-    void initializeStage6() { resetProgress(5, 0, 6); }
+    void initializeStage4() { resetProgress(5, 2, 4); }
+    void initializeStage5() { resetProgress(6, 6, 5); }
+    void initializeStage6() { resetProgress(7, 5, 6); }
     // 描画をスタブ化し、実際の初期化・終了処理と各階のオブジェクト数を確認する。
     void initializeStage0() { resetProgress(0, 1, 0); }
     void initializeStage1() { resetProgress(1, 1, 1); }
     void initializeStage2() { resetProgress(4, 0, 2); }
-    void initializeStage3() { resetProgress(6, 6, 3); }
+    void initializeStage3() { resetProgress(4, 6, 3); }
     void gameplayUpdate(uint64_t deltatime) {
 GAME_INPUT
     }
@@ -768,7 +768,7 @@ int main() {
     WallScene nextStage;
     assert(!nextStage.startStage(-1) && !nextStage.startStage(WallScene::FINAL_STAGE_NUMBER+1));
     auto& controls=CInputManager::GetInstance();
-    const size_t itemCounts[]{1,4,6,7,4,5}, enemyCounts[]{1,0,6,5,6,0};
+    const size_t itemCounts[]{1,4,4,5,6,7}, enemyCounts[]{1,0,6,2,6,5};
     for(const int casualties:{0,2}) {
         nextStage.onEnter();
         size_t living=20, addedTotal=0;
@@ -1132,3 +1132,4 @@ with tempfile.TemporaryDirectory(prefix="delivery-rewards-") as temporary:
         str(directory / "gameobject/FollowerCar.cpp"), str(directory / "system/Timer.cpp"),
         "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
+

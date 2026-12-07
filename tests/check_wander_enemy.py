@@ -64,8 +64,8 @@ void attackAnimation() {
 }
 void patrols() {
     int totalJumps=0;
-    for(int floor:{3,4}) {
-        const auto& walls=floor==3 ? floor3Walls : floor4Walls;
+    for(int floor:{5,6}) {
+        const auto& walls=floor==5 ? floor5Walls : floor6Walls;
         const auto& routes=WanderEnemy::getPatrolRoutes(floor);
         assert(routes.size()==2);
         for(const auto& route:routes) {
@@ -145,17 +145,17 @@ void returnAroundWalls() {
     }
     // 外周と固定壁の間の狭いゲートが、短い帰還経路になる。
     {
-        WanderEnemy w(nullptr);spawn(w,WanderEnemy::getPatrolRoutes(3).front());
+        WanderEnemy w(nullptr);spawn(w,WanderEnemy::getPatrolRoutes(5).front());
         auto p=w.getSRT();p.pos={100,0,-450};w.setSRT(p);w.beginReturnHome();
         bool jumped=false;float travelled=0;
         for(int i=0;i<2000 && w.isReturningHome();++i) {
-            const auto move=tick(w,floor3Walls);travelled+=std::hypot(move.x,move.z);jumped|=w.isAirborne();
+            const auto move=tick(w,floor5Walls);travelled+=std::hypot(move.x,move.z);jumped|=w.isAirborne();
         }
         assert(!w.isReturningHome() && jumped && travelled<350);
     }
     // 実際の各階で、壊せる壁が残った状態でも、すべての巡回角から帰還できることを確認する。
-    for(int floor:{3,4}) for(const auto& route:WanderEnemy::getPatrolRoutes(floor)) {
-        const auto& walls=floor==3 ? floor3Walls:floor4Walls;
+    for(int floor:{5,6}) for(const auto& route:WanderEnemy::getPatrolRoutes(floor)) {
+        const auto& walls=floor==5 ? floor5Walls:floor6Walls;
         for(size_t point=1;point<route.size();++point) {
             WanderEnemy w(nullptr);spawn(w,route);
             auto p=w.getSRT();p.pos=route[point];w.setSRT(p);w.beginReturnHome();
@@ -225,7 +225,7 @@ int main(int argc,char**) {
 harness=harness.replace('DEFAULT_WANDER_HEALTH',re.search(r'WANDER_HEALTH = ([^;]+);',(root/'gameobject/WanderEnemy.cpp').read_text())[1])
 vision_multiplier=re.search(r'WANDER_VISION_MULTIPLIER = ([^;]+);',(root/'gameobject/WanderEnemy.cpp').read_text())[1]
 harness=harness.replace('DEFAULT_VISION_MULTIPLIER',vision_multiplier)
-harness=harness.replace('ENEMY_CODE',enemy_logic()).replace('MAPS',map_walls(3)+'\n'+map_walls(4))
+harness=harness.replace('ENEMY_CODE',enemy_logic()).replace('MAPS',map_walls(5)+'\n'+map_walls(6))
 for project in root.glob('*.vcxproj*'):
     entries=[n.attrib.get('Include') for n in ET.parse(project).iter()]
     assert entries.count('gameobject\\WanderEnemy.cpp')==1 and entries.count('gameobject\\WanderEnemy.h')==1
@@ -252,3 +252,4 @@ with tempfile.TemporaryDirectory(prefix='wander-enemy-') as temp:
         source=re.sub(r'('+name+r' = )[^;]+;',r'\g<1>'+value+';',source,count=1)
     (directory/'gameobject/WanderEnemy.cpp').write_text(source)
     subprocess.run(command,check=True);subprocess.run([str(directory/'check'),'tuned'],check=True)
+
