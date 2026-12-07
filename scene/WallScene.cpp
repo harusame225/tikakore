@@ -11,6 +11,7 @@
 #include	<cmath>
 #include	"WallScene.h"
 #include "../gameobject/MoleDraw.h"
+#include "../gameobject/InsectDraw.h"
 #include "ResultScene.h"
 #include "Stage0.h"
 #include "Stage1.h"
@@ -3091,6 +3092,7 @@ void WallScene::update(uint64_t deltatime)
 	}
 
 	m_collisionParticles.Update(deltatime);
+	updateInsectAnimations(deltatime);
 
 	// 壁の破壊・縮小を含め、このフレームの最終形状でカメラを更新する。
 	updateGameplayCamera(deltatime);
@@ -3441,13 +3443,18 @@ void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, 
 {
     SRT pose;
     for (size_t i = 0; i < m_followerCars.size(); ++i)
-        if (getFollowerDrawSRT(i, pose)) visit("follower_ant.obj", pose);
+        if (getFollowerDrawSRT(i, pose))
+            forEachInsectDrawPose(pose, m_followerCars[i]->walkGait(),
+                InsectWalk::ANT_PARTS, InsectWalk::ANT_STRIDE, visit);
     for (size_t i = 0; i < m_enemies.size(); ++i)
     {
         if (!m_enemies[i] || m_bossEnemyHealth[i] <= 0) continue;
         pose = m_enemies[i]->getSRT();
         pose.rot.y += m_enemies[i]->attackSpinAngle();
-        visit(m_enemies[i]->meshId(), pose);
+        if (std::string_view(m_enemies[i]->meshId()) == "normal_beetle.obj")
+            forEachInsectDrawPose(pose, m_enemies[i]->insectGait(),
+                InsectWalk::BEETLE_PARTS, InsectWalk::BEETLE_STRIDE, visit);
+        else visit(m_enemies[i]->meshId(), pose);
     }
     for (const auto& chase : m_chaseEnemies)
 		if (chase && chase->isVisible())
@@ -3586,11 +3593,17 @@ void WallScene::draw(uint64_t deltatime)
         // 回転はモデルだけへ加え、経路探索・当たり判定・接続車の位置に影響させない。
         SRT attackSrt = bossSrt;
         attackSrt.rot.y += m_enemies[bossIndex]->attackSpinAngle();
-		Matrix4x4 bossWorldMtx = attackSrt.GetMatrix();
-		Renderer::SetWorldMatrix(&bossWorldMtx);
-
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		MeshManager::getRenderer<CStaticMeshRenderer>(m_enemies[bossIndex]->meshId())->Draw();
+		const auto drawPart = [](const char* id, const SRT& pose)
+		{
+			Matrix4x4 world = pose.GetMatrix();
+			Renderer::SetWorldMatrix(&world);
+			MeshManager::getRenderer<CStaticMeshRenderer>(id)->Draw();
+		};
+		if (std::string_view(m_enemies[bossIndex]->meshId()) == "normal_beetle.obj")
+			forEachInsectDrawPose(attackSrt, m_enemies[bossIndex]->insectGait(),
+				InsectWalk::BEETLE_PARTS, InsectWalk::BEETLE_STRIDE, drawPart);
+		else drawPart(m_enemies[bossIndex]->meshId(), attackSrt);
 
 		const GM31::GE::Collision::BoundingSphere bossSphere =
 			transformBSphere(m_carLocalSphere, bossSrt);
@@ -3724,12 +3737,16 @@ void WallScene::draw(uint64_t deltatime)
 	{
 		SRT srt;
 		if (!getFollowerDrawSRT(followerIndex, srt)) continue;
-		Matrix4x4 worldmtx = srt.GetMatrix();
-		Renderer::SetWorldMatrix(&worldmtx);
 
 		// 直前の体力バー描画から3Dモデル用シェーダへ戻す。
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		MeshManager::getRenderer<CStaticMeshRenderer>("follower_ant.obj")->Draw();
+		forEachInsectDrawPose(srt, m_followerCars[followerIndex]->walkGait(),
+			InsectWalk::ANT_PARTS, InsectWalk::ANT_STRIDE, [](const char* id, const SRT& pose)
+			{
+				Matrix4x4 world = pose.GetMatrix();
+				Renderer::SetWorldMatrix(&world);
+				MeshManager::getRenderer<CStaticMeshRenderer>(id)->Draw();
+			});
 	}
 
 	// 自陣の目印。
@@ -4424,6 +4441,30 @@ bool WallScene::getFollowerDrawSRT(size_t followerIndex, SRT& pose) const
 	return true;
 }
 
+void WallScene::updateInsectAnimations(uint64_t deltaMicroseconds)
+{
+	for (size_t i = 0; i < m_followerCars.size(); ++i)
+	{
+		if (!m_followerCars[i]) continue;
+		const auto& state = m_followerCarStates[i];
+		const SRT pose = m_followerCars[i]->getSRT();
+		const bool grounded = !state.isThrown && !state.isLaunchingReward() &&
+			static_cast<int>(i) != m_throwingFollowerIndex && state.attachedEnemyIndex < 0 &&
+			state.attachedBreakableWallSlot < 0 &&
+			std::abs(pose.pos.y - getFollowerSupportHeight(pose.pos)) < 0.5f;
+		m_followerCars[i]->walkGait().observe(deltaMicroseconds, pose.pos.x, pose.pos.z,
+			pose.rot.y, pose.scale.x, grounded);
+	}
+	for (size_t i = 0; i < m_enemies.size(); ++i)
+	{
+		if (!m_enemies[i] || std::string_view(m_enemies[i]->meshId()) != "normal_beetle.obj") continue;
+		const SRT pose = m_enemies[i]->getSRT();
+		m_enemies[i]->insectGait().observe(deltaMicroseconds, pose.pos.x, pose.pos.z,
+			pose.rot.y, pose.scale.x, m_bossEnemyHealth[i] > 0 && !m_enemies[i]->isAirborne(),
+			InsectWalk::BEETLE_STRIDE);
+	}
+}
+
 void WallScene::startFollowerEscape(size_t followerIndex)
 {
     if (followerIndex >= m_followerCars.size() || !m_followerCars[followerIndex]) return;
@@ -4979,6 +5020,19 @@ void WallScene::init()
 		MeshManager::RegisterMeshRenderer<CStaticMeshRenderer>(
 			g_loadmodel[cnt].meshid, std::move(meshrenderer));
 	}
+
+	// 分割モデルは全個体で共有し、胴体と各脚の姿勢だけを個別に変える。
+	for (const auto* parts : { &InsectWalk::ANT_PARTS, &InsectWalk::BEETLE_PARTS })
+		for (const auto& part : *parts)
+		{
+			auto mesh = std::make_unique<CStaticMesh>();
+			mesh->Load(std::string("assets/model/") + part.meshId, "assets/model/");
+			auto renderer = std::make_unique<CStaticMeshRenderer>();
+			renderer->Init(*mesh);
+			m_actorShadows.registerMesh(part.meshId, mesh->GetVertices());
+			MeshManager::RegisterMesh<CStaticMesh>(part.meshId, std::move(mesh));
+			MeshManager::RegisterMeshRenderer<CStaticMeshRenderer>(part.meshId, std::move(renderer));
+		}
 
 	m_playerModel.init();
 

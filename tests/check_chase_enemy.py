@@ -701,7 +701,7 @@ with tempfile.TemporaryDirectory(prefix="chase-enemy-") as temporary:
     for name in ("enemy.h", "ChaseEnemy.cpp", "ChaseEnemy.h", "FollowerCar.cpp", "FollowerCar.h",
                  "CollectibleItem.cpp", "CollectibleItem.h"):
         (directory / "gameobject" / name).write_bytes((root / "gameobject" / name).read_bytes())
-    for name in ("EnemyNavigation.h", "TransportNavigation.h", "FloorIntro.h", "DeliveryRewardNotice.h", "MoleWalk.h", "MoleModelParts.h"):
+    for name in ("EnemyNavigation.h", "TransportNavigation.h", "FloorIntro.h", "DeliveryRewardNotice.h", "MoleWalk.h", "MoleModelParts.h", "InsectWalk.h"):
         (directory / "system" / name).write_bytes((root / "system" / name).read_bytes())
     (directory / "check.cpp").write_text(harness)
     executable = directory / "check"

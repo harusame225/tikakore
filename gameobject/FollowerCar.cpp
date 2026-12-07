@@ -21,6 +21,7 @@ const FollowerCarSettings& FollowerCar::getSettings()
 
 void FollowerCar::init()
 {
+	m_walkGait.reset();
 	m_srt.pos = Vector3(0, 0, 0);
 	m_srt.scale = Vector3(1.0f, 1.0f, 1.0f);
 	m_srt.rot = Vector3(0, 0, 0);

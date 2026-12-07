@@ -5,6 +5,7 @@
 #include "../Application.h"
 #include "../gameobject/ChaseEnemy.h"
 #include "../gameobject/MoleDraw.h"
+#include "../gameobject/InsectDraw.h"
 #include "../gameobject/FollowerCar.h"
 #include "../gameobject/field.h"
 #include "../system/CShader.h"
@@ -197,19 +198,26 @@ namespace
 		return renderer;
 	}
 
-	void drawCar(CStaticMeshRenderer& mesh, const Vector3& position, float yaw, float scale)
+	void drawCar(const std::array<std::unique_ptr<CStaticMeshRenderer>, 7>& meshes,
+		const Vector3& position, float yaw, float scale, const InsectWalk::Gait& gait)
 	{
 		SRT pose;
 		pose.pos = position;
 		pose.scale = Vector3(scale, scale, scale);
 		pose.rot.y = yaw;
-		Matrix4x4 world = pose.GetMatrix();
-		Renderer::SetWorldMatrix(&world);
-		mesh.Draw();
+		std::size_t partIndex = 0;
+		forEachInsectDrawPose(pose, gait, InsectWalk::ANT_PARTS, InsectWalk::ANT_STRIDE,
+			[&](const char*, const SRT& partPose)
+			{
+				Matrix4x4 world = partPose.GetMatrix();
+				Renderer::SetWorldMatrix(&world);
+				meshes[partIndex++]->Draw();
+			});
 	}
 
-	void drawFollowers(CStaticMeshRenderer& mesh, const Layout& layout,
-		float worldPerPixel, const Vector2& approach, const LetterMotion& motion)
+	void drawFollowers(const std::array<std::unique_ptr<CStaticMeshRenderer>, 7>& meshes,
+		const Layout& layout, float worldPerPixel, const Vector2& approach,
+		const LetterMotion& motion, const InsectWalk::Gait& gait)
 	{
 		const Vector2 side(-approach.y, approach.x);
 		const float carScale = 4.2f * layout.scale * worldPerPixel;
@@ -218,7 +226,7 @@ namespace
 			const Vector2 point = motion.followerCenter + (approach * offset.x + side * offset.y) * layout.scale;
 			const Vector3 position((point.x - layout.centerX) * worldPerPixel, 0.3f,
 				(layout.centerY - point.y) * worldPerPixel);
-			drawCar(mesh, position, motion.yaw, carScale);
+			drawCar(meshes, position, motion.yaw, carScale, gait);
 		}
 	}
 
@@ -305,7 +313,8 @@ void TitleScene::init()
 	if (!m_shadows->init()) m_shadows.reset();
 	m_modelShader = std::make_unique<CShader>();
 	m_modelShader->Create("shader/vertexLightingVS.hlsl", "shader/vertexLightingPS.hlsl");
-	m_followerRenderer = loadCarRenderer("assets/model/follower_ant.obj");
+	for (std::size_t i = 0; i < m_followerRenderers.size(); ++i)
+		m_followerRenderers[i] = loadCarRenderer(std::string("assets/model/") + InsectWalk::ANT_PARTS[i].meshId);
 	for (std::size_t i = 0; i < m_chaseRenderers.size(); ++i)
 	{
 		m_chaseRenderers[i] = loadCarRenderer(std::string("assets/model/") + MoleWalk::PARTS[i].meshId);
@@ -333,6 +342,9 @@ void TitleScene::onEnter()
 	std::shuffle(m_crossingOrder.begin(), m_crossingOrder.end(), m_crossingRandom);
 	m_playerModel->reset();
 	m_chaseGait.reset();
+	for (auto& gait : m_carrierGaits) gait.reset();
+	for (std::size_t i = 0; i < m_crossingFollowerGaits.size(); ++i)
+		m_crossingFollowerGaits[i].reset(static_cast<float>(i) * 0.71f);
 	m_dustParticles->Clear();
 	m_startState = StartState::Idle;
 }
@@ -343,6 +355,7 @@ void TitleScene::update(uint64_t deltatime)
 	const float seconds = static_cast<float>(deltatime) * 0.000001f;
 	const float crossingSeconds = seconds - (INTRO_SECONDS - m_introSeconds);
 	m_introSeconds = std::min(INTRO_SECONDS, m_introSeconds + seconds);
+	updateCarrierGaits(deltatime);
 	if (crossingSeconds > 0.0f) updateCrossing(crossingSeconds);
 	if (m_startState == StartState::WaitingForDraw) return;
 	if (m_startState == StartState::Loading)
@@ -374,6 +387,26 @@ void TitleScene::updateMouseMenu()
 	}
 }
 
+void TitleScene::updateCarrierGaits(uint64_t deltaMicroseconds)
+{
+	const float width = static_cast<float>(Application::GetWidth());
+	const float height = static_cast<float>(Application::GetHeight());
+	if (width <= 0.0f || height <= 0.0f) return;
+	const Layout layout(width, height);
+	const float worldPerPixel = floorViewHeight(width / height) / height;
+	for (std::size_t i = 0; i < TITLE_LETTERS.size(); ++i)
+	{
+		auto approach = TITLE_LETTERS[i].approach;
+		approach.Normalize();
+		const float elapsed = m_introSeconds - static_cast<float>(i) * LETTER_INTERVAL_SECONDS;
+		const auto motion = moveLetter(layout, TITLE_LETTERS[i], approach, elapsed);
+		m_carrierGaits[i].observe(deltaMicroseconds,
+			(motion.followerCenter.x - layout.centerX) * worldPerPixel,
+			(layout.centerY - motion.followerCenter.y) * worldPerPixel,
+			motion.yaw, 4.2f * layout.scale * worldPerPixel, elapsed >= 0.0f && elapsed <= DELIVERY_SECONDS);
+	}
+}
+
 void TitleScene::updateCrossing(float seconds)
 {
 	const float width = static_cast<float>(Application::GetWidth());
@@ -398,6 +431,8 @@ void TitleScene::updateCrossing(float seconds)
 		}
 		m_playerModel->reset();
 		m_chaseGait.reset();
+		for (std::size_t i = 0; i < m_crossingFollowerGaits.size(); ++i)
+			m_crossingFollowerGaits[i].reset(static_cast<float>(i) * 0.71f);
 		m_dustParticles->Clear();
 		return;
 	}
@@ -408,6 +443,8 @@ void TitleScene::updateCrossing(float seconds)
 		m_playerModel->update(movingMicroseconds, path.speed * movingSeconds);
 		const float chaseScale = enemy::getSettings().scale * ChaseEnemy::getSizeMultiplier();
 		m_chaseGait.advance(movingMicroseconds, path.speed * movingSeconds / chaseScale);
+		for (auto& gait : m_crossingFollowerGaits)
+			gait.advance(movingMicroseconds, path.speed * movingSeconds / FollowerCar::getSettings().followerScale);
 		// 描画と同じ横断経路からモグラの足元を求め、実際に進んだ区間だけ発生させる。
 		const Vector3 chasePosition = path.start + path.direction *
 			(path.speed * (m_crossingSeconds - CROSSING_PAUSE_SECONDS) - CHASE_DISTANCE_BEHIND_PLAYER);
@@ -429,10 +466,12 @@ void TitleScene::drawCrossing(float viewWidth, float viewHeight)
 	m_playerModel->draw(playerPose, HumanActor::DEFAULT_MODEL_SCALE);
 	const Vector3 side(-path.direction.z, 0.0f, path.direction.x);
 	const float followerScale = FollowerCar::getSettings().followerScale;
+	std::size_t followerIndex = 0;
 	for (const auto& offset : CROSSING_FOLLOWER_OFFSETS)
 	{
 		const Vector3 position = playerPose.pos - path.direction * offset.x + side * offset.y;
-		drawCar(*m_followerRenderer, position, playerPose.rot.y, followerScale);
+		drawCar(m_followerRenderers, position, playerPose.rot.y, followerScale,
+			m_crossingFollowerGaits[followerIndex++]);
 	}
 	const float chaseScale = enemy::getSettings().scale * ChaseEnemy::getSizeMultiplier();
 	SRT chasePose;
@@ -489,7 +528,7 @@ void TitleScene::draw(uint64_t deltatime)
 		{
 			const auto& direction = carrierDirections[i];
 			if (m_titleText && (direction.x != 0 || direction.y != 0))
-				drawFollowers(*m_followerRenderer, layout, worldPerPixel, direction, letters[i]);
+				drawFollowers(m_followerRenderers, layout, worldPerPixel, direction, letters[i], m_carrierGaits[i]);
 		}
 		if (m_introSeconds >= INTRO_SECONDS) drawCrossing(viewWidth, viewHeight);
 	};
@@ -571,7 +610,7 @@ void TitleScene::dispose()
 	m_titleText.reset();
 	m_shadows.reset();
 	for (auto& renderer : m_chaseRenderers) renderer.reset();
-	m_followerRenderer.reset();
+	for (auto& renderer : m_followerRenderers) renderer.reset();
 	m_playerModel.reset();
 	m_modelShader.reset();
 	m_floor->dispose();

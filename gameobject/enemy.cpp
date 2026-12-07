@@ -273,6 +273,7 @@ const std::vector<Vector3>& enemy::getSpawnPositions()
 }
 
 void enemy::init() {
+    m_insectGait.reset();
     m_attackSpinDuration = m_attackSpinElapsed = 0;
 	m_idleScanElapsedMicroseconds = 0;
 	m_returningHome = false;

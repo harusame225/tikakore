@@ -136,7 +136,7 @@ struct gameobject {
 ''')
     for name in ('IScene.h','commontypes.h'):
         (directory/'system'/name).write_text('#pragma once\n#include "../gameobject/gameobject.h"\n')
-    for name in ('EnemyNavigation.h','TransportNavigation.h'):
+    for name in ('EnemyNavigation.h','TransportNavigation.h','InsectWalk.h'):
         (directory/'system'/name).write_bytes((root/'system'/name).read_bytes())
     for name in ('FollowerCar.h','FollowerCar.cpp'):
         (directory/'gameobject'/name).write_bytes((root/'gameobject'/name).read_bytes())
