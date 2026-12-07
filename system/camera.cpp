@@ -13,14 +13,15 @@ namespace
 	// 見下ろし角度は90度に近いほど真上、数値を下げるほど斜めになる。
 	const GameplayCameraSettings GAMEPLAY_CAMERA_SETTINGS
 	{
-		false,	// startTopDown: falseで三人称視点から開始（Cキーで見下ろしへ切り替え）
+		true,	// startTopDown: falseで三人称視点　trueで見下ろし視点（Cキーで切り替え）
 		180.0f,	// followDistance: 通常視点のプレイヤー後方距離
 		100.0f,	// followHeight: 通常視点の高さ
 		2.5f,	// followTurnResponse: 通路方向へ切り替える速さ
 		65.0f,	// followMaxTurnDegreesPerSecond: 背面カメラの最大旋回速度（度/秒）
 		4.0f,	// followWallClearance: カメラと壁の間に残す余裕
 		5.0f,	// followDistanceRecovery: 壁がなくなった後、元の距離に戻る速さ
-		280.0f,	// topDownHeight: 見下ろし視点の高さ
+
+		250.0f,	// topDownHeight: 見下ろし視点の高さ
 		85.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
 		50.0f,	// topDownMinimumAngleDegrees: 最も斜めにした角度
 		85.0f,	// topDownMaximumAngleDegrees: 最も真上に近づけた角度
