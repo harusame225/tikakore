@@ -77,6 +77,9 @@ public:
 		return m_srt.pos;
 	}
 
+	float m_previousInputX{};
+	float m_previousInputZ{};
+	float m_heldMoveYaw{};
 	float m_spaceHoldTime = 0.0f;
 	float m_boostTime = 0.0f;
 	bool m_isBoosting = false;
