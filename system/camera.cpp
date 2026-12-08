@@ -150,8 +150,9 @@ Vector3 Camera::calculateTopDownOffset(float angleDegrees) const
 	const float horizontalDistance =
 		height / std::tan(angleRadians);
 
-	// -Z側へ傾けることで、画面上方向を従来と同じワールド+Zに保つ。
-	return Vector3(0.0f, height, -horizontalDistance);
+	// 通路に沿った水平の向きを使い、高さと見下ろし角度を保つ。
+	return Vector3(std::sin(m_followYaw) * horizontalDistance, height,
+		std::cos(m_followYaw) * horizontalDistance);
 }
 
 // マップの直線通路は X/Z 軸に沿う。両側の壁の内面間の幅で判定する。
@@ -218,32 +219,31 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 	// ステージ開始・再開時は、前のステージの揺れを持ち越さない。
 	m_damageShakeRemaining = snap ? 0 :
 		m_damageShakeRemaining - std::min(m_damageShakeRemaining, deltaMicroseconds);
-	if (topDown)
+	// 両視点で同じ通路判定と水平角を使い、切り替え中も向きを保つ。
+	const auto& settings = GAMEPLAY_CAMERA_SETTINGS;
+	const float seconds = std::min(static_cast<float>(deltaMicroseconds) * 0.000001f, 0.1f);
+	const bool initialize = snap || !m_followActive;
+	m_followActive = true;
+	if (initialize)
 	{
-		m_position = playerPosition + calculateTopDownOffset(angleDegrees);
-		m_rearFollowActive = false;
+		// 見下ろしで開始する場合は、従来と同じワールド+Zを画面上にする。
+		m_followYaw = topDown ? PI : playerYaw;
+		m_targetYaw = m_followYaw;
+		m_previousPosition = playerPosition;
+		m_corridor = m_candidateCorridor = CorridorAxis::None;
+		m_candidateSeconds = 0.0f;
+		m_followDistanceFraction = 1.0f;
 	}
 	else
 	{
-		const auto& settings = GAMEPLAY_CAMERA_SETTINGS;
-		// 処理落ちしたフレームでも、カメラだけが一気に回り込まないようにする。
-		const float seconds = std::min(static_cast<float>(deltaMicroseconds) * 0.000001f, 0.1f);
-		const bool initialize = snap || !m_rearFollowActive;
-		m_rearFollowActive = true;
-		if (initialize)
-		{
-			if (snap) m_followYaw = playerYaw;
-			m_targetYaw = m_followYaw;
-			m_previousPosition = playerPosition;
-			m_corridor = m_candidateCorridor = CorridorAxis::None;
-			m_candidateSeconds = 0.0f;
-			m_followDistanceFraction = 1.0f;
-		}
-		else
-		{
-			updateFollowHeading(playerPosition, seconds, walls);
-		}
-
+		updateFollowHeading(playerPosition, seconds, walls);
+	}
+	if (topDown)
+	{
+		m_position = playerPosition + calculateTopDownOffset(angleDegrees);
+	}
+	else
+	{
 		// 旋回角は位置とは別に保持し、移動や壁の押し出しで変わらないようにする。
 		const float distance = std::max(settings.followDistance, 1.0f);
 		const Vector3 back(std::sin(m_followYaw), 0.0f, std::cos(m_followYaw));

@@ -54,7 +54,7 @@ class Camera {
 	CorridorAxis m_candidateCorridor{CorridorAxis::None};
 	float m_candidateSeconds{};
 	float m_followDistanceFraction{1.0f};
-	bool m_rearFollowActive{};
+	bool m_followActive{};
 	uint64_t m_damageShakeRemaining{};
 
 protected:
@@ -84,7 +84,7 @@ public:
 		bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
 		std::span<const CameraWall> walls = {}, bool snap = false);
 
-	bool IsRearFollow() const { return m_rearFollowActive; }
+	bool IsFollowingPlayer() const { return m_followActive; }
 
 	// 被ダメージ時の短い揺れ。照準用の行列を変えず、描画時だけ適用する。
 	void StartDamageShake();

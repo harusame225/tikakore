@@ -1542,7 +1542,7 @@ int main() {
         scene.updateGameplayCamera(16667);
         assert(camera.walls.size()==expected-1);
         scene.m_isTopDownCamera=true;scene.updateGameplayCamera(16667);
-        assert(camera.walls.empty());
+        assert(camera.walls.size()==expected-1);
         assert(scene.startStage(0));scene.m_isTopDownCamera=false;scene.updateGameplayCamera(16667);
         assert(camera.walls.size()==WallScene::BOUNDARY_WALL_COUNT+
             scene.m_stageSettings.fixedWalls.size()+scene.m_stageSettings.breakableWalls.size());
