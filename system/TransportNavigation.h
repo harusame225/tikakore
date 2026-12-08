@@ -101,6 +101,16 @@ namespace TransportNavigation
 			return planner.findPath(start, goal);
 		}
 
+		// 壁際の接近候補を一つの探索へまとめ、最初に到達できる最短の候補を選ぶ。
+		static std::vector<Point> planToAny(Point start, const std::vector<Point>& goals,
+			float radius, const std::vector<Wall>& walls)
+		{
+			Route planner;
+			planner.m_radius = std::max(radius, 0.0f);
+			planner.m_walls = walls;
+			return planner.findPathToAny(start, goals);
+		}
+
 		void reset()
 		{
 			m_initialized = false;
@@ -190,10 +200,29 @@ namespace TransportNavigation
 		std::vector<Point> findPath(Point start, Point goal) const
 		{
 			if (isClear(start, goal, m_radius, m_walls)) return { goal };
-			if (!isClear(start, start, m_radius, m_walls) ||
-				!isClear(goal, goal, m_radius, m_walls)) return {};
+			return findPathToAny(start, {goal});
+		}
 
-			std::vector<Point> points{ start, goal };
+		std::vector<Point> findPathToAny(Point start, const std::vector<Point>& goals) const
+		{
+			if (!isClear(start, start, m_radius, m_walls)) return {};
+			std::vector<Point> points{ start };
+			std::size_t nearestGoal = 0;
+			float nearestDistance = std::numeric_limits<float>::max();
+			for (const Point goal : goals)
+			{
+				if (!isClear(goal, goal, m_radius, m_walls)) continue;
+				points.push_back(goal);
+				const float length = distance(start, goal);
+				if (length < nearestDistance)
+				{
+					nearestGoal = points.size() - 1;
+					nearestDistance = length;
+				}
+			}
+			if (nearestGoal == 0) return {};
+			if (isClear(start, points[nearestGoal], m_radius, m_walls)) return { points[nearestGoal] };
+			const std::size_t goalCount = points.size() - 1;
 			const auto corners = cornerPoints();
 			points.insert(points.end(), corners.begin(), corners.end());
 			const std::size_t count = points.size();
@@ -201,6 +230,7 @@ namespace TransportNavigation
 			std::vector<std::size_t> parents(count, count);
 			std::vector<bool> visited(count, false);
 			costs[0] = 0.0f;
+			std::size_t reachedGoal = count;
 
 			// 少数の壁角から、自陣までつながる最短経路をDijkstra法で選ぶ。
 			for (std::size_t iteration = 0; iteration < count; ++iteration)
@@ -216,7 +246,11 @@ namespace TransportNavigation
 					}
 				}
 				if (current == count) return {}; // 閉じた破壊壁は壊れるまで待つ。
-				if (current == 1) break;
+				if (current > 0 && current <= goalCount)
+				{
+					reachedGoal = current;
+					break;
+				}
 				visited[current] = true;
 				for (std::size_t next = 0; next < count; ++next)
 				{
@@ -232,7 +266,7 @@ namespace TransportNavigation
 			}
 
 			std::vector<Point> result;
-			for (std::size_t index = 1; index != 0; index = parents[index])
+			for (std::size_t index = reachedGoal; index != 0; index = parents[index])
 			{
 				if (index >= count) return {};
 				result.push_back(points[index]);

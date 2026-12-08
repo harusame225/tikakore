@@ -160,24 +160,15 @@ namespace EnemyNavigation
 				candidates.push_back({ target.x + std::cos(angle) * (radius + targetRadius),
 					target.z + std::sin(angle) * (radius + targetRadius) });
 			}
-			std::vector<Point> bestPath;
-			float bestLength = std::numeric_limits<float>::max();
+			std::vector<Point> reachableCandidates;
+			reachableCandidates.reserve(candidates.size());
 			for (const Point candidate : candidates)
 			{
 				if (!isClear(candidate, candidate, radius, walls) ||
 					!isClear(candidate, target, 0.0f, walls)) continue;
-				const auto path = TransportNavigation::Route::plan(start, candidate, radius, walls);
-				if (path.empty()) continue;
-				float length = 0.0f;
-				Point previous = start;
-				for (const Point point : path)
-				{
-					length += distance(previous, point);
-					previous = point;
-				}
-				if (length < bestLength) { bestLength = length; bestPath = path; }
+				reachableCandidates.push_back(candidate);
 			}
-			return bestPath;
+			return TransportNavigation::Route::planToAny(start, reachableCandidates, radius, walls);
 		}
 	};
 }
