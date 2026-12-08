@@ -267,7 +267,7 @@ private:
 	Camera m_camera;									// プレイヤー追従カメラ
 	bool m_isTopDownCamera{};				// Cキーで切り替える見下ろし視点
 	float m_topDownCameraAngleDegrees{ 0.0f };	// 見下ろし角度（90度に近いほど真上）
-	float m_pendingTopDownCameraWheelSteps{ 0.0f };	// 描画側で取得し、次の更新で使うホイール量
+	float m_pendingCameraWheelSteps{ 0.0f };	// 描画側で取得し、次の更新で使うホイール量
 	std::array<std::unique_ptr<Segment>, 3> m_segments;	// ローカル軸表示用線分
 
 	std::unique_ptr<player>	m_player;			//	プレイヤ

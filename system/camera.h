@@ -22,7 +22,9 @@ struct GameplayCameraSettings
 	float topDownInitialAngleDegrees;
 	float topDownMinimumAngleDegrees;
 	float topDownMaximumAngleDegrees;
-	float topDownWheelAngleStepDegrees;
+	float wheelHeightStep;
+	float minimumHeight;
+	float maximumHeight;
 	float fieldOfViewDegrees;
 	float nearPlane;
 	float farPlane;
@@ -51,7 +53,6 @@ class Camera {
 	CorridorAxis m_corridor{CorridorAxis::None};
 	CorridorAxis m_candidateCorridor{CorridorAxis::None};
 	float m_candidateSeconds{};
-	float m_corridorBlend{};
 	float m_followDistanceFraction{1.0f};
 	bool m_rearFollowActive{};
 	uint64_t m_damageShakeRemaining{};
@@ -78,6 +79,7 @@ public:
 	float GetTopDownHeight() const { return m_topDownHeight; }
 	void SetFollowHeight(float height);
 	void SetTopDownHeight(float height);
+	void AdjustHeightWithWheel(float steps, bool topDown);
 	void FollowPlayer(const Vector3& playerPosition, float playerYaw,
 		bool topDown, float angleDegrees, uint64_t deltaMicroseconds,
 		std::span<const CameraWall> walls = {}, bool snap = false);

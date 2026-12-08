@@ -529,11 +529,11 @@ int main() {
         paused.m_deliveryRewardNotice.add(3,10000);
         pauseInput.escape=true;paused.updateControls(5000000);pauseInput.escape=false;
         assert(paused.m_isPaused && paused.m_pauseMenuSelection==0);
-        paused.m_pendingTopDownCameraWheelSteps=3;
+        paused.m_pendingCameraWheelSteps=3;
         pauseInput.setG(true);pauseInput.setDigit(5);paused.updateControls(60000000);
         assert(paused.m_isPaused && !paused.isResult() && paused.m_stageNumber==floor);
         assert(paused.m_gameTimer.getRemainingMilliseconds()==remaining);
-        assert(paused.m_pendingTopDownCameraWheelSteps==0);
+        assert(paused.m_pendingCameraWheelSteps==0);
         assert(!paused.finishIfReady(true));
         pauseInput.setG(false);pauseInput.setDigit(-1);
         // 「続ける」上に静止したカーソルがあっても、キーボードの選択を上書きしない。
@@ -1094,7 +1094,7 @@ harness = harness.replace("ENEMY_REQUIRED", enemy_required)
 state_declarations = "\n".join(declaration(name) for name in
     ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "REWARD_LAUNCH_DURATION_MICROSECONDS",
      "m_stage", "m_stageSettings", "m_abyssTransportWalls", "m_bridgeDeliveredBoards", "m_bridgeReservedBoards",
-     "m_pressureGateCounts", "m_boardRoutes", "m_stageReflection", "m_grassReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingTopDownCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
+     "m_pressureGateCounts", "m_boardRoutes", "m_stageReflection", "m_grassReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
      "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim",
      "DEFAULT_PLAYER_MODEL_SCALE", "m_playerCollisionScale",
      "m_collectibleItems", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",

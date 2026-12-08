@@ -1312,7 +1312,6 @@ WallScene::WallScene()
 void WallScene::update(uint64_t deltatime)
 {
 	const PlayerThrowSettings& throwSettings = player::getThrowSettings();
-	const GameplayCameraSettings& cameraSettings = Camera::getSettings();
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
 	const CollectibleItemSettings& collectibleSettings =
@@ -1452,18 +1451,11 @@ void WallScene::update(uint64_t deltatime)
 		m_isTopDownCamera = !m_isTopDownCamera;
 	}
 
-	// 見下ろし中だけホイールで傾きを変える。上回転で真上、下回転で斜めへ動かす。
-	const float cameraWheelSteps = m_pendingTopDownCameraWheelSteps;
-	m_pendingTopDownCameraWheelSteps = 0.0f;
-	if (m_isTopDownCamera &&
-		!ImGui::GetIO().WantCaptureMouse &&
-		std::abs(cameraWheelSteps) > 0.0001f)
-	{
-		m_topDownCameraAngleDegrees = Camera::clampTopDownAngle(
-			m_topDownCameraAngleDegrees +
-			cameraWheelSteps *
-				cameraSettings.topDownWheelAngleStepDegrees);
-	}
+	// ホイール上回転で高く、下回転で低くする。高さは250〜450に収める。
+	const float cameraWheelSteps = m_pendingCameraWheelSteps;
+	m_pendingCameraWheelSteps = 0.0f;
+	if (!ImGui::GetIO().WantCaptureMouse)
+		m_camera.AdjustHeightWithWheel(cameraWheelSteps, m_isTopDownCamera);
 
 	updateRewardLaunches(deltatime);
 	removeFollowersOnBlackFloor();
@@ -3229,11 +3221,11 @@ bool WallScene::updatePauseMenu()
 		m_pauseMenuSelection = 0;
 		m_pauseMouseX = input.GetMouseX();
 		m_pauseMouseY = input.GetMouseY();
-		m_pendingTopDownCameraWheelSteps = 0.0f;
+		m_pendingCameraWheelSteps = 0.0f;
 		return true;
 	}
 	if (!m_isPaused) return false;
-	m_pendingTopDownCameraWheelSteps = 0.0f;
+	m_pendingCameraWheelSteps = 0.0f;
 
 	// 動かしていないカーソルでW/Sの選択が上書きされないようにする。
 	const int mouseX = input.GetMouseX();
@@ -5074,7 +5066,7 @@ void WallScene::drawDebugUI()
 	DebugFieldUnduration();
 	drawPlayerSettings();
 	// ImGuiが更新したホイール量を次のゲーム更新で1度だけ使う。
-	m_pendingTopDownCameraWheelSteps = m_isTopDownCamera && !m_isPaused
+	m_pendingCameraWheelSteps = !m_isPaused
 		? ImGui::GetIO().MouseWheel
 		: 0.0f;
 }
@@ -5157,10 +5149,10 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	const FollowerCarSettings& followerSettings =
 		FollowerCar::getSettings();
 
-	// 初期視点はcamera.cppで設定する。デフォルトは三人称視点。
+	// 初期視点はcamera.cppのstartTopDownで設定する。
 	CInputManager::GetInstance().SetMouseLookEnabled(false);
 	m_isTopDownCamera = cameraSettings.startTopDown;
-	m_pendingTopDownCameraWheelSteps = 0.0f;
+	m_pendingCameraWheelSteps = 0.0f;
 	m_topDownCameraAngleDegrees = Camera::clampTopDownAngle(
 		cameraSettings.topDownInitialAngleDegrees);
 	m_camera.Init();
@@ -6083,13 +6075,14 @@ void WallScene::DebugWalls()
 void WallScene::DebugFreeCamera()
 {
 	ImGui::Begin("Debug Free Camera");
+	const auto& settings = Camera::getSettings();
 
 	float followHeight = m_camera.GetFollowHeight();
-	if (ImGui::SliderFloat("Follow height", &followHeight, 10.0f, 500.0f))
+	if (ImGui::SliderFloat("Follow height", &followHeight, settings.minimumHeight, settings.maximumHeight))
 		m_camera.SetFollowHeight(followHeight);
 
 	float topDownHeight = m_camera.GetTopDownHeight();
-	if (ImGui::SliderFloat("Top-down height", &topDownHeight, 50.0f, 1200.0f))
+	if (ImGui::SliderFloat("Top-down height", &topDownHeight, settings.minimumHeight, settings.maximumHeight))
 		m_camera.SetTopDownHeight(topDownHeight);
 	ImGui::Separator();
 

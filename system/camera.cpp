@@ -15,7 +15,7 @@ namespace
 	{
 		true,	// startTopDown: falseで三人称視点　trueで見下ろし視点（Cキーで切り替え）
 		180.0f,	// followDistance: 通常視点のプレイヤー後方距離
-		100.0f,	// followHeight: 通常視点の高さ
+		250.0f,	// followHeight: 通常視点の高さ
 		2.5f,	// followTurnResponse: 通路方向へ切り替える速さ
 		65.0f,	// followMaxTurnDegreesPerSecond: 背面カメラの最大旋回速度（度/秒）
 		4.0f,	// followWallClearance: カメラと壁の間に残す余裕
@@ -25,7 +25,9 @@ namespace
 		85.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
 		50.0f,	// topDownMinimumAngleDegrees: 最も斜めにした角度
 		85.0f,	// topDownMaximumAngleDegrees: 最も真上に近づけた角度
-		5.0f,	// topDownWheelAngleStepDegrees: ホイール1目盛り当たりの角度変化
+		25.0f,	// wheelHeightStep: ホイール1目盛り当たりの高さ変化
+		250.0f, // minimumHeight: 調整可能な最低高度
+		450.0f, // maximumHeight: 調整可能な最高高度
 		40.0f,	// fieldOfViewDegrees: カメラの画角
 		1.0f,	// nearPlane: 最も手前の描画距離
 		10000.0f,	// farPlane: 最も遠い描画距離
@@ -121,12 +123,20 @@ float Camera::clampTopDownAngle(float angleDegrees)
 
 void Camera::SetFollowHeight(float height)
 {
-	if (std::isfinite(height)) m_followHeight = std::max(height, 1.0f);
+	if (std::isfinite(height)) m_followHeight = std::clamp(height, getSettings().minimumHeight, getSettings().maximumHeight);
 }
 
 void Camera::SetTopDownHeight(float height)
 {
-	if (std::isfinite(height)) m_topDownHeight = std::max(height, 1.0f);
+	if (std::isfinite(height)) m_topDownHeight = std::clamp(height, getSettings().minimumHeight, getSettings().maximumHeight);
+}
+
+void Camera::AdjustHeightWithWheel(float steps, bool topDown)
+{
+	if (!std::isfinite(steps)) return;
+	const float change = steps * getSettings().wheelHeightStep;
+	if (topDown) SetTopDownHeight(m_topDownHeight + change);
+	else SetFollowHeight(m_followHeight + change);
 }
 
 Vector3 Camera::calculateTopDownOffset(float angleDegrees) const
@@ -223,7 +233,7 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 			m_targetYaw = m_followYaw;
 			m_previousPosition = playerPosition;
 			m_corridor = m_candidateCorridor = CorridorAxis::None;
-			m_candidateSeconds = m_corridorBlend = 0.0f;
+			m_candidateSeconds = 0.0f;
 			m_followDistanceFraction = 1.0f;
 		}
 		else
@@ -231,13 +241,10 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 			updateFollowHeading(playerPosition, seconds, walls);
 		}
 
-		const float corridorTarget = m_corridor == CorridorAxis::None ? 0.0f : 1.0f;
-		m_corridorBlend += (corridorTarget - m_corridorBlend) * followBlend(4.0f, seconds);
-
 		// 旋回角は位置とは別に保持し、移動や壁の押し出しで変わらないようにする。
 		const float distance = std::max(settings.followDistance, 1.0f);
 		const Vector3 back(std::sin(m_followYaw), 0.0f, std::cos(m_followYaw));
-		const Vector3 offset = back * distance + Vector3(0.0f, m_followHeight + 30.0f * m_corridorBlend, 0.0f);
+		const Vector3 offset = back * distance + Vector3(0.0f, m_followHeight, 0.0f);
 		const float clearance = std::max(settings.followWallClearance, 0.0f);
 		const auto range = findCameraBoomRange(playerPosition, offset, walls, clearance,
 			std::max(settings.nearPlane, 0.01f) + 0.05f);
