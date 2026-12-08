@@ -62,7 +62,7 @@ class GroundAimGuide
         context->PSSetConstantBuffers(10, 1, m_parameters.GetAddressOf());
 
         m_shader.SetGPU();
-        Matrix4x4 world = Matrix4x4::Identity;
+        Matrix4x4 world{};
         Renderer::SetWorldMatrix(&world);
         const UINT stride = sizeof(VERTEX_3D), offset = 0;
         context->IASetVertexBuffers(0, 1, m_vertices.GetAddressOf(), &stride, &offset);
