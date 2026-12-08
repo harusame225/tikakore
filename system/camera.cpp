@@ -14,19 +14,19 @@ namespace
 	const GameplayCameraSettings GAMEPLAY_CAMERA_SETTINGS
 	{
 		true,	// startTopDown: falseで三人称視点　trueで見下ろし視点（Cキーで切り替え）
-		180.0f,	// followDistance: 通常視点のプレイヤー後方距離
-		100.0f,	// followHeight: 通常視点の高さ
+		200.0f,	// followDistance: 通常視点のプレイヤー後方距離
+		120.0f,	// followHeight: 通常視点の高さ
 		2.5f,	// followTurnResponse: 通路方向へ切り替える速さ
 		65.0f,	// followMaxTurnDegreesPerSecond: 背面カメラの最大旋回速度（度/秒）
 		4.0f,	// followWallClearance: カメラと壁の間に残す余裕
 		5.0f,	// followDistanceRecovery: 壁がなくなった後、元の距離に戻る速さ
 
-		250.0f,	// topDownHeight: 見下ろし視点の高さ
-		85.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
+		300.0f,	// topDownHeight: 見下ろし視点の高さ
+		50.0f,	// topDownInitialAngleDegrees: ゲーム開始時の初期角度
 		50.0f,	// topDownMinimumAngleDegrees: 最も斜めにした角度
 		85.0f,	// topDownMaximumAngleDegrees: 最も真上に近づけた角度
 		5.0f,	// topDownWheelAngleStepDegrees: ホイール1目盛り当たりの角度変化
-		40.0f,	// fieldOfViewDegrees: カメラの画角
+		35.0f,	// fieldOfViewDegrees: カメラの画角
 		1.0f,	// nearPlane: 最も手前の描画距離
 		10000.0f,	// farPlane: 最も遠い描画距離
 	};
