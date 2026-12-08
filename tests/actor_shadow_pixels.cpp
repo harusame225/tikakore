@@ -1020,6 +1020,8 @@ void testScenePixels() {
 int main() {
     try {
         compile(L"shader/dustPS.hlsl", "ps_5_0");
+        compile(L"shader/groundGuideVS.hlsl", "vs_5_0");
+        compile(L"shader/groundGuidePS.hlsl", "ps_5_0");
         {
             Warp renderer;
             testGroundAimGuide(renderer);
