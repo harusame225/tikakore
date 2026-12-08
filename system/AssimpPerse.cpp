@@ -7,7 +7,13 @@
 #include	"CTreeNode.h"
 #include	"utility.h"
 
+//#pragma comment(lib, "assimp-vc143-mtd.lib")
+
+#ifdef _DEBUG
 #pragma comment(lib, "assimp-vc143-mtd.lib")
+#else
+#pragma comment(lib, "assimp-vc143-mt.lib")
+#endif
 
 namespace GM31 {namespace GE {namespace {}
 namespace myAssimp{
