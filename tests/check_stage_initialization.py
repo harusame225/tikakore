@@ -1582,6 +1582,7 @@ int main() {
         overlays.followers.objects.resize(1);
         overlays.followers.objects[0].collision = true;
         overlays.enemies.defaults.attack = true;
+        test.m_longRecallRadius = 105.0f;
         assert(test.startStage(0));
         assert(dynamic_cast<Stage0*>(test.m_stage.get()));
         assert(test.m_stageNumber==0);
@@ -1592,6 +1593,7 @@ int main() {
         assert(test.m_abyssTransportWalls.size()>0);
         assert(test.getLivingFollowerCount()==20 && test.m_followerCarStates.size()==20);
         assert(!test.m_floorIntro.isActive() && !test.m_isRecallAiming);
+        assert(test.m_longRecallRadius == 0.0f);
         assert(!overlays.followers.forIndex(0).collision && overlays.enemies.forIndex(0).attack);
         sameXZ(test.m_playerRespawnPosition,{250,0,400});
         test.m_followerCars[0].reset();assert(test.startStage(0,true));
@@ -1901,7 +1903,7 @@ names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COU
          "m_playerWallCollisionStates", "m_isAimingThrow",
          "m_isRecallAiming", "m_aimedFollowerIndex", "m_debugOverlays", "m_stageFloor",
          "DEFAULT_PLAYER_MODEL_SCALE", "m_playerModelScale", "m_playerCollisionScale",
-         "m_throwAimPosition", "m_recallAimPosition", "m_throwingFollowerIndex", "m_hasQueuedThrow",
+         "m_throwAimPosition", "m_recallAimPosition", "m_longRecallRadius", "m_throwingFollowerIndex", "m_hasQueuedThrow",
          "m_heldFollowerPosition", "m_committedThrowAim")
 declarations = block(header, "struct FollowerCarState") + ";\n"
 declarations += "\n".join(block(header, f"struct {name}") + ";" for name in

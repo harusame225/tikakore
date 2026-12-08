@@ -100,6 +100,23 @@ void CapsuleDrawerDraw(float radius, float height, const Color&, float x, float 
 }
 
 struct field { float GetHeight2(Vector3) { return 0.0f; } };
+struct GroundAimGuide {
+    struct Ring { Vector3 center; float radius; Color color; };
+    struct Line { Vector3 from, to; float width; };
+    std::vector<Ring> rings;
+    std::vector<Line> lines;
+    template<class Ground>
+    void DrawRing(Vector3 center, float radius, Color color, Ground ground, float height) {
+        center.y = ground(center) + height;
+        rings.push_back({center, radius, color});
+    }
+    template<class Ground>
+    void DrawLine(Vector3 from, Vector3 to, Color, float width, Ground ground, float height) {
+        from.y = ground(from) + height;
+        to.y = ground(to) + height;
+        lines.push_back({from, to, width});
+    }
+};
 struct Object { SRT pose{}; SRT getSRT() const { return pose; } };
 struct player : Object {
     Vector3 getPos() const { return pose.pos; }
@@ -262,6 +279,8 @@ struct WallScene {
     Sphere m_carLocalSphere{{}, 10.0f}, m_localbscollectible{{}, 5.0f};
     float m_playerCollisionScale{0.6f};
     bool m_isRecallAiming{};
+    float m_longRecallRadius{55.0f};
+    GroundAimGuide m_groundAimGuide;
     int m_throwingFollowerIndex{-1};
     Vector3 m_recallAimPosition{30, 0, 0}, m_throwAimPosition{40, 0, 0}, m_committedThrowAim{50, 0, 0};
     SRT getFollowerContactSRT(size_t i) const { return m_followerCars[i]->getSRT(); }
@@ -287,6 +306,8 @@ void drawOverlays(WallScene& scene) {
     Segment::draws.clear();
     spheres.clear();
     capsules.clear();
+    scene.m_groundAimGuide.rings.clear();
+    scene.m_groundAimGuide.lines.clear();
     scene.drawDebugOverlays();
 }
 bool near(float a, float b) { return std::abs(a - b) < 0.01f; }
@@ -355,16 +376,20 @@ int main() {
     scene.m_playerWallCollisionStates.fill(1);
 
     drawOverlays(scene);
-    assert(capsules.empty() && spheres.size() == 1 && spheres[0].center.x == 40);
-    assert(Segment::draws.size() == 1 && Segment::draws[0].to.x == 40);
+    assert(capsules.empty() && spheres.empty() && Segment::draws.empty());
+    assert(scene.m_groundAimGuide.rings.size() == 1 && scene.m_groundAimGuide.rings[0].center.x == 40);
+    assert(scene.m_groundAimGuide.rings[0].radius == 5);
+    assert(scene.m_groundAimGuide.lines.size() == 1 && scene.m_groundAimGuide.lines[0].to.x == 35);
     scene.m_isRecallAiming = true;
     drawOverlays(scene);
-    assert(Segment::draws.size() == 31 && Segment::draws[0].color.b == 1.0f);
-    assert(Segment::draws.back().to.x == 40 && spheres.size() == 1 && capsules.empty());
+    assert(Segment::draws.empty() && spheres.empty() && capsules.empty());
+    assert(scene.m_groundAimGuide.rings.size() == 1 && scene.m_groundAimGuide.rings[0].center.x == 30);
+    assert(scene.m_groundAimGuide.rings[0].radius == scene.m_longRecallRadius);
     click(scene, "プレイヤー/右クリックの呼び戻し範囲");
     click(scene, "プレイヤー/投擲の照準ガイド");
     drawOverlays(scene);
     assert(spheres.empty() && capsules.empty() && Segment::draws.empty());
+    assert(scene.m_groundAimGuide.rings.empty() && scene.m_groundAimGuide.lines.empty());
     assert(wallShapes.empty());
     scene.drawWallModels();
     assert(wallsDrawn.size() == 3 && near(wallsDrawn[0].r, 0.23f) && near(wallsDrawn[1].r, 0.23f));
@@ -439,7 +464,8 @@ int main() {
     click(scene, "プレイヤー/右クリックの呼び戻し範囲");
     drawOverlays(scene);
     assert(capsules.size() == 1 && capsules[0].radius == 3 && spheres.empty());
-    assert(Segment::draws.size() == 30 && Segment::draws[0].color.b == 1.0f);
+    assert(Segment::draws.empty() && scene.m_groundAimGuide.rings.size() == 1);
+    assert(scene.m_groundAimGuide.rings[0].radius == scene.m_longRecallRadius);
     scene.m_isRecallAiming = false;
     drawOverlays(scene);
     assert(Segment::draws.empty());
@@ -449,13 +475,22 @@ int main() {
     click(scene, "プレイヤー/投擲の照準ガイド");
     scene.m_throwingFollowerIndex = 0;
     drawOverlays(scene);
-    assert(Segment::draws.size() == 31 && spheres.size() == 1 && spheres[0].center.x == 50);
+    assert(Segment::draws.size() == 30 && spheres.empty());
+    assert(scene.m_groundAimGuide.rings.size() == 1 && scene.m_groundAimGuide.rings[0].center.x == 50);
     scene.m_stageSettings.raisedFloorAreas.push_back({{30,0,0}, 280, 280, 28});
     scene.m_committedThrowAim.y = 28;
     scene.m_isRecallAiming = true;
     drawOverlays(scene);
-    assert(near(spheres[0].center.y, 28 + player::getThrowSettings().guideHeightOffset));
-    assert(near(Segment::draws[30].from.y, 29.5f));
+    assert(near(scene.m_groundAimGuide.rings[0].center.y, 28 + player::getThrowSettings().guideHeightOffset));
+    assert(scene.m_groundAimGuide.rings[0].center.x == 30);
+    assert(near(scene.m_groundAimGuide.lines[0].from.y, 28 + player::getThrowSettings().guideHeightOffset));
+    // 円周の表示と、待機車・戦闘中の車・運搬物に使用する半径を共通にする。
+    for (uint32_t time : {0u, 150u, 300u, 1000u}) {
+        scene.m_longRecallRadius = calculateExpandingRecallRadius(time, 5.0f, 105.0f);
+        drawOverlays(scene);
+        assert(near(scene.m_groundAimGuide.rings[0].radius,
+            time == 0 ? 5.0f : time == 150 ? 55.0f : 105.0f));
+    }
     scene.m_stageSettings.raisedFloorAreas.clear();
     scene.m_isRecallAiming = false;
     scene.m_committedThrowAim.y = 0;
@@ -512,7 +547,7 @@ methods = '\n'.join(block(scene, signature) for signature in (
     'void WallScene::drawChaseLandingWarnings(',
     'void WallScene::drawDebugOverlays(', 'void WallScene::drawDebugOverlaySettings('))
 params = []
-for name in ('LONG_RECALL_EXPAND_TIME_MS', 'LONG_RECALL_MIN_RADIUS_MULTIPLIER', 'LONG_RECALL_RADIUS_MULTIPLIER', 'WALL_TOP_CONNECTION_HEIGHT',
+for name in ('LONG_RECALL_EXPAND_TIME_MS', 'LONG_RECALL_RADIUS_MULTIPLIER', 'WALL_TOP_CONNECTION_HEIGHT',
              'MAP_FIXED_WALL_COLOR', 'MAP_BREAKABLE_WALL_COLOR', 'MAP_WALL_CONTACT_COLOR'):
     params.append(next(line.strip().split(';')[0] + ';' for line in scene.splitlines()
                        if name in line and line.strip().startswith(('constexpr ', 'const Color '))))

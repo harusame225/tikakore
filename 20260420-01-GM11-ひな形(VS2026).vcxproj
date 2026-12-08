@@ -214,6 +214,7 @@
     <ClInclude Include="system\CollisionParticleSystem.h" />
     <ClInclude Include="system\DustParticles.h" />
     <ClInclude Include="system\DustParticleSystem.h" />
+    <ClInclude Include="system\GroundAimGuide.h" />
     <ClInclude Include="system\commontypes.h" />
     <ClInclude Include="system\ConeDrawer.h" />
     <ClInclude Include="system\CPlane.h" />
@@ -390,6 +391,8 @@
   <ItemGroup>
     <None Include="shader\actorFloorPS.hlsl" />
     <None Include="shader\dustPS.hlsl" />
+    <None Include="shader\groundGuideVS.hlsl" />
+    <None Include="shader\groundGuidePS.hlsl" />
     <None Include="shader\domeFloorPS.hlsl" />
     <None Include="shader\domeFloorVS.hlsl" />
     <None Include="shader\playerDepthVS.hlsl" />

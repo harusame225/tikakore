@@ -134,6 +134,7 @@
     </ClInclude>
     <ClInclude Include="system\DustParticles.h"><Filter>ソース ファイル\system</Filter></ClInclude>
     <ClInclude Include="system\DustParticleSystem.h"><Filter>ソース ファイル\system</Filter></ClInclude>
+    <ClInclude Include="system\GroundAimGuide.h"><Filter>ソース ファイル\system</Filter></ClInclude>
     <ClInclude Include="system\commontypes.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -638,6 +639,8 @@
   <ItemGroup>
     <None Include="shader\actorFloorPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\dustPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\groundGuideVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
+    <None Include="shader\groundGuidePS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\domeFloorPS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\domeFloorVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
     <None Include="shader\playerDepthVS.hlsl"><Filter>ソース ファイル\shader</Filter></None>
