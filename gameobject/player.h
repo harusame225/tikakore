@@ -6,7 +6,7 @@
 #include	"../system/commontypes.h"
 
 // 数値は player.cpp の PLAYER_THROW_SETTINGS で調整する。
-// ガイド・青サークルの到達距離・実際の投擲は同じ投擲設定を参照する。
+// ガイド・呼び戻しの到達距離・実際の投擲は同じ投擲設定を参照する。
 struct PlayerThrowSettings
 {
 	float throwHorizontalSpeed;

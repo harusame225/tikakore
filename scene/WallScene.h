@@ -11,6 +11,7 @@
 #include "../system/collision.h"
 #include "../system/CollisionParticleSystem.h"
 #include "../system/DustParticleSystem.h"
+#include "../system/GroundAimGuide.h"
 #include "../system/DirectWrite.h"
 #include "../system/CMaterial.h"
 #include "../system/Timer.h"
@@ -359,9 +360,11 @@ private:
 	bool m_hasQueuedThrow{};
 	Vector3 m_throwAimPosition{ 0, 0, 0 };
 	Vector3 m_recallAimPosition{ 0, 0, 0 };
+	float m_longRecallRadius{};
 
 	CollisionParticleSystem m_collisionParticles;
 	DustParticleSystem m_dustParticles;
+	GroundAimGuide m_groundAimGuide;
 
 	GM31::GE::Collision::BoundingSphere m_carLocalSphere{};
 	GM31::GE::Collision::BoundingSphere m_localbscollectible{};

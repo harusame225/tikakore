@@ -25,11 +25,11 @@ namespace
 		0.25f,	// throwGravity: 投擲中の重力。大きいほど早く落ちる
 		1.5f,	// launchOffsetRadiusMultiplier: 投げ始める前方距離（プレイヤー半径の倍率）
 		0.75f,	// launchHeightRadiusMultiplier: 投げ始める高さ（プレイヤー半径の倍率）
-		3.0f,	// guideHeightOffset: ガイドを地面から浮かせる高さ
-		3,		// guideLineWidth: ガイド線の太さ
+		0.6f,	// guideHeightOffset: 光を地面からわずかに浮かせ、ちらつきを防ぐ高さ
+		1,		// guideLineWidth: ガイド線の太さ
 		5.0f,	// guideMarkerRadius: 着地点マーカーの半径
-		Color(1.0f, 0.75f, 0.0f, 0.9f),	// guideLineColor: ガイド線の色
-		Color(1.0f, 0.5f, 0.0f, 0.85f),	// guideMarkerColor: 着地点マーカーの色
+		Color(1.0f, 0.85f, 0.25f, 0.75f),	// guideLineColor: ガイド線の色
+		Color(1.0f, 0.9f, 0.35f, 0.9f),	// guideMarkerColor: 地面に光る円と中央の光点の色
 		0.5f,	// attachedAttackDamageMultiplier: 接続中のダメージ倍率（投擲時の半分）
 		0.7f	// attachedAttackIntervalSeconds: 接続した各フォロワーの攻撃間隔（秒）
 	};

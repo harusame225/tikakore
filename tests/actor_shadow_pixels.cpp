@@ -7,6 +7,7 @@
 #include "../system/CShader.h"
 #include "../system/HumanActor.h"
 #include "../system/GrassBatch.h"
+#include "../system/GroundAimGuide.h"
 #include <wrl/client.h>
 #include <array>
 #include <cstdio>
@@ -865,6 +866,83 @@ void testTitleGlyph(Warp& renderer) {
     DestroyWindow(window);
 }
 
+void testGroundAimGuide(Warp& renderer) {
+    GroundAimGuide guide;
+    guide.Init();
+    renderer.constants(1, matrix(overheadView()));
+    renderer.constants(2, matrix(XMMatrixOrthographicLH(64, 64, 1, 1000)));
+    const Color yellow(1.0f, 0.9f, 0.35f, 0.9f);
+    const auto flat = [](const Vector3&) { return 0.0f; };
+    const float black[]{0, 0, 0, 1};
+    const auto begin = [&] {
+        renderer.gpu->OMSetRenderTargets(1, renderer.target.GetAddressOf(), nullptr);
+        renderer.gpu->ClearRenderTargetView(renderer.target.Get(), black);
+    };
+    const auto red = [](const Frame& frame, UINT x, UINT y) { return frame[y * size + x][0]; };
+    begin();
+    guide.DrawRing(Vector3(0, 0, 0), 10.0f, yellow, flat, 0.6f);
+    const auto ring = renderer.readFrame();
+    expect(red(ring, 41, 32) > 70, "ground aim ring core missing");
+    expect(red(ring, 44, 32) > 0 && red(ring, 44, 32) < red(ring, 41, 32), "ground aim bloom missing");
+    expect(red(ring, 47, 32) == 0 && red(ring, 36, 32) == 0, "ground aim became a filled sphere or disc");
+    expect(red(ring, 32, 32) > 30, "ground aim center light missing");
+    begin();
+    guide.DrawRing(Vector3(0, 0, 0), 20.0f, yellow, flat, 0.6f);
+    const auto expanded = renderer.readFrame();
+    expect(red(expanded, 51, 32) > 70 && red(expanded, 41, 32) == 0, "recall ring did not expand");
+    expect(std::abs(int(red(expanded, 32, 32)) - int(red(ring, 32, 32))) <= 1, "center light grew with recall ring");
+    begin();
+    guide.DrawLine(Vector3(-24, 0, 0), Vector3(-10, 0, 0), yellow, 1.0f, flat, 0.6f);
+    const auto line = renderer.readFrame();
+    expect(red(line, 16, 32) > 25, "thin aim line missing");
+    expect(red(line, 16, 34) > 0 && red(line, 16, 34) < red(line, 16, 32), "thin line bloom missing");
+    expect(red(line, 16, 38) == 0, "thin line bloom too wide");
+
+    // 手前の遮蔽物の深度を通り抜けず、後続の透明描画用の設定を復元する。
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = desc.Height = size;
+    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+    desc.Format = DXGI_FORMAT_D32_FLOAT;
+    desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    ComPtr<ID3D11Texture2D> depth;
+    ComPtr<ID3D11DepthStencilView> depthView;
+    check(renderer.device->CreateTexture2D(&desc, nullptr, &depth), "aim depth texture");
+    check(renderer.device->CreateDepthStencilView(depth.Get(), nullptr, &depthView), "aim depth view");
+    renderer.constants(10, XMFLOAT4(1, 2, 3, 4));
+    ComPtr<ID3D11Buffer> oldParameters, newParameters;
+    ComPtr<ID3D11RasterizerState> oldRaster, newRaster;
+    ComPtr<ID3D11BlendState> oldBlend, newBlend;
+    ComPtr<ID3D11DepthStencilState> oldDepth, newDepth;
+    UINT oldStencil{}, newStencil{}, oldMask{}, newMask{};
+    float oldFactor[4]{}, newFactor[4]{};
+    renderer.gpu->PSGetConstantBuffers(10, 1, &oldParameters);
+    renderer.gpu->RSGetState(&oldRaster);
+    renderer.gpu->OMGetBlendState(&oldBlend, oldFactor, &oldMask);
+    renderer.gpu->OMGetDepthStencilState(&oldDepth, &oldStencil);
+    begin();
+    renderer.gpu->OMSetRenderTargets(1, renderer.target.GetAddressOf(), depthView.Get());
+    renderer.gpu->ClearDepthStencilView(depthView.Get(), D3D11_CLEAR_DEPTH, 0.0f, 0);
+    guide.DrawRing(Vector3(0, 0, 0), 10.0f, yellow, flat, 0.6f);
+    renderer.gpu->PSGetConstantBuffers(10, 1, &newParameters);
+    renderer.gpu->RSGetState(&newRaster);
+    renderer.gpu->OMGetBlendState(&newBlend, newFactor, &newMask);
+    renderer.gpu->OMGetDepthStencilState(&newDepth, &newStencil);
+    expect(oldParameters.Get() == newParameters.Get() && oldRaster.Get() == newRaster.Get() &&
+        oldBlend.Get() == newBlend.Get() && oldDepth.Get() == newDepth.Get() &&
+        oldStencil == newStencil && oldMask == newMask &&
+        std::memcmp(oldFactor, newFactor, sizeof(oldFactor)) == 0, "ground aim leaked rendering state");
+    const auto hidden = renderer.readFrame();
+    expect(std::all_of(hidden.begin(), hidden.end(), [](const auto& pixel) { return pixel[0] == 0; }),
+        "ground aim visible through foreground depth");
+    begin();
+    renderer.gpu->OMSetRenderTargets(1, renderer.target.GetAddressOf(), depthView.Get());
+    renderer.gpu->ClearDepthStencilView(depthView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+    guide.DrawRing(Vector3(0, 0, 0), 10.0f, yellow, flat, 0.6f);
+    const auto visible = renderer.readFrame();
+    expect(red(visible, 41, 32) > 70, "ground aim hidden with open depth");
+    std::puts("Ground aim pixels passed: ring, center light, local bloom, thin line, expansion, depth and state restoration.");
+}
+
 void testScenePixels() {
     Warp renderer;
     Light light;
@@ -937,6 +1015,7 @@ void testScenePixels() {
     testPlayerSpot(renderer);
     testFollowerAnt(renderer);
     testGrassBatch(renderer);
+    testGroundAimGuide(renderer);
 }
 }
 int main() {

@@ -254,10 +254,8 @@ namespace {
 
 	// 右クリックを長押ししたと判定するまでの時間。
 	constexpr uint32_t FOLLOWER_RECALL_HOLD_TIME_MS = 0;
-	// 青サークルが開始半径から最大半径まで広がる時間。
+	// 照準の光る円が開始半径から最大半径まで広がる時間。
 	constexpr uint32_t LONG_RECALL_EXPAND_TIME_MS = 300;
-	// 青サークルの最小半径は、プレイヤーの境界球半径にこの倍率を掛ける。
-	constexpr float LONG_RECALL_MIN_RADIUS_MULTIPLIER = 1.0f;
 	// 遠距離呼び戻しの最大半径は、赤いサークルの半径にこの倍率を掛ける。
 	constexpr float LONG_RECALL_RADIUS_MULTIPLIER = 1.5f;
 
@@ -2124,18 +2122,20 @@ void WallScene::update(uint64_t deltatime)
 		currentPlayerPosition,
 		throwSelectionRadius);
 
-	// 右クリック中は、接続判定と同じ初期半径から呼び戻し範囲を広げる。
+	// 右クリック中は、通常の照準の円から呼び戻し範囲を広げる。
 	const uint32_t longRecallHoldTimeMs =
 		gameplayInput.GetMouseHoldTime(CInputManager::MOUSE_RIGHT);
 	const float minimumLongRecallRadius =
-		m_carLocalSphere.radius * LONG_RECALL_MIN_RADIUS_MULTIPLIER;
+		std::max(throwSettings.guideMarkerRadius, 0.0f);
 	const float maximumLongRecallRadius =
 		throwSelectionRadius * LONG_RECALL_RADIUS_MULTIPLIER;
-	const float longRecallRadius =
+	m_longRecallRadius =
 		calculateExpandingRecallRadius(
 			longRecallHoldTimeMs,
 			minimumLongRecallRadius,
 			maximumLongRecallRadius);
+	// 描画もこの半径を参照し、一時停止中も判定と円の大きさを揃える。
+	const float longRecallRadius = m_longRecallRadius;
 	const bool isLongRecallActive =
 		m_isRecallAiming &&
 		longRecallHoldTimeMs >= FOLLOWER_RECALL_HOLD_TIME_MS;
@@ -3904,26 +3904,31 @@ void WallScene::drawDebugOverlays()
 	}
 	if (m_debugOverlays.throwRange)
 		drawGroundOutline(*m_field, m_stageSettings, playerPosition, throwRadius, Color(1.0f, 0.0f, 0.0f, 0.9f));
-	if (m_debugOverlays.recallRange && m_isRecallAiming)
-	{
-		const uint32_t holdTime = CInputManager::GetInstance().GetMouseHoldTime(CInputManager::MOUSE_RIGHT);
-		const float radius = calculateExpandingRecallRadius(holdTime,
-			m_carLocalSphere.radius * LONG_RECALL_MIN_RADIUS_MULTIPLIER, throwRadius * LONG_RECALL_RADIUS_MULTIPLIER);
-		drawGroundOutline(*m_field, m_stageSettings, m_recallAimPosition, radius, Color(0.0f, 0.65f, 1.0f, 0.9f));
-	}
-	if (m_debugOverlays.throwAim)
+	const bool showRecall = m_debugOverlays.recallRange && m_isRecallAiming;
+	if (m_debugOverlays.throwAim || showRecall)
 	{
 		const auto& throwSettings = player::getThrowSettings();
-		Vector3 aimStart = playerPosition;
-		aimStart.y += throwSettings.guideHeightOffset;
 		// 振りかぶり中は、左クリックを離した時点の照準を表示する。
-		Vector3 aimMarker = m_throwingFollowerIndex >= 0 ? m_committedThrowAim : m_throwAimPosition;
-		aimMarker.y += throwSettings.guideHeightOffset;
-		Segment aimLine(aimStart, aimMarker);
-		aimLine.SetWidth(std::max(throwSettings.guideLineWidth, 1));
-		aimLine.Draw(Matrix4x4::Identity, throwSettings.guideLineColor);
-		SphereDrawerDraw(std::max(throwSettings.guideMarkerRadius, 0.0f), throwSettings.guideMarkerColor,
-			aimMarker.x, aimMarker.y, aimMarker.z);
+		const Vector3 aimMarker = showRecall ? m_recallAimPosition :
+			(m_throwingFollowerIndex >= 0 ? m_committedThrowAim : m_throwAimPosition);
+		const float radius = showRecall ? m_longRecallRadius :
+			std::max(throwSettings.guideMarkerRadius, 0.0f);
+		const auto ground = [&](const Vector3& point)
+		{
+			return stageAimSurfaceHeight(m_stageSettings, point, m_field->GetHeight2(point));
+		};
+		if (m_debugOverlays.throwAim)
+		{
+			// 線は円周で止め、広がる円の内側へ突き抜けないようにする。
+			const Vector3 offset = aimMarker - playerPosition;
+			const float distance = std::sqrt(offset.x * offset.x + offset.z * offset.z);
+			const Vector3 lineEnd = playerPosition + offset *
+				(distance > 0.001f ? std::max(distance - radius, 0.0f) / distance : 0.0f);
+			m_groundAimGuide.DrawLine(playerPosition, lineEnd, throwSettings.guideLineColor,
+				static_cast<float>(throwSettings.guideLineWidth), ground, throwSettings.guideHeightOffset);
+		}
+		m_groundAimGuide.DrawRing(aimMarker, radius, throwSettings.guideMarkerColor,
+			ground, throwSettings.guideHeightOffset);
 	}
 
 	for (size_t i = 0; i < m_followerCars.size(); ++i)
@@ -4851,6 +4856,7 @@ void WallScene::drawCollectionProgress()
 
 void WallScene::init()
 {
+	m_groundAimGuide.Init();
 	m_dustParticles.Init();
 	// 収集アイテムの必要台数を頭上へ表示するためのフォントを初期化する。
 	FontData collectibleFont;
@@ -5434,6 +5440,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	m_hasQueuedThrow = false;
 	m_throwAimPosition = Vector3(0, 0, 0);
 	m_recallAimPosition = Vector3(0, 0, 0);
+	m_longRecallRadius = 0.0f;
 
 	const SRT initialPlayerSrt = m_player->getSRT();
 	const Vector3 initialBackDirection(
