@@ -100,6 +100,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl.exe /nologo /std:c++20 /EHsc /c /DNOMINMAX /Idirectxtk\Inc scene\WallScene.cpp "/Fo$env:RUNNER_TEMP\first-person-scene.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl.exe /nologo /std:c++20 /EHsc /c /DNOMINMAX /Idirectxtk\Inc gameobject\field.cpp "/Fo$env:RUNNER_TEMP\field.obj"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & python tests/check_floor_mask_gpu.py "$env:RUNNER_TEMP\floor_mask_gpu.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl.exe /nologo /std:c++20 /EHsc /O2 /DNOMINMAX /I. /Idirectxtk\Inc "$env:RUNNER_TEMP\floor_mask_gpu.cpp" "/Fe$env:RUNNER_TEMP\floor_mask_gpu.exe" /link /NODEFAULTLIB:directxtk.lib d3d11.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP\floor_mask_gpu.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl.exe /nologo /std:c++20 /EHsc /c /DNOMINMAX /Idirectxtk\Inc system\DustParticleSystem.cpp "/Fo$env:RUNNER_TEMP\DustParticleSystem.obj"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl.exe /nologo /std:c++20 /EHsc /O2 /DNOMINMAX /Idirectxtk\Inc tests\actor_shadow_pixels.cpp scene\TitleShadows.cpp system\DirectWrite.cpp system\CaramelFont.cpp system\CPlaneMesh.cpp system\ActorShadows.cpp system\PlayerDepthShadow.cpp system\CShader.cpp system\CTexture.cpp system\dx11helper.cpp system\HumanActor.cpp system\CHumanMesh.cpp system\CHumanSkeleton.cpp system\CAnimationClip.cpp "/Fe$env:RUNNER_TEMP\actor_shadow_pixels.exe" /link /NODEFAULTLIB:directxtk.lib d3d11.lib d3dcompiler.lib user32.lib

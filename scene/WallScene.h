@@ -178,7 +178,7 @@ private:
 	void initializeStage5();
 	void initializeStage6();
 	void initializeStage(std::unique_ptr<Stage> stage, bool chooseReflection = true);
-	void rebuildStageFloor();
+	void rebuildStageFloor(bool refreshGrass = true);
     RaisedFloorArea getPressureSwitchSurface(size_t gateIndex) const;
     float getFollowerSupportHeight(const Vector3& position) const;
     void updatePressureGates();
