@@ -872,7 +872,8 @@ void testGroundAimGuide(Warp& renderer) {
     renderer.constants(1, matrix(overheadView()));
     renderer.constants(2, matrix(XMMatrixOrthographicLH(64, 64, 1, 1000)));
     const Color yellow(1.0f, 0.9f, 0.35f, 0.9f);
-    const auto flat = [](const Vector3&) { return 0.0f; };
+    std::size_t heightQueries = 0;
+    const auto flat = [&](const Vector3&) { ++heightQueries; return 0.0f; };
     const float black[]{0, 0, 0, 1};
     const auto begin = [&] {
         renderer.gpu->OMSetRenderTargets(1, renderer.target.GetAddressOf(), nullptr);
@@ -881,6 +882,7 @@ void testGroundAimGuide(Warp& renderer) {
     const auto red = [](const Frame& frame, UINT x, UINT y) { return frame[y * size + x][0]; };
     begin();
     guide.DrawRing(Vector3(0, 0, 0), 10.0f, yellow, flat, 0.6f);
+    expect(heightQueries <= 700, "ground aim repeated height queries for shared vertices");
     const auto ring = renderer.readFrame();
     expect(red(ring, 41, 32) > 70, "ground aim ring core missing");
     expect(red(ring, 44, 32) > 0 && red(ring, 44, 32) < red(ring, 41, 32), "ground aim bloom missing");
@@ -892,7 +894,9 @@ void testGroundAimGuide(Warp& renderer) {
     expect(red(expanded, 51, 32) > 70 && red(expanded, 41, 32) == 0, "recall ring did not expand");
     expect(std::abs(int(red(expanded, 32, 32)) - int(red(ring, 32, 32))) <= 1, "center light grew with recall ring");
     begin();
+    heightQueries = 0;
     guide.DrawLine(Vector3(-24, 0, 0), Vector3(-10, 0, 0), yellow, 1.0f, flat, 0.6f);
+    expect(heightQueries <= 70, "ground aim line repeated height queries for shared vertices");
     const auto line = renderer.readFrame();
     expect(red(line, 16, 32) > 25, "thin aim line missing");
     expect(red(line, 16, 34) > 0 && red(line, 16, 34) < red(line, 16, 32), "thin line bloom missing");

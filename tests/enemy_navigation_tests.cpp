@@ -180,6 +180,44 @@ namespace
 		reaches({ -40.0f, -40.0f }, { 40.0f, 40.0f }, 5.0f, 2.0f,
 			{ { { 0.0f, 0.0f }, 0.6f, 70.0f, 5.0f } });
 	}
+
+	void sharedTargetSearch()
+	{
+		// 別々に探索した最短経路と比較し、壁際の複数候補をまとめても結果を保つ。
+		const std::vector<Wall> walls{
+			{{0, 0}, 0, 60, 10}, {{65, 25}, 0.4f, 35, 8}
+		};
+		const Point start{0, -50};
+		const std::vector<Point> goals{{0, 50}, {45, 30}, {-45, 25}, {0, 0}};
+		const auto pathLength = [&](const std::vector<Point>& path)
+		{
+			float length = 0;
+			Point previous = start;
+			for (Point point : path) { length += distance(previous, point); previous = point; }
+			return length;
+		};
+		float best = std::numeric_limits<float>::max();
+		for (Point goal : goals)
+		{
+			const auto path = TransportNavigation::Route::plan(start, goal, 5, walls);
+			if (!path.empty()) best = std::min(best, pathLength(path));
+		}
+		const auto combined = TransportNavigation::Route::planToAny(start, goals, 5, walls);
+		require(!combined.empty(), "Shared target search lost reachable goals");
+		require(std::abs(pathLength(combined) - best) < 0.001f, "Shared search did not select the shortest goal");
+		Point previous = start;
+		for (Point point : combined)
+		{
+			require(isClear(previous, point, 5, walls), "Shared search cut through a wall");
+			previous = point;
+		}
+		require(TransportNavigation::Route::planToAny(start, {}, 5, walls).empty(), "Empty goals produced a path");
+		require(TransportNavigation::Route::planToAny(start, {{0, 0}}, 5, walls).empty(), "Blocked goal produced a path");
+		const std::vector<Wall> barrier{{{0, 0}, 0, 200, 10},
+			{{-100, 0}, 0, 10, 200}, {{100, 0}, 0, 10, 200}, {{0, 100}, 0, 200, 10}};
+		require(TransportNavigation::Route::planToAny(start, {{0, 30}, {20, 50}}, 5, barrier).empty(),
+			"Closed enclosure produced a path");
+	}
 }
 
 int main()
@@ -189,6 +227,7 @@ int main()
 	movingTargetAndReset();
 	wallEdgeTargetsAndOverlap();
 	actualMap();
+	sharedTargetSearch();
 	std::cout << "Enemy navigation checks passed: directional vision, circular attacks, stable detours, moving targets, "
 		"wall-edge targets, speed limits, map routes, gate changes and reset\n";
 }
