@@ -82,7 +82,7 @@ struct SRT {Vector3 pos{},rot{};};
 struct Matrix {float _13{},_33{1};};
 struct Camera {
     bool rear{};
-    bool IsRearFollow()const{return rear;}
+    bool IsFollowingPlayer()const{return rear;}
     float yaw{};
     Matrix GetViewMatrix()const{return {std::sin(yaw),std::cos(yaw)};}
 };
@@ -139,15 +139,19 @@ int main(){
         scene.cycle();assert(scene.m_isTopDownCamera);
         scene.cycle();assert(!scene.m_isTopDownCamera);
     }
-    // 通路で引き返す途中にカメラが半回転しても、押し続けたキーの移動方向を保つ。
-    scene.camera.rear=true;
-    device.keys[DIK_S]=true;input.Update();model.update(16667);
-    assert(model.m_move.z<0);
-    scene.camera.yaw=PI;model.m_move={};model.update(16667);
-    assert(model.m_move.z<0);
-    device.keys.fill(false);input.Update();model.update(16667);
-    device.keys[DIK_S]=true;input.Update();model.m_move={};model.update(16667);
-    assert(model.m_move.z>0);
+    // 三人称・見下ろしのどちらでも、回転中の押しっぱなし入力を保つ。
+    for(bool topDown:{false,true}){
+        scene.m_isTopDownCamera=topDown;
+        scene.camera.rear=true;scene.camera.yaw=0;
+        model.m_previousInputX=model.m_previousInputZ=0;
+        device.keys.fill(false);device.keys[DIK_S]=true;input.Update();model.m_move={};model.update(16667);
+        assert(model.m_move.z<0);
+        scene.camera.yaw=PI;model.m_move={};model.update(16667);
+        assert(model.m_move.z<0);
+        device.keys.fill(false);input.Update();model.update(16667);
+        device.keys[DIK_S]=true;input.Update();model.m_move={};model.update(16667);
+        assert(model.m_move.z>0);
+    }
     scene.camera.rear=false;
     // 両視点でカメラに対するWASDの前後左右を確認する。
     for(float yaw:{0.0f,PI*.5f,-PI*.5f}) for(int key:{DIK_W,DIK_S,DIK_A,DIK_D}){

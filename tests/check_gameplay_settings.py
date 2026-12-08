@@ -307,6 +307,63 @@ void checkRearCamera() {
     camera.FollowPlayer(focus,0,false,angle,16667);
     assert(near(camera.GetPosition().y,focus.y+rearHeight));
 }
+void checkTopDownCorridors() {
+    const auto& settings=Camera::getSettings();
+    const float angle=settings.topDownInitialAngleDegrees;
+    for(bool alongX:{false,true}) for(float sign:{-1.0f,1.0f}) {
+        Camera camera;
+        Vector3 pos{0,0,0};
+        const std::array<CameraWall,2> walls = alongX ?
+            std::array<CameraWall,2>{{{{0,0,-55},0,2000,100,10},{{0,0,55},0,2000,100,10}}} :
+            std::array<CameraWall,2>{{{{-55,0,0},PI*.5f,2000,100,10},{{55,0,0},0,10,100,2000}}};
+        auto yaw=[&](){
+            const auto offset=camera.GetPosition()-pos;
+            return std::atan2(offset.x,offset.z);
+        };
+        camera.FollowPlayer(pos,0,true,angle,0,{},true);
+        assert(camera.IsFollowingPlayer());
+        assert(camera.GetPosition().z<pos.z);
+        float previous=yaw();
+        for(int frame=0;frame<300;++frame) {
+            if(alongX) pos.x+=sign;
+            else pos.z+=sign;
+            camera.FollowPlayer(pos,PI*.25f,true,angle,16667,walls);
+            const float current=yaw();
+            assert(std::abs(std::remainder(current-previous,2*PI))<=
+                DirectX::XMConvertToRadians(settings.followMaxTurnDegreesPerSecond)*.016667f+.0001f);
+            previous=current;
+        }
+        const float expected=alongX ? -sign*PI*.5f : (sign>0 ? PI : 0.0f);
+        assert(std::abs(std::remainder(yaw()-expected,2*PI))<.01f);
+        // 停止・後退中も通路方向を保つ。
+        for(int frame=0;frame<100;++frame) {
+            camera.FollowPlayer(pos,frame*.1f,true,angle,16667,walls);
+            assert(std::abs(std::remainder(yaw()-expected,2*PI))<.01f);
+        }
+        for(int frame=0;frame<100;++frame) {
+            if(alongX) pos.x-=sign;
+            else pos.z-=sign;
+            camera.FollowPlayer(pos,0,true,angle,16667,walls);
+            assert(std::abs(std::remainder(yaw()-expected,2*PI))<.01f);
+        }
+        // 壁が消えて広場になっても向きは維持し、高さと見下ろし角を調整できる。
+        for(int frame=0;frame<100;++frame) camera.FollowPlayer(pos,0,true,angle,16667);
+        camera.AdjustHeightWithWheel(100,true);
+        camera.FollowPlayer(pos,0,true,angle,16667);
+        auto offset=camera.GetPosition()-pos;
+        assert(near(offset.y,450));
+        assert(near(std::hypot(offset.x,offset.z),offset.y/std::tan(angle*PI/180)));
+        assert(std::abs(std::remainder(yaw()-expected,2*PI))<.01f);
+        camera.AdjustHeightWithWheel(-100,true);
+        camera.FollowPlayer(pos,0,true,angle,16667);
+        assert(near(camera.GetPosition().y-pos.y,250));
+        // Cキーで往復しても水平の向きを引き継ぐ。
+        camera.FollowPlayer(pos,0,false,angle,0);
+        assert(std::abs(std::remainder(yaw()-expected,2*PI))<.01f);
+        camera.FollowPlayer(pos,0,true,angle,0);
+        assert(std::abs(std::remainder(yaw()-expected,2*PI))<.01f);
+    }
+}
 void checkDamageShake() {
     const Vector3 focus{10,5,20};
     for (bool topDown : {false,true}) {
@@ -360,6 +417,7 @@ int main() {
     ACCESS_CHECKS
     checkDamageShake();
     checkRearCamera();
+    checkTopDownCorridors();
     checkWheelHeight();
     const auto& throwSettings = player::getThrowSettings();
     const float radius = 11.1733f;
@@ -396,7 +454,7 @@ int main() {
     camera.FollowPlayer(base,0,true,angle,16667);
     assert(near(camera.GetPosition().y,base.y+275));
     const auto wheelOffset=camera.GetPosition()-base;
-    assert(near(wheelOffset.z,-wheelOffset.y/std::tan(angle*PI/180)));
+    assert(near(std::hypot(wheelOffset.x,wheelOffset.z),wheelOffset.y/std::tan(angle*PI/180)));
     assert(Camera::clampTopDownAngle(-1000) >= 1 && Camera::clampTopDownAngle(1000) <= 89);
     camera.Draw();
     assert(near(camera.GetProjMatrix().first, DirectX::XMConvertToRadians(cameraSettings.fieldOfViewDegrees)));

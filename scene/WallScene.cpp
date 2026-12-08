@@ -3077,21 +3077,19 @@ void WallScene::updateGameplayCamera(uint64_t deltaMicroseconds, bool snap)
 	const SRT playerSrt = m_player->getSRT();
 	std::array<CameraWall, WALLNUM> walls{};
 	size_t wallCount = 0;
-	if (!m_isTopDownCamera)
+	// 見下ろしでも現在の壁形状から通路方向を判定する。
+	for (int wallIndex = 0; wallIndex < WALLNUM; ++wallIndex)
 	{
-		for (int wallIndex = 0; wallIndex < WALLNUM; ++wallIndex)
-		{
-			const auto& wall = m_walls[wallIndex];
-			if (!wall) continue;
-			const int breakableSlot = getBreakableWallSlot(wallIndex);
-			if (breakableSlot >= 0 && m_breakableWallHealth[breakableSlot] <= 0.0f) continue;
-			const float width = wall->getwidth();
-			const float height = wall->getheight();
-			const float depth = getWallDepth(wallIndex, m_stageSettings);
-			if (width <= 0.0f || height <= 0.0f || depth <= 0.0f) continue;
-			const auto srt = wall->getSRT();
-			walls[wallCount++] = { srt.pos, srt.rot.y, width, height, depth };
-		}
+		const auto& wall = m_walls[wallIndex];
+		if (!wall) continue;
+		const int breakableSlot = getBreakableWallSlot(wallIndex);
+		if (breakableSlot >= 0 && m_breakableWallHealth[breakableSlot] <= 0.0f) continue;
+		const float width = wall->getwidth();
+		const float height = wall->getheight();
+		const float depth = getWallDepth(wallIndex, m_stageSettings);
+		if (width <= 0.0f || height <= 0.0f || depth <= 0.0f) continue;
+		const auto srt = wall->getSRT();
+		walls[wallCount++] = { srt.pos, srt.rot.y, width, height, depth };
 	}
 	m_camera.FollowPlayer(playerSrt.pos, playerSrt.rot.y, m_isTopDownCamera,
 		m_topDownCameraAngleDegrees, deltaMicroseconds,
