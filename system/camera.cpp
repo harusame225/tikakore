@@ -14,21 +14,21 @@ namespace
 
 	const GameplayCameraSettings GAMEPLAY_CAMERA_SETTINGS
 	{
-		false,    // startTopDown: 三人称視点をデフォルトにする
+		true,    // startTopDown: 三人称視点をデフォルトにする
 		180.0f,  // followDistance: プレイヤー後方距離
 		250.0f,  // followHeight: 通常視点の高さ
-		2.5f,    // followTurnResponse: 旋回速度
-		65.0f,   // followMaxTurnDegreesPerSecond: 最大旋回速度
+		10.5f,    // followTurnResponse: 旋回速度
+		200.0f,   // followMaxTurnDegreesPerSecond: 最大旋回速度
 		4.0f,    // followWallClearance: 壁との余裕
 		5.0f,    // followDistanceRecovery: 距離の復帰速度
 
-		250.0f,  // topDownHeight: 見下ろし視点の高さ
-		50.0f,   // topDownInitialAngleDegrees: 初期角度
-		50.0f,   // topDownMinimumAngleDegrees: 最小角度
+		300.0f,  // topDownHeight: 見下ろし視点の高さ
+		60.0f,   // topDownInitialAngleDegrees: 初期角度
+		40.0f,   // topDownMinimumAngleDegrees: 最小角度
 		85.0f,   // topDownMaximumAngleDegrees: 最大角度
 
 		25.0f,   // wheelHeightStep: ホイールによる高さ変化量
-		250.0f,  // minimumHeight: 最低高度
+		100.0f,  // minimumHeight: 最低高度
 		450.0f,  // maximumHeight: 最高高度
 
 		40.0f,   // fieldOfViewDegrees: 画角
