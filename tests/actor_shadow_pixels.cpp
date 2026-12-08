@@ -1015,12 +1015,15 @@ void testScenePixels() {
     testPlayerSpot(renderer);
     testFollowerAnt(renderer);
     testGrassBatch(renderer);
-    testGroundAimGuide(renderer);
 }
 }
 int main() {
     try {
         compile(L"shader/dustPS.hlsl", "ps_5_0");
+        {
+            Warp renderer;
+            testGroundAimGuide(renderer);
+        }
         testScenePixels();
         std::puts("Contact shadows and stage 1 animated player depth pixels passed.");
     } catch (const std::exception& e) {
