@@ -51,7 +51,10 @@ assert "BOSS_ENEMY_SETTINGS" not in scene and "ENEMYMAX" not in scene_header
 assert "m_isTopDownCamera = cameraSettings.startTopDown;" in scene
 assert "m_isTopDownCamera = !m_isTopDownCamera;" in scene
 assert "FirstPerson" not in scene
-assert "cameraSettings.topDownWheelAngleStepDegrees" in scene
+assert "m_camera.AdjustHeightWithWheel(cameraWheelSteps, m_isTopDownCamera);" in scene
+wheel_update = scene[scene.index("const float cameraWheelSteps"):scene.index("updateRewardLaunches(deltatime);")]
+assert "WantCaptureMouse" in wheel_update and "m_pendingCameraWheelSteps = 0.0f;" in wheel_update
+assert "m_topDownCameraAngleDegrees =" not in wheel_update
 assert scene.count("m_camera.FollowPlayer(") == 1  # 共通の壁の参照処理を使う。
 assert "updateGameplayCamera(deltatime);" in block(scene, "void WallScene::update(")
 assert "updateGameplayCamera(0, true);" in block(scene, "void WallScene::initializeStage(")
@@ -64,6 +67,7 @@ stubs = r'''
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <span>
 #include <tuple>
@@ -130,6 +134,33 @@ access_checks = "\n".join(
 )
 checks = r'''
 bool near(float a, float b) { return std::abs(a-b) < 0.001f; }
+void checkWheelHeight() {
+    const auto& settings=Camera::getSettings();
+    assert(near(settings.followHeight,250) && near(settings.topDownHeight,250));
+    assert(near(settings.minimumHeight,250) && near(settings.maximumHeight,450));
+    for(bool topDown:{false,true}){
+        Camera camera;
+        const Vector3 base{10,7,20};
+        const float angle=settings.topDownInitialAngleDegrees;
+        auto height=[&](){return topDown ? camera.GetTopDownHeight() : camera.GetFollowHeight();};
+        camera.FollowPlayer(base,0,topDown,angle,0,{},true);
+        assert(near(camera.GetPosition().y,257));
+        camera.AdjustHeightWithWheel(-1,topDown);assert(near(height(),250));
+        camera.AdjustHeightWithWheel(1,topDown);assert(near(height(),275));
+        camera.AdjustHeightWithWheel(.5f,topDown);assert(near(height(),287.5f));
+        camera.AdjustHeightWithWheel(100,topDown);assert(near(height(),450));
+        camera.AdjustHeightWithWheel(0,topDown);assert(near(height(),450));
+        camera.AdjustHeightWithWheel(std::numeric_limits<float>::quiet_NaN(),topDown);
+        assert(near(height(),450));
+        camera.FollowPlayer(base,0,topDown,angle,16667);
+        assert(near(camera.GetPosition().y,457));
+        camera.Init();
+        assert(near(height(),450)); // ステージ初期化後も調整値を保つ。
+        camera.AdjustHeightWithWheel(-100,topDown);assert(near(height(),250));
+        camera.SetFollowHeight(1000);assert(near(camera.GetFollowHeight(),450));
+        camera.SetTopDownHeight(-1000);assert(near(camera.GetTopDownHeight(),250));
+    }
+}
 void checkRearCamera() {
     const auto& settings=Camera::getSettings();
     const float d=settings.followDistance, h=settings.followHeight;
@@ -208,7 +239,7 @@ void checkRearCamera() {
         camera.FollowPlayer(pos,PI,false,angle,16667,corridor);
     }
     const float raised=camera.GetPosition().y;
-    assert(raised>focus.y+h+25);
+    assert(near(raised,focus.y+h));
     for(int frame=0;frame<20;++frame){
         pos.x+=1;
         pos.z+=1;
@@ -221,7 +252,7 @@ void checkRearCamera() {
     }
     assert(near(yaw(pos),0));
     for(int frame=0;frame<10;++frame) camera.FollowPlayer(pos,0,false,angle,16667);
-    assert(camera.GetPosition().y>focus.y+h+25);
+    assert(near(camera.GetPosition().y,focus.y+h));
     for(int frame=0;frame<180;++frame) camera.FollowPlayer(pos,0,false,angle,16667);
     assert(near(camera.GetPosition().y,focus.y+h));
 
@@ -327,9 +358,9 @@ void checkDamageShake() {
 }
 int main() {
     ACCESS_CHECKS
-    assert(!Camera::getSettings().startTopDown);
     checkDamageShake();
     checkRearCamera();
+    checkWheelHeight();
     const auto& throwSettings = player::getThrowSettings();
     const float radius = 11.1733f;
     const float flight = calculateMaximumThrowDistance(throwSettings.throwHorizontalSpeed,
@@ -361,10 +392,11 @@ int main() {
     camera.FollowPlayer(base, PI * 0.5f, topDown, angle, 16667);
     assert(near(camera.GetPosition().y, base.y + (topDown ? cameraSettings.topDownHeight : cameraSettings.followHeight)));
     camera.FollowPlayer(base, 0, true, angle, 16667);
-    const float beforeWheel = camera.GetPosition().z;
-    const float changedAngle = Camera::clampTopDownAngle(angle - cameraSettings.topDownWheelAngleStepDegrees);
-    camera.FollowPlayer(base, 0, true, changedAngle, 16667);
-    if (changedAngle < angle) assert(camera.GetPosition().z < beforeWheel);
+    camera.AdjustHeightWithWheel(1,true);
+    camera.FollowPlayer(base,0,true,angle,16667);
+    assert(near(camera.GetPosition().y,base.y+275));
+    const auto wheelOffset=camera.GetPosition()-base;
+    assert(near(wheelOffset.z,-wheelOffset.y/std::tan(angle*PI/180)));
     assert(Camera::clampTopDownAngle(-1000) >= 1 && Camera::clampTopDownAngle(1000) <= 89);
     camera.Draw();
     assert(near(camera.GetProjMatrix().first, DirectX::XMConvertToRadians(cameraSettings.fieldOfViewDegrees)));
