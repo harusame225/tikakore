@@ -2357,6 +2357,8 @@ void WallScene::update(uint64_t deltatime)
 	// 投擲中・待機中・収集アイテムへ接続中の車を隊列から除外する。
 	// 板運搬中の車も隊列から外れる。
 	// 待機車は自動または遠距離呼び戻し後、次のフレームから隊列へ加わる。
+	bool bridgeFloorChanged = false;
+	m_boardRoutes.resize(m_followerCars.size());
 	size_t nextFollowerFormationIndex = 0;
 	for (size_t followerIndex = 0;
 		followerIndex < m_followerCars.size();
@@ -2513,23 +2515,11 @@ void WallScene::update(uint64_t deltatime)
             const auto& bridge = m_stageSettings.bridgePuzzles[puzzleIndex];
             const int total = static_cast<int>(bridge.bridgeTiles.size()) *
                 bridge.boardsPerTile;
-            // 最後の板を設置したら、置き場へ戻る途中の作業車も、
-            // 置き場へ向かう必要はなくなる。
-            if (!carryingBoard && m_bridgeDeliveredBoards[puzzleIndex] >= total)
-            {
-                followerState.returningBoardPuzzleIndex = -1;
-                followerState.isWaitingForRecall = true;
-                m_boardRoutes[followerIndex].reset();
-                follower->stopMove();
-                continue;
-            }
-
             const Vector3 destination = carryingBoard
                 ? bridge.deliveryPosition : bridge.boardPilePosition;
             const float radius = (m_carLocalSphere.radius +
                 lengthXZ(m_carLocalSphere.center)) * followerSettings.followerScale;
             const float speed = followerSettings.followMaxSpeed * 0.65f * frameScale;
-            m_boardRoutes.resize(m_followerCars.size());
             const auto step = m_boardRoutes[followerIndex].nextMove(
                 { followerSrt.pos.x, followerSrt.pos.z },
                 { destination.x, destination.z }, radius, speed, transportWalls);
@@ -2558,18 +2548,23 @@ void WallScene::update(uint64_t deltatime)
                     ++m_bridgeDeliveredBoards[puzzleIndex];
                     --m_bridgeReservedBoards[puzzleIndex];
                     followerState.carryingBoardPuzzleIndex = -1;
-                    if (m_bridgeDeliveredBoards[puzzleIndex] < total)
-                        followerState.returningBoardPuzzleIndex = puzzleNumber;
-                    else
-                        followerState.isWaitingForRecall = true;
+                    // 最後の板を置いた車も、途中で完成した橋の作業車も置き場へ帰す。
+                    followerState.returningBoardPuzzleIndex = puzzleNumber;
+                    followerState.isWaitingForRecall = false;
                     followerState.throwVelocity = Vector3(0, 0, 0);
                     followerState.throwTime = 0.0f;
                     m_boardRoutes[followerIndex].reset();
                     follower->stopMove();
-                    rebuildStageFloor();
+                    bridgeFloorChanged = true;
                 }
                 else
                 {
+                    if (m_bridgeDeliveredBoards[puzzleIndex] >= total)
+                    {
+                        followerState.returningBoardPuzzleIndex = -1;
+                        followerState.isWaitingForRecall = true;
+                        m_boardRoutes[followerIndex].reset();
+                    }
                     // 上の取得ループで、次の更新時にもう1枚の板を受け取る。
                     // すべての板がほかの作業車に一時的に予約されている場合は、
                     // この作業を解除せず、その場で待機する。
@@ -3037,6 +3032,8 @@ void WallScene::update(uint64_t deltatime)
 			updatedFollowerSphere, enemyNavigationWalls);
 	}
 
+	// 同じフレームに届いた板をまとめて床へ反映する。橋の上には草を生成しない。
+	if (bridgeFloorChanged) rebuildStageFloor(false);
 	removeFollowersOnBlackFloor();
 
     updatePressureGates();
@@ -5464,10 +5461,10 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	}
 }
 
-void WallScene::rebuildStageFloor()
+void WallScene::rebuildStageFloor(bool refreshGrass)
 {
-	// 橋の建設などで床の形が変わったら、次の描画で配置を更新する。
-	m_grassReflection.reset();
+	// 橋は最初から草の配置対象外なので、板の追加では描画データを作り直さない。
+	if (refreshGrass) m_grassReflection.reset();
 	std::vector<TransportNavigation::Wall> fixedWalls;
 	fixedWalls.reserve(BREAKABLE_WALL_FIRST_INDEX);
 	for (int i = 0; i < BREAKABLE_WALL_FIRST_INDEX; ++i)

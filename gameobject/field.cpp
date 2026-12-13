@@ -52,10 +52,10 @@ void field::init() {
 	m_srt.scale = Vector3(1.0f, 1.0f, 1.0f);
 	m_srt.rot = Vector3(0, 0, 0);
 
-	// ƒXƒe[ƒW1‚Æ“¯‚¶Šâ”§‚ğA‚·‚×‚Ä‚Ìƒ}ƒbƒv‚Ì°‚Ég‚¤B
+	// ã‚¹ãƒ†ãƒ¼ã‚¸1ã¨åŒã˜å²©è‚Œã‚’ã€ã™ã¹ã¦ã®ãƒãƒƒãƒ—ã®åºŠã«ä½¿ã†ã€‚
 	m_Shader.Create("shader/vertexLightingVS.hlsl", "shader/caveFloorPS.hlsl");
 
-	// ƒ}ƒeƒŠƒAƒ‹¶¬
+	// ãƒãƒ†ãƒªã‚¢ãƒ«ç”Ÿæˆ
 	MATERIAL	mtrl;
 	mtrl.Ambient = Color(0, 0, 0, 0);
 	mtrl.Diffuse = Color(1, 1, 1, 1);
@@ -66,7 +66,7 @@ void field::init() {
 
 	m_Material.Create(mtrl);
 
-	// ƒeƒNƒXƒ`ƒƒƒ[ƒh
+	// ãƒ†ã‚¯ã‚¹ãƒãƒ£ãƒ­ãƒ¼ãƒ‰
 	bool sts = m_Texture.Load("assets/model/kenney-cave/Textures/floor-detail-a.png");
 	assert(sts == true);
 
@@ -102,7 +102,7 @@ void field::setRaisedFloorAreas(std::span<const RaisedFloorArea> areas)
         } };
         mesh.addFace(top, RAISED_FLOOR_BRIGHTNESS);
 
-        // —×‚Ì“Ş—‚Å’i·‚Ì‘¤–Ê‚ª‰B‚ê‚È‚¢‚æ‚¤A’i·ƒ^ƒCƒ‹‚Ì­‚µ“à‘¤‚ğƒTƒ“ƒvƒŠƒ“ƒO‚·‚éB
+        // éš£ã®å¥ˆè½ã§æ®µå·®ã®å´é¢ãŒéš ã‚Œãªã„ã‚ˆã†ã€æ®µå·®ã‚¿ã‚¤ãƒ«ã®å°‘ã—å†…å´ã‚’ã‚µãƒ³ãƒ—ãƒªãƒ³ã‚°ã™ã‚‹ã€‚
         constexpr float inset = 0.01f;
         const std::array<Vector2, 4> insetBySide{ {
             { 0.0f, inset }, { -inset, 0.0f }, { 0.0f, -inset }, { inset, 0.0f }
@@ -111,7 +111,7 @@ void field::setRaisedFloorAreas(std::span<const RaisedFloorArea> areas)
         {
             const auto& a = top[i];
             const auto& b = top[(i + 1) % top.size()];
-            // °‚ÌŞ¿‚ğg‚¢A‚’¼–Ê‚ğˆÃ‚­‚µ‚Ä’i·‚ğ•\Œ»‚·‚éB
+            // åºŠã®æè³ªã‚’ä½¿ã„ã€å‚ç›´é¢ã‚’æš—ãã—ã¦æ®µå·®ã‚’è¡¨ç¾ã™ã‚‹ã€‚
             mesh.addFace({ Vector3(a.x, 0.0f, a.z), Vector3(b.x, 0.0f, b.z), b, a },
                 RAISED_FLOOR_BRIGHTNESS * 0.8f, insetBySide[i]);
         }
@@ -122,8 +122,6 @@ void field::setRaisedFloorAreas(std::span<const RaisedFloorArea> areas)
 
 bool field::setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, uint32_t height)
 {
-	m_sealedFloorMask.Reset();
-	m_sealedFloorMaskConstants.Reset();
 	constexpr uint8_t openFloor = 0;
 	if (texels.empty())
 	{
@@ -131,6 +129,32 @@ bool field::setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, 
 		width = height = 1;
 	}
 	if (width == 0 || height == 0 || texels.size() != static_cast<size_t>(width) * height) return false;
+	struct MaskConstants
+	{
+		float scaleX, scaleZ;
+		uint32_t width, height;
+	};
+	const MaskConstants mask{ static_cast<float>(width) / m_divx,
+		static_cast<float>(height) / m_divz, width, height };
+	// æ©‹ã®å»ºè¨­ã§ã¯å¯¸æ³•ãŒå¤‰ã‚ã‚‰ãªã„ã€‚åŒã˜GPUãƒªã‚½ãƒ¼ã‚¹ã¸å†…å®¹ã ã‘ã‚’æ›¸ãæˆ»ã™ã€‚
+	if (m_sealedFloorMask && m_sealedFloorMaskConstants)
+	{
+		ComPtr<ID3D11Resource> resource;
+		m_sealedFloorMask->GetResource(resource.GetAddressOf());
+		ComPtr<ID3D11Texture2D> texture;
+		if (SUCCEEDED(resource.As(&texture)))
+		{
+			D3D11_TEXTURE2D_DESC current{};
+			texture->GetDesc(&current);
+			if (current.Width == width && current.Height == height)
+			{
+				auto* context = Renderer::GetDeviceContext();
+				context->UpdateSubresource(texture.Get(), 0, nullptr, texels.data(), width, 0);
+				context->UpdateSubresource(m_sealedFloorMaskConstants.Get(), 0, nullptr, &mask, 0, 0);
+				return true;
+			}
+		}
+	}
 
 	D3D11_TEXTURE2D_DESC textureDesc{};
 	textureDesc.Width = width;
@@ -139,7 +163,7 @@ bool field::setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, 
 	textureDesc.ArraySize = 1;
 	textureDesc.Format = DXGI_FORMAT_R8_UNORM;
 	textureDesc.SampleDesc.Count = 1;
-	textureDesc.Usage = D3D11_USAGE_IMMUTABLE;
+	textureDesc.Usage = D3D11_USAGE_DEFAULT;
 	textureDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 	const D3D11_SUBRESOURCE_DATA textureData{ texels.data(), width, 0 };
 	auto* device = Renderer::GetDevice();
@@ -148,16 +172,9 @@ bool field::setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, 
 	if (FAILED(device->CreateTexture2D(&textureDesc, &textureData, texture.GetAddressOf())) ||
 		FAILED(device->CreateShaderResourceView(texture.Get(), nullptr, view.GetAddressOf()))) return false;
 
-	struct MaskConstants
-	{
-		float scaleX, scaleZ;
-		uint32_t width, height;
-	};
-	const MaskConstants mask{ static_cast<float>(width) / m_divx,
-		static_cast<float>(height) / m_divz, width, height };
 	D3D11_BUFFER_DESC bufferDesc{};
 	bufferDesc.ByteWidth = sizeof(MaskConstants);
-	bufferDesc.Usage = D3D11_USAGE_IMMUTABLE;
+	bufferDesc.Usage = D3D11_USAGE_DEFAULT;
 	bufferDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 	const D3D11_SUBRESOURCE_DATA bufferData{ &mask, 0, 0 };
 	ComPtr<ID3D11Buffer> constants;
@@ -183,15 +200,15 @@ void field::makeundulationwithperlin(
 
 	for (int i = 0; i < static_cast<int>(vertices.size()); ++i)
 	{
-		// 1ŸŒ³‚©‚ç2ŸŒ³‚Ö•ÏŠ·
-		int x = i % width;     // © •‚ÅŠ„‚é
-		int z = i / width;      // © ‚±‚¿‚ç‚à•‚ÅŠ„‚éi‰½s–Ú‚©‚ğ‹‚ß‚éj
+		// 1æ¬¡å…ƒã‹ã‚‰2æ¬¡å…ƒã¸å¤‰æ›
+		int x = i % width;     // â† å¹…ã§å‰²ã‚‹
+		int z = i / width;      // â† ã“ã¡ã‚‰ã‚‚å¹…ã§å‰²ã‚‹ï¼ˆä½•è¡Œç›®ã‹ã‚’æ±‚ã‚ã‚‹ï¼‰
 
-		// •‚“®¬”‚É‚µ‚ÄƒXƒP[ƒ‹•ƒIƒtƒZƒbƒg
+		// æµ®å‹•å°æ•°ã«ã—ã¦ã‚¹ã‚±ãƒ¼ãƒ«ï¼†ã‚ªãƒ•ã‚»ãƒƒãƒˆ
 		float fx = x * scale + offsetx;
 		float fz = z * scale + offsetz;
 
-		// 2DƒmƒCƒYiy=0‚ÉŒÅ’èj
+		// 2Dãƒã‚¤ã‚ºï¼ˆy=0ã«å›ºå®šï¼‰
 		float n = stb_perlin_noise3(fx, 0.0f, fz, 0, 0, 0); // [-1,1]
 
 		// [-1,1] -> [0,1] -> [hMin, hMax]
@@ -219,10 +236,10 @@ void field::makeundulationwithperlin(
 		vertices[idx2].Normal = normal;
 	}
 
-	m_planemesh.SetVertices(vertices);	// “–‚½‚è”»’è—p‚ÉƒƒbƒVƒ…–{‘Ì‚Ö‘‚«–ß‚·
-	m_planerenderer.Modify(vertices); // ’¸“_ƒoƒbƒtƒ@XV
+	m_planemesh.SetVertices(vertices);	// å½“ãŸã‚Šåˆ¤å®šç”¨ã«ãƒ¡ãƒƒã‚·ãƒ¥æœ¬ä½“ã¸æ›¸ãæˆ»ã™
+	m_planerenderer.Modify(vertices); // é ‚ç‚¹ãƒãƒƒãƒ•ã‚¡æ›´æ–°
 
-	// •½–Ê‚Ì•û’ö®‚ğ¶¬i‘S–Êj
+	// å¹³é¢ã®æ–¹ç¨‹å¼ã‚’ç”Ÿæˆï¼ˆå…¨é¢ï¼‰
 	makeplaneequatation();
 }
 
@@ -299,10 +316,10 @@ void field::makeundulationwithrandom(float min, float max)
 		vertices[idx2].Normal = normal;
 	}
 
-	m_planemesh.SetVertices(vertices);	// “–‚½‚è”»’è—p‚ÉƒƒbƒVƒ…–{‘Ì‚Ö‘‚«–ß‚·
-	m_planerenderer.Modify(vertices); // ’¸“_ƒoƒbƒtƒ@XV
+	m_planemesh.SetVertices(vertices);	// å½“ãŸã‚Šåˆ¤å®šç”¨ã«ãƒ¡ãƒƒã‚·ãƒ¥æœ¬ä½“ã¸æ›¸ãæˆ»ã™
+	m_planerenderer.Modify(vertices); // é ‚ç‚¹ãƒãƒƒãƒ•ã‚¡æ›´æ–°
 
-	// •½–Ê‚Ì•û’ö®‚ğ¶¬i‘S–Êj
+	// å¹³é¢ã®æ–¹ç¨‹å¼ã‚’ç”Ÿæˆï¼ˆå…¨é¢ï¼‰
 	makeplaneequatation();
 }
 
@@ -313,7 +330,7 @@ void field::makeplaneequatation() {
 	const std::vector<VERTEX_3D>& vertices = m_planemesh.GetVertices();
 	const std::vector<uint32_t>& indices = m_planemesh.GetIndices();
 
-	// OŠpŒ`”•ªƒ‹[ƒv
+	// ä¸‰è§’å½¢æ•°åˆ†ãƒ«ãƒ¼ãƒ—
 	for (int trianglenum = 0; trianglenum < indices.size() / 3; trianglenum++) {
 
 		int idx0 = indices[trianglenum * 3 + 0];
@@ -331,62 +348,62 @@ void field::makeplaneequatation() {
 	}
 }
 
-// Œ»İˆÊ’u‚Ì‚‚³î•ñ‚ğæ“¾‚·‚éi‘S–ÊŒŸõj
+// ç¾åœ¨ä½ç½®ã®é«˜ã•æƒ…å ±ã‚’å–å¾—ã™ã‚‹ï¼ˆå…¨é¢æ¤œç´¢ï¼‰
 float field::GetHeight(Vector3 pos)
 {
 	const std::vector<VERTEX_3D>& vertices = m_planemesh.GetVertices();
 	const std::vector<uint32_t>& indices = m_planemesh.GetIndices();
 
-	// ‚RŠpŒ`”•ªƒ‹[ƒv
+	// ï¼“è§’å½¢æ•°åˆ†ãƒ«ãƒ¼ãƒ—
 	for (int trianglenum = 0; trianglenum < indices.size() / 3; trianglenum++) {
-		Vector3 up = { 0,1,0 };							// ãŒü‚«ƒxƒNƒgƒ‹
-		Vector3 startpoint = { pos.x,0,pos.z };			// ’¼üã‚Ì“_
-		Vector3 ans;									// Œğ“_i•½–Ê‚Æ’¼ü‚ÌŒğ“_j
-		float t = 0.0f;									// ”}‰î•Ï”
+		Vector3 up = { 0,1,0 };							// ä¸Šå‘ããƒ™ã‚¯ãƒˆãƒ«
+		Vector3 startpoint = { pos.x,0,pos.z };			// ç›´ç·šä¸Šã®ç‚¹
+		Vector3 ans;									// äº¤ç‚¹ï¼ˆå¹³é¢ã¨ç›´ç·šã®äº¤ç‚¹ï¼‰
+		float t = 0.0f;									// åª’ä»‹å¤‰æ•°
 
-		PLANEINFO pinfo = m_planeeq[trianglenum].GetPlaneInfo();				// ‚ ‚ç‚©‚¶‚ßì¬‚µ‚Ä‚¢‚½•½–Ê‚Ìƒf[ƒ^‚ğæ“¾
+		PLANEINFO pinfo = m_planeeq[trianglenum].GetPlaneInfo();				// ã‚ã‚‰ã‹ã˜ã‚ä½œæˆã—ã¦ã„ãŸå¹³é¢ã®ãƒ‡ãƒ¼ã‚¿ã‚’å–å¾—
 
-		// Œğ“_‚ğ‹‚ß‚é
+		// äº¤ç‚¹ã‚’æ±‚ã‚ã‚‹
 		bool sts = GM31::GE::Collision::LinetoPlaneCross(pinfo.plane, startpoint, up, t, ans);
-		// Œğ“_‚ª‘¶İ‚µ‚Ä‚¢‚½ê‡
+		// äº¤ç‚¹ãŒå­˜åœ¨ã—ã¦ã„ãŸå ´åˆ
 		if (sts) {
-			// “àŠO”»’è
+			// å†…å¤–åˆ¤å®š
 			bool sts = GM31::GE::Collision::CheckInTriangle(
 				pinfo.p0,
 				pinfo.p1,
 				pinfo.p2,
 				ans);
-			// “à‘¤‚¾‚Á‚½ê‡
+			// å†…å´ã ã£ãŸå ´åˆ
 			if (sts) {
-				return ans.y;							// ‚‚³‚ğ–ß‚·
+				return ans.y;							// é«˜ã•ã‚’æˆ»ã™
 			}
 		}
 	}
 
-	// Œ©‚Â‚©‚ç‚È‚©‚Á‚½ê‡‚Í‚‚³‚O
+	// è¦‹ã¤ã‹ã‚‰ãªã‹ã£ãŸå ´åˆã¯é«˜ã•ï¼
 	return 0;
 }
 
-// Œ»İˆÊ’u‚Ì‚‚³î•ñ‚ğæ“¾‚·‚éiŠÈ’P‚È}Š ‚è•t‚«j
+// ç¾åœ¨ä½ç½®ã®é«˜ã•æƒ…å ±ã‚’å–å¾—ã™ã‚‹ï¼ˆç°¡å˜ãªæåˆˆã‚Šä»˜ãï¼‰
 float field::GetHeight2(Vector3 pos)
 {
-	std::array<Vector3, 3> vertices1;				// ‹éŒ`‚ğ\¬‚·‚éOŠpŒ`‚P\¬’¸“_‚RŒÂ
-	std::array<Vector3, 3> vertices2;				// ‹éŒ`‚ğ\¬‚·‚éOŠpŒ`‚Q\¬’¸“_‚RŒÂ
+	std::array<Vector3, 3> vertices1;				// çŸ©å½¢ã‚’æ§‹æˆã™ã‚‹ä¸‰è§’å½¢ï¼‘æ§‹æˆé ‚ç‚¹ï¼“å€‹
+	std::array<Vector3, 3> vertices2;				// çŸ©å½¢ã‚’æ§‹æˆã™ã‚‹ä¸‰è§’å½¢ï¼’æ§‹æˆé ‚ç‚¹ï¼“å€‹
 
-	int sqno = GetSquareNo(pos);					// Œ»İˆÊ’u‚©‚ç‹éŒ`ƒCƒ“ƒfƒbƒNƒX‚ğæ“¾‚·‚é
+	int sqno = GetSquareNo(pos);					// ç¾åœ¨ä½ç½®ã‹ã‚‰çŸ©å½¢ã‚¤ãƒ³ãƒ‡ãƒƒã‚¯ã‚¹ã‚’å–å¾—ã™ã‚‹
 
-	// ”ÍˆÍŠO‚¾‚Á‚½ê‡‚Í‚‚³‚O
+	// ç¯„å›²å¤–ã ã£ãŸå ´åˆã¯é«˜ã•ï¼
 	if (sqno == -1) {
 		return 0;
 	}
 
-	GetFaceVertex(sqno * 2, vertices1);				// ‹éŒ`‚ğ\¬‚·‚éOŠpŒ`‚P‚Ì’¸“_î•ñæ“¾
-	GetFaceVertex(sqno * 2 + 1, vertices2);			// ‹éŒ`‚ğ\¬‚·‚éOŠpŒ`‚Q‚Ì’¸“_î•ñæ“¾
+	GetFaceVertex(sqno * 2, vertices1);				// çŸ©å½¢ã‚’æ§‹æˆã™ã‚‹ä¸‰è§’å½¢ï¼‘ã®é ‚ç‚¹æƒ…å ±å–å¾—
+	GetFaceVertex(sqno * 2 + 1, vertices2);			// çŸ©å½¢ã‚’æ§‹æˆã™ã‚‹ä¸‰è§’å½¢ï¼’ã®é ‚ç‚¹æƒ…å ±å–å¾—
 
-	Vector3 up = { 0, 1, 0 };						// ãŒü‚«ƒxƒNƒgƒ‹
-	Vector3 startpoint = { pos.x, 0, pos.z };		// ’¼üã‚Ì“_
+	Vector3 up = { 0, 1, 0 };						// ä¸Šå‘ããƒ™ã‚¯ãƒˆãƒ«
+	Vector3 startpoint = { pos.x, 0, pos.z };		// ç›´ç·šä¸Šã®ç‚¹
 
-	// OŠpŒ`‚P‚Æ”»’èiæ‚ÉŒğ“_‚ğ‹‚ß‚Ä‚©‚çŒğ“_‚Å“àŠO”»’è‚·‚éj
+	// ä¸‰è§’å½¢ï¼‘ã¨åˆ¤å®šï¼ˆå…ˆã«äº¤ç‚¹ã‚’æ±‚ã‚ã¦ã‹ã‚‰äº¤ç‚¹ã§å†…å¤–åˆ¤å®šã™ã‚‹ï¼‰
 	{
 		CPlane pl;
 		pl.MakeEquatation(
@@ -397,22 +414,22 @@ float field::GetHeight2(Vector3 pos)
 		float t = 0.0f;
 		Vector3 ans;
 
-		// Œğ“_‚ğ‹‚ß‚é
+		// äº¤ç‚¹ã‚’æ±‚ã‚ã‚‹
 		bool sts = GM31::GE::Collision::LinetoPlaneCross(
 			pl.GetPlaneInfo().plane,
 			startpoint, up, t, ans);
 
-		// Œğ“_‚ªOŠpŒ`‚P‚Ì“à‘¤‚¾‚Á‚½ê‡
+		// äº¤ç‚¹ãŒä¸‰è§’å½¢ï¼‘ã®å†…å´ã ã£ãŸå ´åˆ
 		if (sts && GM31::GE::Collision::CheckInTriangle(
 			vertices1[0],
 			vertices1[1],
 			vertices1[2],
 			ans)) {
-			return ans.y;							// ‚‚³‚ğ•Ô‚·
+			return ans.y;							// é«˜ã•ã‚’è¿”ã™
 		}
 	}
 
-	// OŠpŒ`‚Q‚Æ”»’èi‹éŒ`“à‚ÅOŠpŒ`‚P‚ÌŠO‚È‚çOŠpŒ`‚Q‘¤j
+	// ä¸‰è§’å½¢ï¼’ã¨åˆ¤å®šï¼ˆçŸ©å½¢å†…ã§ä¸‰è§’å½¢ï¼‘ã®å¤–ãªã‚‰ä¸‰è§’å½¢ï¼’å´ï¼‰
 	{
 		CPlane pl;
 		pl.MakeEquatation(
@@ -423,65 +440,65 @@ float field::GetHeight2(Vector3 pos)
 		float t = 0.0f;
 		Vector3 ans;
 
-		// Œğ“_‚ğ‹‚ß‚é
+		// äº¤ç‚¹ã‚’æ±‚ã‚ã‚‹
 		bool sts = GM31::GE::Collision::LinetoPlaneCross(
 			pl.GetPlaneInfo().plane,
 			startpoint, up, t, ans);
 
 		if (sts) {
-			return ans.y;							// ‚‚³‚ğ•Ô‚·
+			return ans.y;							// é«˜ã•ã‚’è¿”ã™
 		}
 	}
 
-	return 0;		// Œ©‚Â‚©‚ç‚È‚©‚Á‚½ê‡
+	return 0;		// è¦‹ã¤ã‹ã‚‰ãªã‹ã£ãŸå ´åˆ
 }
 
 
-// ‰½”Ô–Ú‚ÌlŠpŒ`‚©‚ğŒ©‚Â‚¯‚é
+// ä½•ç•ªç›®ã®å››è§’å½¢ã‹ã‚’è¦‹ã¤ã‘ã‚‹
 int field::GetSquareNo(Vector3 pos)
 {
-	// ”ÍˆÍƒ`ƒFƒbƒN
+	// ç¯„å›²ãƒã‚§ãƒƒã‚¯
 	if (pos.x < -m_sizex / 2.0f) {
 		return -1;
 	}
-	// ”ÍˆÍƒ`ƒFƒbƒN
+	// ç¯„å›²ãƒã‚§ãƒƒã‚¯
 	if (pos.x > m_sizex / 2.0f) {
 		return -1;
 	}
-	// ”ÍˆÍƒ`ƒFƒbƒN
+	// ç¯„å›²ãƒã‚§ãƒƒã‚¯
 	if (pos.z > m_sizez / 2.0f) {
 		return -1;
 	}
-	// ”ÍˆÍƒ`ƒFƒbƒN
+	// ç¯„å›²ãƒã‚§ãƒƒã‚¯
 	if (pos.z < -m_sizez / 2.0f) {
 		return -1;
 	}
 
-	// °ƒƒbƒVƒ…‚ÍXZ•½–Ê‚ğƒx[ƒX‚Åì¬‚µ‚Ä‚¢‚é
+	// åºŠãƒ¡ãƒƒã‚·ãƒ¥ã¯XZå¹³é¢ã‚’ãƒ™ãƒ¼ã‚¹ã§ä½œæˆã—ã¦ã„ã‚‹
 	double x = pos.x;
 	double z = pos.z;
 
-	// •½–Ê‚Ì•
+	// å¹³é¢ã®å¹…
 	double planewidth = m_sizex;
 
-	// •½–Ê‚Ì‰œs
+	// å¹³é¢ã®å¥¥è¡Œ
 	double planedepth = m_sizez;
 
-	// ƒ}ƒbƒvƒ`ƒbƒvƒTƒCƒYiâ‘Î’l‚ÅŒvZj
+	// ãƒãƒƒãƒ—ãƒãƒƒãƒ—ã‚µã‚¤ã‚ºï¼ˆçµ¶å¯¾å€¤ã§è¨ˆç®—ï¼‰
 	double mapchipwidth = fabs(planewidth / m_divx);
 	double mapchipheight = fabs(planedepth / m_divz);
 
-	// ¶‰ºŒ´“_‚Ì‘Š‘ÎÀ•W‚É•ÏŠ·
+	// å·¦ä¸‹åŸç‚¹ã®ç›¸å¯¾åº§æ¨™ã«å¤‰æ›
 	double relativex = x + (planewidth / 2.0);
 	double relativez = z + (planedepth / 2.0);
 
-	// ¶‚©‚ç‰½”Ô–Ú‚©H
+	// å·¦ã‹ã‚‰ä½•ç•ªç›®ã‹ï¼Ÿ
 	unsigned int mapchipx = static_cast<unsigned int>(relativex / mapchipwidth);
 
-	// ‰º‚©‚ç‰½”Ô–Ú‚©H
+	// ä¸‹ã‹ã‚‰ä½•ç•ªç›®ã‹ï¼Ÿ
 	unsigned int mapchipz = static_cast<unsigned int>(relativez / mapchipheight);
 
-	// ¶‰º‚ğ‚O”Ô–Ú‚Æ‚µ‚½ê‡‚Ì‡”Ô‚ğŒvZ
+	// å·¦ä¸‹ã‚’ï¼ç•ªç›®ã¨ã—ãŸå ´åˆã®é †ç•ªã‚’è¨ˆç®—
 	int squareno;
 	squareno = mapchipz * m_divx + mapchipx;
 
@@ -497,13 +514,13 @@ int field::GetSquareNo(Vector3 pos)
 	return squareno;
 }
 
-// w’è‚µ‚½ˆÊ’u‹éŒ`“à‚ÌOŠpŒ`î•ñ‚ğ‚QŒÂ•ªæ“¾‚·‚é
+// æŒ‡å®šã—ãŸä½ç½®çŸ©å½¢å†…ã®ä¸‰è§’å½¢æƒ…å ±ã‚’ï¼’å€‹åˆ†å–å¾—ã™ã‚‹
 bool field::GetFace(Vector3 pos, std::array<field::Face, 2>& retdata) {
 
 	const std::vector<VERTEX_3D>& vertices = m_planemesh.GetVertices();
 	const std::vector<uint32_t>& indices = m_planemesh.GetIndices();
 
-	// Œ»İˆÊ’u‚ÌlŠpŒ`‚ğæ“¾
+	// ç¾åœ¨ä½ç½®ã®å››è§’å½¢ã‚’å–å¾—
 	int sqno = GetSquareNo(pos);
 	if (sqno == -1) {
 		return false;
@@ -523,7 +540,7 @@ bool field::GetFace(Vector3 pos, std::array<field::Face, 2>& retdata) {
 	return true;
 }
 
-// w’è‚µ‚½OŠpŒ`ƒCƒ“ƒfƒbƒNƒX‚Ì’¸“_ƒf[ƒ^‚ğæ“¾‚·‚é
+// æŒ‡å®šã—ãŸä¸‰è§’å½¢ã‚¤ãƒ³ãƒ‡ãƒƒã‚¯ã‚¹ã®é ‚ç‚¹ãƒ‡ãƒ¼ã‚¿ã‚’å–å¾—ã™ã‚‹
 void field::GetFaceVertex(int triangleindex, std::array<Vector3, 3>& trianglevertices) {
 
 	const std::vector<VERTEX_3D>& vertices = m_planemesh.GetVertices();
@@ -540,7 +557,7 @@ void field::GetFaceVertex(int triangleindex, std::array<Vector3, 3>& trianglever
 	trianglevertices[2] = vertices[idx[2]].Position;
 }
 
-// w’è‚µ‚½ƒ}ƒEƒXÀ•W‚©‚çƒtƒB[ƒ‹ƒhÀ•W‚ğæ“¾‚·‚é 
+// æŒ‡å®šã—ãŸãƒã‚¦ã‚¹åº§æ¨™ã‹ã‚‰ãƒ•ã‚£ãƒ¼ãƒ«ãƒ‰åº§æ¨™ã‚’å–å¾—ã™ã‚‹ 
 std::vector<Vector3>  field::GetFieldPositionFromLine(GM31::GE::Collision::Line line)
 {
 	std::vector<Vector3> intersectionpoins{};
@@ -548,24 +565,24 @@ std::vector<Vector3>  field::GetFieldPositionFromLine(GM31::GE::Collision::Line 
 	const std::vector<VERTEX_3D>& vertices = m_planemesh.GetVertices();
 	const std::vector<uint32_t>& indices = m_planemesh.GetIndices();
 
-	// ‚RŠpŒ`”•ªƒ‹[ƒv
+	// ï¼“è§’å½¢æ•°åˆ†ãƒ«ãƒ¼ãƒ—
 	for (int trianglenum = 0; trianglenum < indices.size() / 3; trianglenum++) {
-		Vector3 ans;									// Œğ“_i•½–Ê‚Æ’¼ü‚ÌŒğ“_j
-		float t = 0.0f;									// ”}‰î•Ï”
+		Vector3 ans;									// äº¤ç‚¹ï¼ˆå¹³é¢ã¨ç›´ç·šã®äº¤ç‚¹ï¼‰
+		float t = 0.0f;									// åª’ä»‹å¤‰æ•°
 
-		PLANEINFO pinfo = m_planeeq[trianglenum].GetPlaneInfo();				// ‚ ‚ç‚©‚¶‚ßì¬‚µ‚Ä‚¢‚½•½–Ê‚Ìƒf[ƒ^‚ğæ“¾
+		PLANEINFO pinfo = m_planeeq[trianglenum].GetPlaneInfo();				// ã‚ã‚‰ã‹ã˜ã‚ä½œæˆã—ã¦ã„ãŸå¹³é¢ã®ãƒ‡ãƒ¼ã‚¿ã‚’å–å¾—
 
-		// Œğ“_‚ğ‹‚ß‚é
+		// äº¤ç‚¹ã‚’æ±‚ã‚ã‚‹
 		bool sts = GM31::GE::Collision::LinetoPlaneCross(pinfo.plane, line.point, line.direction, t, ans);
-		// Œğ“_‚ª‘¶İ‚µ‚Ä‚¢‚½ê‡
+		// äº¤ç‚¹ãŒå­˜åœ¨ã—ã¦ã„ãŸå ´åˆ
 		if (sts) {
-			// “àŠO”»’è
+			// å†…å¤–åˆ¤å®š
 			bool sts = GM31::GE::Collision::CheckInTriangle(
 				pinfo.p0,
 				pinfo.p1,
 				pinfo.p2,
 				ans);
-			// “à‘¤‚¾‚Á‚½ê‡
+			// å†…å´ã ã£ãŸå ´åˆ
 			if (sts) {
 				intersectionpoins.push_back(ans);
 			}
@@ -578,33 +595,33 @@ std::vector<Vector3>  field::GetFieldPositionFromLine(GM31::GE::Collision::Line 
 std::array<Vector3, 4> field::GetCurrentCellVertices(const Vector3& pos) {
 	std::array<Vector3, 4> verts{};
 
-	// ¦ m_fieldXSize, m_fieldZSize, m_divX, m_divZ ‚ÍƒtƒB[ƒ‹ƒh¶¬‚Ìƒpƒ‰ƒ[ƒ^
+	// â€» m_fieldXSize, m_fieldZSize, m_divX, m_divZ ã¯ãƒ•ã‚£ãƒ¼ãƒ«ãƒ‰ç”Ÿæˆæ™‚ã®ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿
 	float cellWidth = m_sizex / m_divx;
 	float cellDepth = m_sizez / m_divx;
 
-	// ƒtƒB[ƒ‹ƒh‚Ì¶ã(Å¬X, Å¬Z)‚Ì‹N“_
+	// ãƒ•ã‚£ãƒ¼ãƒ«ãƒ‰ã®å·¦ä¸Š(æœ€å°X, æœ€å°Z)ã®èµ·ç‚¹
 	float startX = -m_sizex * 0.5f;
 	float startZ = -m_sizez * 0.5f;
 
-	// Œ»İ‚ÌÀ•W‚ª‚Ç‚ÌƒOƒŠƒbƒhiƒCƒ“ƒfƒbƒNƒXj‚É‚ ‚é‚©ŒvZ
+	// ç¾åœ¨ã®åº§æ¨™ãŒã©ã®ã‚°ãƒªãƒƒãƒ‰ï¼ˆã‚¤ãƒ³ãƒ‡ãƒƒã‚¯ã‚¹ï¼‰ã«ã‚ã‚‹ã‹è¨ˆç®—
 	int gridX = static_cast<int>((pos.x - startX) / cellWidth);
 	int gridZ = static_cast<int>((pos.z - startZ) / cellDepth);
 
-	// ”ÍˆÍŠO‚ÌƒNƒŠƒbƒsƒ“ƒOiˆÀ‘S‘Îôj
+	// ç¯„å›²å¤–ã®ã‚¯ãƒªãƒƒãƒ”ãƒ³ã‚°ï¼ˆå®‰å…¨å¯¾ç­–ï¼‰
 	gridX = std::max(0, std::min(gridX, m_divx - 1));
 	gridZ = std::max(0, std::min(gridZ, m_divz - 1));
 
-	// 4’¸“_‚Ì X, Z À•W‚ğŒvZ
+	// 4é ‚ç‚¹ã® X, Z åº§æ¨™ã‚’è¨ˆç®—
 	float x0 = startX + gridX * cellWidth;
 	float z0 = startZ + gridZ * cellDepth;
 	float x1 = x0 + cellWidth;
 	float z1 = z0 + cellDepth;
 
-	// Še’¸“_‚Ì‚‚³‚ğæ“¾ (GetHeight2 “™‚ÌŠù‘¶ƒƒ\ƒbƒh‚ğ—˜—p)
-	verts[0] = Vector3(x0, GetHeight2(Vector3(x0, 0, z0)), z0); // ¶ã
-	verts[1] = Vector3(x1, GetHeight2(Vector3(x1, 0, z0)), z0); // ‰Eã
-	verts[2] = Vector3(x1, GetHeight2(Vector3(x1, 0, z1)), z1); // ‰E‰º
-	verts[3] = Vector3(x0, GetHeight2(Vector3(x0, 0, z1)), z1); // ¶‰º
+	// å„é ‚ç‚¹ã®é«˜ã•ã‚’å–å¾— (GetHeight2 ç­‰ã®æ—¢å­˜ãƒ¡ã‚½ãƒƒãƒ‰ã‚’åˆ©ç”¨)
+	verts[0] = Vector3(x0, GetHeight2(Vector3(x0, 0, z0)), z0); // å·¦ä¸Š
+	verts[1] = Vector3(x1, GetHeight2(Vector3(x1, 0, z0)), z0); // å³ä¸Š
+	verts[2] = Vector3(x1, GetHeight2(Vector3(x1, 0, z1)), z1); // å³ä¸‹
+	verts[3] = Vector3(x0, GetHeight2(Vector3(x0, 0, z1)), z1); // å·¦ä¸‹
 
 	return verts;
 }
