@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace
 {
@@ -102,7 +101,6 @@ void ChaseEnemy::enterPhase(Phase phase)
             beginLandingWarning();
         break;
     case Phase::Emerging:
-        m_appearanceElapsedMicroseconds = 0;
         m_srt.pos = m_landingWarningPosition;
         m_groundOffset = -settings.burrowDepth * m_srt.scale.y;
         m_phaseDurationMicroseconds = millisecondsToMicroseconds(settings.emergeMilliseconds);
@@ -124,9 +122,6 @@ void ChaseEnemy::advanceCycle(uint64_t deltaMicroseconds)
             elapsed = std::min(elapsed, warningStart - m_phaseElapsedMicroseconds);
         if (m_hasLandingWarning)
             m_landingWarningElapsedMicroseconds += elapsed;
-        // 状態をまたぐフレームでも、実際の出現時点から点滅時間を計る。
-        m_appearanceElapsedMicroseconds += std::min(elapsed,
-            (std::numeric_limits<uint64_t>::max)() - m_appearanceElapsedMicroseconds);
         m_phaseElapsedMicroseconds += elapsed;
         deltaMicroseconds -= elapsed;
         if (m_phase == Phase::Hidden && !m_hasLandingWarning &&
@@ -154,13 +149,6 @@ void ChaseEnemy::advanceCycle(uint64_t deltaMicroseconds)
     }
 }
 
-bool ChaseEnemy::isAppearanceLightDim(uint64_t intervalMicroseconds) const
-{
-    if (intervalMicroseconds == 0 || !isVisible()) return false;
-    const uint64_t step = m_appearanceElapsedMicroseconds / intervalMicroseconds;
-    return step < 4 && step % 2 == 0;
-}
-
 float ChaseEnemy::getSizeMultiplier()
 {
 	return CHASE_ENEMY_SIZE_MULTIPLIER;
@@ -182,7 +170,6 @@ void ChaseEnemy::init()
 	setWallAvoidSide(0);
 	setJumpAvoidEnemy(false);
     m_respawnPositions.clear();
-    m_appearanceElapsedMicroseconds = 0;
     m_landingWarningPosition = Vector3(0.0f, 0.0f, 0.0f);
     enterPhase(Phase::Chasing);
 }

@@ -432,33 +432,17 @@ void casualties() {
 }
 
 
-void appearanceLighting() {
-    ChaseEnemy chase(nullptr,42);chase.init();
-    const uint64_t interval=CHASE_APPEARANCE_BLINK_INTERVAL_US;
-    assert(interval>0);
-    for(int step=0;step<6;++step){
-        const bool expected=step<4 && step%2==0;
-        assert(chase.isAppearanceLightDim(interval)==expected);
-        applySceneLighting(chase.isAppearanceLightDim(interval));
-        const float brightness=expected?CHASE_APPEARANCE_DIM_BRIGHTNESS:1.0f;
-        assert(Renderer::light.Enable);
-        assert(near(Renderer::light.Diffuse.R(),SCENE_LIGHTING_SETTINGS.diffuseColor.R()*brightness));
-        assert(near(Renderer::light.Ambient.B(),SCENE_LIGHTING_SETTINGS.ambientColor.B()*brightness));
-        assert(Renderer::light.Diffuse.A()==1 && Renderer::light.Ambient.A()==1);
-        chase.advanceCycle(interval-1);
-        assert(chase.isAppearanceLightDim(interval)==expected);
-        chase.advanceCycle(1);
-    }
+void stageLighting() {
+    applySceneLighting();
+    assert(Renderer::light.Enable);
+    assert(near(Renderer::light.Diffuse.R(), SCENE_LIGHTING_SETTINGS.diffuseColor.R()));
+    assert(near(Renderer::light.Ambient.B(), SCENE_LIGHTING_SETTINGS.ambientColor.B()));
     for (float intensity : {0.0f, 0.5f, 3.0f}) {
-        applySceneLighting(false, SCENE_LIGHTING_SETTINGS, intensity);
+        applySceneLighting(SCENE_LIGHTING_SETTINGS, intensity);
         assert(near(Renderer::light.Diffuse.R(), SCENE_LIGHTING_SETTINGS.diffuseColor.R() * intensity));
         assert(near(Renderer::light.Ambient.B(), SCENE_LIGHTING_SETTINGS.ambientColor.B() * intensity));
         assert(Renderer::light.Diffuse.A() == 1 && Renderer::light.Ambient.A() == 1);
     }
-    assert(!chase.isAppearanceLightDim(0));
-    chase.init();assert(chase.isAppearanceLightDim(interval));
-    chase.advanceCycle(0);assert(chase.isAppearanceLightDim(interval));
-    applySceneLighting(false);assert(Renderer::light.Diffuse.R()==SCENE_LIGHTING_SETTINGS.diffuseColor.R());
 }
 
 
@@ -545,7 +529,6 @@ void appearanceCycle() {
         assert(duration!=settings.chaseSeconds.end());
         seenDuration[duration-settings.chaseSeconds.begin()]=true;
         assert(chase.getPhase()==Phase::Burrowing && !chase.canTouchFollowers() && chase.isVisible());
-        assert(!chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
         const auto pose=chase.getSRT();
         chase.chasePlayer(16667,transformBSphere({{},11.1733f},pose),{{500,0,500},11},{});
         assert(chase.getSRT().pos.x==pose.pos.x && chase.getSRT().pos.z==pose.pos.z);
@@ -559,7 +542,6 @@ void appearanceCycle() {
         uint64_t waiting=4999999;
         while(chase.getPhase()==Phase::Hidden && waiting<10099999){chase.advanceCycle(100000);waiting+=100000;}
         assert(chase.getPhase()==Phase::Emerging && waiting>=5000000 && waiting<10100000);
-        assert(chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
         assert(chase.isVisible() && !chase.canTouchFollowers() && chase.groundOffset()<0);
         bool matched=false;
         for(size_t i=0;i<marks.size();++i)if(chase.getSRT().pos.x==marks[i].x && chase.getSRT().pos.z==marks[i].z){seenSpawn[i]=true;matched=true;}
@@ -569,7 +551,6 @@ void appearanceCycle() {
             chase.advanceCycle(1000);assert(chase.groundOffset()>=previous);previous=chase.groundOffset();
         }
         assert(chase.getPhase()==Phase::Chasing && chase.canTouchFollowers() && chase.groundOffset()==0);
-        assert(!chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
         chase.init();chase.setRespawnPositions(marks); // 乱数列を継続したまま、階の移動とやり直しの初期化も確認する。
     }
     for(bool v:seenDuration)assert(v);
@@ -623,9 +604,9 @@ void walking() {
 
 int main() {
     walking();
-    pursuit(); playerPriority(); contacts(); rangedAttacks(); casualties(); landingWarning(); appearanceCycle(); appearanceLighting();
+    pursuit(); playerPriority(); contacts(); rangedAttacks(); casualties(); landingWarning(); appearanceCycle(); stageLighting();
     std::cout << "ChaseEnemy checks passed: inheritance, size/speed, global player pursuit, map routes, "
-        "swept contacts, casualties, transport stop/resume, stable IDs, growth, reset, timed reappearance and two lighting blinks\n";
+        "swept contacts, casualties, transport stop/resume, stable IDs, growth, reset, timed reappearance and stable lighting\n";
 }
 '''
 
@@ -677,9 +658,8 @@ for marker, code in {"LIGHTING_CODE": scene[scene.index("struct SceneLightingSet
     harness = harness.replace("\n" + marker + "\n", "\n" + code + "\n")
 
 draw=block(scene, "void WallScene::draw(")
-assert draw.index("applySceneLighting(dim);") < draw.index("m_field->draw(deltatime);")
-assert "chaseEnemy->isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US)" in draw
-assert "!m_floorIntro.isActive() &&" in draw
+assert draw.index("applySceneLighting();") < draw.index("m_field->draw(deltatime);")
+assert "m_chaseEnemies" not in draw[:draw.index("m_camera.Draw();")]
 
 # プロジェクトへの登録と実際の完了判定の総数から、不死の敵を除外する。
 for project in root.glob("*.vcxproj*"):

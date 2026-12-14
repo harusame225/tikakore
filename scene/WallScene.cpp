@@ -224,22 +224,15 @@ namespace {
 		
 	};
 
-    // ChaseEnemy出現時の点滅。暗い→通常→暗い→通常の2回。
-    constexpr uint64_t CHASE_APPEARANCE_BLINK_INTERVAL_US = 100000; // 1区間0.1秒
-    constexpr float CHASE_APPEARANCE_DIM_BRIGHTNESS = 0.15f; // 通常の15%の明るさ
-
-    void applySceneLighting(bool dim, const SceneLightingSettings& settings = SCENE_LIGHTING_SETTINGS,
-        float intensity = 1.0f)
+    void applySceneLighting(const SceneLightingSettings& settings = SCENE_LIGHTING_SETTINGS,
+        float brightness = 1.0f)
     {
-        const float brightness = intensity * (dim
-            ? std::clamp(CHASE_APPEARANCE_DIM_BRIGHTNESS, 0.0f, 1.0f) : 1.0f);
         const auto scaleColor = [brightness](const Color& color)
         {
             return Color(color.R() * brightness, color.G() * brightness,
                 color.B() * brightness, color.A());
         };
         LIGHT light{};
-        // Enable=falseではライティング自体が無効になるので、光量を下げる。
         light.Enable = true;
         light.Direction = settings.direction;
         light.Direction.Normalize();
@@ -3495,22 +3488,15 @@ bool WallScene::drawDomeFloor(const Vector3& light, uint64_t deltatime)
 
 void WallScene::draw(uint64_t deltatime)
 {
-    // 開始演出や階層移動の確認では通常光に戻す。
-    const bool dim = !m_floorIntro.isActive() &&
-        !m_exitConfirmationOpen && std::any_of(m_chaseEnemies.begin(), m_chaseEnemies.end(),
-            [](const auto& chaseEnemy)
-            {
-                return chaseEnemy->isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US);
-            });
     const auto& dome = m_stageSettings.playerShadowDomePosition;
     if (dome)
     {
         const Vector3 direction = m_player->getSRT().pos - *dome;
-        applySceneLighting(dim, { Vector4(direction.x, direction.y, direction.z, 0),
+        applySceneLighting({ Vector4(direction.x, direction.y, direction.z, 0),
             Color(0.52f, 0.47f, 0.40f, 1), Color(0.24f, 0.25f, 0.27f, 1),
             SCENE_LIGHTING_SETTINGS.backgroundColor }, m_stageSettings.playerShadowDomeIntensity);
     }
-    else applySceneLighting(dim);
+    else applySceneLighting();
 
 	m_camera.Draw();
 
@@ -5099,7 +5085,7 @@ void WallScene::onExit()
 
 void WallScene::onEnter()
 {
-	applySceneLighting(false);
+	applySceneLighting();
 	Renderer::SetClearColor(SCENE_LIGHTING_SETTINGS.backgroundColor);
 	startStage(START_STAGE_NUMBER);
 }
