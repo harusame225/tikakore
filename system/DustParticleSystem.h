@@ -19,6 +19,10 @@ public:
         m_pool.emitTrail(source, {before.x, before.y, before.z},
             {after.x, after.y, after.z}, radius, style, microseconds);
     }
+    void EmitDig(const Vector3& ground, float radius, float yaw, unsigned before, unsigned after)
+    {
+        m_pool.emitDig({ground.x, ground.y, ground.z}, radius, yaw, before, after);
+    }
     void Draw(const Matrix4x4& view);
 
 private:

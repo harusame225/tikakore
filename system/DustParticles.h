@@ -71,6 +71,29 @@ public:
         }
     }
 
+    // 前足が外へ払う側の地表から、土を斜め上へ飛ばす。
+    void emitDig(Point ground, float radius, float yaw, unsigned before, unsigned after)
+    {
+        if (after <= before || radius <= 0.0f) return;
+        const unsigned count = std::min<unsigned>(after - before, MAX_EMISSIONS_PER_FRAME);
+        for (unsigned i = 0; i < count; ++i)
+        {
+            const float side = ((after - 1 - i) / 4) % 2 == 0 ? -1.0f : 1.0f;
+            const float angle = yaw - side * random(0.55f, 1.4f);
+            const float x = -std::sin(angle) * radius, z = -std::cos(angle) * radius;
+            auto& p = m_particles[m_next];
+            m_next = (m_next + 1) % m_particles.size();
+            p.position = {ground.x + x * 0.72f, ground.y + radius * 0.22f, ground.z + z * 0.72f};
+            p.velocity = {x * 2.4f, random(1.2f, 2.1f) * radius, z * 2.4f};
+            p.age = 0.0f;
+            p.lifetime = random(0.38f, 0.64f);
+            p.initialSize = radius * random(0.55f, 0.9f);
+            p.opacity = 0.55f;
+            p.rotation = random(0.0f, 6.2831853f);
+            p.active = true;
+        }
+    }
+
     void emitTrail(const void* source, Point before, Point after, float radius,
         const Style& style, uint64_t microseconds)
     {

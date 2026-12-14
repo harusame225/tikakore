@@ -12,12 +12,12 @@ struct ChaseEnemyCycleSettings
     std::array<uint64_t, 3> chaseSeconds;
     uint64_t hiddenMinMilliseconds;
     uint64_t hiddenMaxMilliseconds;
-    uint64_t ascendMilliseconds;
-    uint64_t descendMilliseconds;
-    float flightHeight;
+    uint64_t burrowMilliseconds;
+    uint64_t emergeMilliseconds;
+    float burrowDepth;
 };
 
-// 地上ではプレイヤーを追い、飛び去って別のマークへ戻る不死の敵。
+// 地上ではプレイヤーを追い、地中を通って巣穴から再出現する不死の敵。
 class ChaseEnemy final : public enemy
 {
 public:
@@ -30,7 +30,7 @@ public:
 	explicit ChaseEnemy(IScene* scene, uint32_t seed = std::random_device{}())
         : enemy(scene), m_random(seed) {}
 
-    enum class Phase { Chasing, Ascending, Hidden, Descending };
+    enum class Phase { Chasing, Burrowing, Hidden, Emerging };
     static const ChaseEnemyCycleSettings& getCycleSettings();
     void setRespawnPositions(const std::vector<Vector3>& positions);
     void advanceCycle(uint64_t deltaMicroseconds);
@@ -42,8 +42,15 @@ public:
     Phase getPhase() const { return m_phase; }
     bool isVisible() const { return m_phase != Phase::Hidden; }
     bool canTouchFollowers() const { return m_phase == Phase::Chasing; }
-    float groundOffset() const override { return m_flightOffset; }
-    bool isAirborne() const override { return m_phase == Phase::Ascending || m_phase == Phase::Descending; }
+    float groundOffset() const override { return m_groundOffset; }
+    void emergeAtSpawn();
+    // 片手のひとかきにつき4回。状態をまたぐときは今の動作分だけ数える。
+    unsigned digTick(uint64_t lookback = 0) const
+    {
+        if (!isDigging() || lookback >= m_phaseElapsedMicroseconds) return 0;
+        return static_cast<unsigned>((m_phaseElapsedMicroseconds - lookback) * 24 / m_phaseDurationMicroseconds);
+    }
+    bool isDigging() const { return m_phase == Phase::Burrowing || m_phase == Phase::Emerging; }
 
 	static float getSizeMultiplier();
 	static const std::vector<Vector3>& getSpawnPositions();
@@ -70,7 +77,7 @@ private:
     Phase m_phase{Phase::Chasing};
     uint64_t m_phaseElapsedMicroseconds{};
     uint64_t m_phaseDurationMicroseconds{};
-    float m_flightOffset{};
+    float m_groundOffset{};
     uint64_t m_appearanceElapsedMicroseconds{};
     bool m_hasLandingWarning{};
     uint64_t m_landingWarningElapsedMicroseconds{};

@@ -1005,9 +1005,11 @@ void checkRespawnMarks(WallScene& scene,std::vector<Vector3> expected) {
         assert(std::abs(p.x)+radius<499 && std::abs(p.z)+radius<499);
     }
     auto& chase=*scene.m_chaseEnemies[0];
+    assert(chase.getPhase()==ChaseEnemy::Phase::Emerging && chase.groundOffset()<0);
+    chase.advanceCycle(ChaseEnemy::getCycleSettings().emergeMilliseconds*1000);
     assert(chase.getPhase()==ChaseEnemy::Phase::Chasing && chase.groundOffset()==0);
-    for(int i=0;i<50 && chase.getPhase()!=ChaseEnemy::Phase::Descending;++i)chase.advanceCycle(1000000);
-    assert(chase.getPhase()==ChaseEnemy::Phase::Descending && !chase.canTouchFollowers());
+    for(int i=0;i<50 && chase.getPhase()!=ChaseEnemy::Phase::Emerging;++i)chase.advanceCycle(1000000);
+    assert(chase.getPhase()==ChaseEnemy::Phase::Emerging && !chase.canTouchFollowers());
     bool found=false;
     for(const auto p:expected)if(p.x==chase.getSRT().pos.x && p.z==chase.getSRT().pos.z)found=true;
     assert(found);

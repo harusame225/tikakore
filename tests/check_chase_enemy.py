@@ -104,6 +104,7 @@ constexpr int BOSS_TARGET_NONE = -2;
 namespace Dust { constexpr int MOLE = 1; }
 struct WallScene : IScene {
     struct {
+        void EmitDig(Vector3, float, float, unsigned, unsigned) {}
         void EmitTrail(const void*, Vector3, Vector3, float, int, uint64_t) {}
     } m_dustParticles;
 DECLARATIONS
@@ -344,7 +345,7 @@ void rangedAttacks() {
         auto pose=scene.m_followerCars[1]->getSRT();pose.pos={0,0,60};scene.m_followerCars[1]->setSRT(pose);
         while(edge.canTouchFollowers())edge.advanceCycle(1000000);
         scene.advanceChase(1,walls);assert(scene.m_followerCars[1]);
-        edge.advanceCycle(ChaseEnemy::getCycleSettings().ascendMilliseconds*1000);
+        edge.advanceCycle(ChaseEnemy::getCycleSettings().burrowMilliseconds*1000);
         scene.advanceChase(1,walls);assert(scene.m_followerCars[1]);
     }
     std::cout<<"Chase ranged attacks passed: cooldown, nearest victim, walls, narrow pocket, reset and inactive phases.\n";
@@ -473,7 +474,7 @@ void landingWarning() {
                 0,settings.chaseSeconds.size()-1)(expected)],1,86400)*1000000;
         const uint64_t hiddenDuration=std::uniform_int_distribution<uint64_t>(
             settings.hiddenMinMilliseconds*1000,settings.hiddenMaxMilliseconds*1000)(expected);
-        const uint64_t beforeWarning=chaseDuration+settings.ascendMilliseconds*1000+
+        const uint64_t beforeWarning=chaseDuration+settings.burrowMilliseconds*1000+
             hiddenDuration-3000000;
         ChaseEnemy chase(nullptr,seed);chase.init();chase.setRespawnPositions(marks);
         assert(!chase.hasLandingWarning() && !chase.isLandingWarningVisible());
@@ -488,7 +489,7 @@ void landingWarning() {
         }));
         chase.advanceCycle(0);
         assert(chase.isLandingWarningVisible());
-        // 予告後に出現候補位置が変わっても、今回の落下先は変更しない。
+        // 予告後に出現候補位置が変わっても、今回の出現位置は変更しない。
         chase.setRespawnPositions({{900,0,900}});
         for(int halfSecond=0;halfSecond<6;++halfSecond) {
             const bool visible=halfSecond%2==0;
@@ -498,9 +499,9 @@ void landingWarning() {
             chase.advanceCycle(1);
             assert(chase.isLandingWarningVisible()!=visible);
         }
-        assert(chase.getPhase()==Phase::Descending && chase.hasLandingWarning());
+        assert(chase.getPhase()==Phase::Emerging && chase.hasLandingWarning());
         assert(chase.getSRT().pos.x==announced.x && chase.getSRT().pos.z==announced.z);
-        const auto descent=settings.descendMilliseconds*1000;
+        const auto descent=settings.emergeMilliseconds*1000;
         chase.advanceCycle(descent-1);
         assert(chase.hasLandingWarning() && !chase.canTouchFollowers());
         chase.advanceCycle(1);
@@ -543,29 +544,29 @@ void appearanceCycle() {
         const auto duration=std::find(settings.chaseSeconds.begin(),settings.chaseSeconds.end(),chaseSeconds);
         assert(duration!=settings.chaseSeconds.end());
         seenDuration[duration-settings.chaseSeconds.begin()]=true;
-        assert(chase.getPhase()==Phase::Ascending && !chase.canTouchFollowers() && chase.isVisible());
+        assert(chase.getPhase()==Phase::Burrowing && !chase.canTouchFollowers() && chase.isVisible());
         assert(!chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
         const auto pose=chase.getSRT();
         chase.chasePlayer(16667,transformBSphere({{},11.1733f},pose),{{500,0,500},11},{});
         assert(chase.getSRT().pos.x==pose.pos.x && chase.getSRT().pos.z==pose.pos.z);
-        const auto rise=settings.ascendMilliseconds*1000;
+        const auto rise=settings.burrowMilliseconds*1000;
         chase.advanceCycle(rise/2);
-        const float risingHeight=chase.groundOffset();assert(risingHeight>0 && risingHeight<settings.flightHeight);
-        chase.advanceCycle(0);assert(chase.groundOffset()==risingHeight);
-        chase.advanceCycle(rise-rise/2-1);assert(chase.groundOffset()>risingHeight && chase.isVisible());
+        const float offset=chase.groundOffset();assert(offset<0 && offset>-settings.burrowDepth*chase.getSRT().scale.y);
+        chase.advanceCycle(0);assert(chase.groundOffset()==offset);
+        chase.advanceCycle(rise-rise/2-1);assert(chase.groundOffset()<offset && chase.isVisible());
         chase.advanceCycle(1);assert(chase.getPhase()==Phase::Hidden && !chase.isVisible() && !chase.canTouchFollowers());
         chase.advanceCycle(4999999);assert(chase.getPhase()==Phase::Hidden);
         uint64_t waiting=4999999;
         while(chase.getPhase()==Phase::Hidden && waiting<10099999){chase.advanceCycle(100000);waiting+=100000;}
-        assert(chase.getPhase()==Phase::Descending && waiting>=5000000 && waiting<10100000);
+        assert(chase.getPhase()==Phase::Emerging && waiting>=5000000 && waiting<10100000);
         assert(chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
-        assert(chase.isVisible() && !chase.canTouchFollowers() && chase.groundOffset()>0);
+        assert(chase.isVisible() && !chase.canTouchFollowers() && chase.groundOffset()<0);
         bool matched=false;
         for(size_t i=0;i<marks.size();++i)if(chase.getSRT().pos.x==marks[i].x && chase.getSRT().pos.z==marks[i].z){seenSpawn[i]=true;matched=true;}
         assert(matched);
         float previous=chase.groundOffset();
-        for(int i=0;i<1000 && chase.getPhase()==Phase::Descending;++i){
-            chase.advanceCycle(1000);assert(chase.groundOffset()<=previous);previous=chase.groundOffset();
+        for(int i=0;i<1000 && chase.getPhase()==Phase::Emerging;++i){
+            chase.advanceCycle(1000);assert(chase.groundOffset()>=previous);previous=chase.groundOffset();
         }
         assert(chase.getPhase()==Phase::Chasing && chase.canTouchFollowers() && chase.groundOffset()==0);
         assert(!chase.isAppearanceLightDim(CHASE_APPEARANCE_BLINK_INTERVAL_US));
@@ -589,7 +590,7 @@ void appearanceCycle() {
     for(auto& car:scene.m_followerCars){auto srt=car->getSRT();srt.pos={100,0,0};car->setSRT(srt);}
     while(enemy.canTouchFollowers())enemy.advanceCycle(1000000);
     assert(!scene.removeFollowerTouchingChaseEnemy(0,{{-80,0,0},4},{{80,0,0},4},{}));
-    scene.advanceChase(settings.ascendMilliseconds*1000,{});
+    scene.advanceChase(settings.burrowMilliseconds*1000,{});
     assert(enemy.getPhase()==Phase::Hidden && scene.getLivingFollowerCount()==20);
     for(int i=0;i<120 && enemy.getPhase()!=Phase::Chasing;++i)scene.advanceChase(100000,{});
     assert(enemy.getPhase()==Phase::Chasing && scene.getLivingFollowerCount()==20);
@@ -617,7 +618,7 @@ void walking() {
     assert(moving.walkGait().swing()==0);
     moving.init();
     assert(moving.walkGait().swing()==0);
-    std::cout<<"Mole chase walking passed: movement, stop, independent enemies, flight and reset.\n";
+    std::cout<<"Mole chase walking passed: movement, stop, independent enemies, digging and reset.\n";
 }
 
 int main() {

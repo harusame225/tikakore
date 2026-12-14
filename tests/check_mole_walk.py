@@ -117,6 +117,13 @@ int main(){
         for(int i=0;i<fps;++i)sampled.advance(1000000/fps,STRIDE_LENGTH*2.25f/fps);
         assert(near(sampled.swing(),whole.swing()));
     }
+    Gait digging;
+    digging.dig(0.25f);
+    assert(limbPose(1,digging).yaw < 0 && limbPose(2,digging).yaw < 0);
+    digging.dig(0.5f);
+    assert(limbPose(1,digging).pitch < limbPose(2,digging).pitch);
+    digging.reset();
+    assert(limbPose(1,digging).yaw == 0);
     Gait other;
     gait.advance(1000000,STRIDE_LENGTH/4);
     assert(other.swing()==0 && gait.swing()>0.99f);
