@@ -123,6 +123,7 @@ checks = r'''
 #include <limits>
 #include <string>
 #include "gameobject/InsectDraw.h"
+#include "gameobject/LocustDraw.h"
 #include "system/FrogWalk.h"
 using namespace InsectWalk;
 bool near(float a,float b) {return std::abs(a-b)<0.00005f;}
@@ -254,7 +255,7 @@ void integrationChecks() {
     scene.m_followerCarStates[5].attachedBreakableWallSlot=0;
     scene.m_followerCars[6]->pose.pos.y=2; // 地面より上を落下中。
     scene.m_enemies={std::make_shared<Actor>(),std::make_shared<Actor>(),std::make_shared<Actor>()};
-    scene.m_enemies[1]->model="car000.x";
+    scene.m_enemies[1]->model="wander_locust.obj";
     scene.m_enemies[2]->model="breath_frog.obj";
     scene.m_bossEnemyHealth={30,30,30};
     scene.updateInsectAnimations(16667);
@@ -265,7 +266,7 @@ void integrationChecks() {
     }
     assert(scene.m_followerCars[0]->gait.weight()>.99f);
     for(int i=1;i<7;++i)assert(scene.m_followerCars[i]->gait.weight()==0);
-    assert(scene.m_enemies[0]->gait.weight()>.99f && scene.m_enemies[1]->gait.weight()==0);
+    assert(scene.m_enemies[0]->gait.weight()>.99f && scene.m_enemies[1]->gait.weight()>.99f);
     assert(scene.m_enemies[2]->gait.weight()>.99f);
     const float frogPhase=scene.m_enemies[2]->gait.phase();
     for(int frame=0;frame<90;++frame)scene.updateInsectAnimations(16667);
@@ -282,13 +283,43 @@ void integrationChecks() {
 }
 int main() {
     integrationChecks();
+    const auto locust = [](const Gait& walk, float phase) {
+        std::array<SRT,11> parts{};
+        size_t i=0;
+        forEachLocustDrawPose(SRT{},walk,phase,[&](const char* id,const SRT& p) {
+            assert(i<parts.size() && std::string(id)==Locust::PARTS[i].meshId);
+            parts[i++]=p;
+        });
+        assert(i==parts.size());
+        for(size_t hip:{3u,8u}) {
+            const auto& a=Locust::PARTS[hip];
+            const auto& b=Locust::PARTS[hip+1];
+            auto knee=Vector3::Transform({b.x-a.x,b.y-a.y,b.z-a.z},parts[hip].GetMatrix());
+            const auto& shin=parts[hip+1].pos;
+            assert(near(knee.x,shin.x) && near(knee.y,shin.y) && near(knee.z,shin.z));
+        }
+        return parts;
+    };
+    Gait walk;
+    walk.advance(1000000,LOCUST_STRIDE*.25f,LOCUST_STRIDE);
+    auto firstStep=locust(walk,0);
+    assert(firstStep[1].rot.z<0 && firstStep[3].rot.z<0 && firstStep[7].rot.z>0);
+    assert(near(firstStep[2].rot.z,0) && near(firstStep[6].rot.z,0));
+    walk.advance(1000000,LOCUST_STRIDE*.5f,LOCUST_STRIDE);
+    auto nextStep=locust(walk,0);
+    assert(nextStep[2].rot.z<0 && nextStep[6].rot.z>0 && nextStep[8].rot.z>0);
+    auto kick=locust({},.16f), glide=locust({},.5f), land=locust({},.82f);
+    assert(kick[0].rot.x>0 && kick[3].rot.x-kick[4].rot.x>1.5f);
+    assert(glide[5].rot.y<0 && glide[10].rot.y>0 && land[0].rot.x<0);
+    for(auto& part:locust({},1))assert(near(part.rot.x,0) && near(part.rot.y,0));
+
 ''')
 
 with tempfile.TemporaryDirectory(prefix="insect-walk-") as temp:
     directory = Path(temp)
     (directory / "system").mkdir()
     (directory / "gameobject").mkdir()
-    for name in ("system/InsectWalk.h", "system/InsectModelParts.h", "gameobject/InsectDraw.h", "system/FrogWalk.h", "system/FrogModelParts.h"):
+    for name in ("system/InsectWalk.h", "system/InsectModelParts.h", "gameobject/InsectDraw.h", "system/FrogWalk.h", "system/FrogModelParts.h", "gameobject/LocustDraw.h"):
         (directory / name).write_bytes((root / name).read_bytes())
     (directory / "system/transform.h").write_text(engine)
     cpp, exe = directory / "check.cpp", directory / "check"

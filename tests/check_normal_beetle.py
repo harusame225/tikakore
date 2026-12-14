@@ -47,7 +47,7 @@ assert '"assets/model/normal_beetle.obj"' in scene
 assert 'visit(m_enemies[i]->meshId(), pose)' in scene
 assert 'setDefeatedEnemyMeshId(m_enemies[bossIndex]->meshId())' in scene
 assert 'return "normal_beetle.obj"' in (root / "gameobject/enemy.h").read_text(encoding="utf-8-sig")
-assert 'return "car000.x"' in (root / "gameobject/WanderEnemy.h").read_text(encoding="utf-8-sig")
+assert 'return "wander_locust.obj"' in (root / "gameobject/WanderEnemy.h").read_text(encoding="utf-8-sig")
 for line in (assets / "normal_beetle.mtl").read_text().splitlines():
     if line.startswith("map_Kd "):
         texture = assets / line.split()[1]
