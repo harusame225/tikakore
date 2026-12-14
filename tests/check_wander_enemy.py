@@ -174,12 +174,14 @@ void jumpEdges() {
         for(int i=0;i<800 && w.getSRT().pos.x<149.9f;++i) {
             tick(w,walls);
             if(w.isAirborne()) {
+                assert(w.jumpPhase()>0 && w.jumpPhase()<1);
                 jumped=true;peak=std::max(peak,w.groundOffset());
                 const auto before=w.getSRT();const float y=w.groundOffset();
                 tick(w,walls,nullptr,0);assert(near(length(w.getSRT().pos-before.pos),0) && near(y,w.groundOffset()));
                 assert(w.updateFollowerAttack(2000000,w.getSRT().pos,{{0,{w.getSRT().pos,1}}},{})==-1);
             }
         }
+        assert(w.jumpPhase()==0);
         assert(jumped && peak>height && w.getSRT().pos.x>149.9f && !w.isAirborne());
         spawn(w,{{-150,0,0},{150,0,0}});
         for(int i=0;i<800 && !w.isAirborne();++i) tick(w,walls);

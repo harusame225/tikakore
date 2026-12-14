@@ -10,6 +10,7 @@ inline constexpr float TAU = 6.28318530718f;
 // 拡大前のモデル単位。1周期に進む距離と、遊脚の持ち上げ量。
 inline constexpr float ANT_STRIDE = 6.0f;
 inline constexpr float BEETLE_STRIDE = 4.0f;
+inline constexpr float LOCUST_STRIDE = 3.6f;
 inline constexpr float FOOT_LIFT = 0.65f;
 inline constexpr float MAX_CYCLES_PER_SECOND = 6.0f;
 

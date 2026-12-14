@@ -5,7 +5,7 @@
 class WanderEnemy final : public enemy
 {
 public:
-    const char* meshId() const override { return "car000.x"; }
+    const char* meshId() const override { return "wander_locust.obj"; }
     int contactDamage() const override;
     explicit WanderEnemy(IScene* scene) : enemy(scene) {}
     static const std::vector<std::vector<Vector3>>& getPatrolRoutes(int floor);
@@ -21,6 +21,7 @@ public:
     float movementDistance(uint64_t delta) const override;
     float groundOffset() const override { return m_jumpOffset; }
     bool isAirborne() const override { return m_jumping; }
+    float jumpPhase() const;
     bool consumeJumpStart(Vector3& takeoffPosition) override;
     Vector3 safeGroundPosition() const override;
     void onDefeated() override;

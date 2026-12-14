@@ -212,6 +212,11 @@ Vector3 WanderEnemy::safeGroundPosition() const
         ? m_jumpStart : m_jumpEnd;
 }
 
+float WanderEnemy::jumpPhase() const
+{
+    return m_jumping ? static_cast<float>(m_jumpElapsed / std::max(WANDER_JUMP_SECONDS, 0.01f)) : 0.0f;
+}
+
 bool WanderEnemy::consumeJumpStart(Vector3& takeoffPosition)
 {
     if (!m_jumpStartPending) return false;

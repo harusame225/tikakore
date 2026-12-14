@@ -36,6 +36,9 @@
     <ClInclude Include="gameobject\FrogDraw.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="gameobject\LocustDraw.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="system\FrogWalk.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
