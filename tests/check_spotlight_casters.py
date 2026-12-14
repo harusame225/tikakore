@@ -161,7 +161,7 @@ struct WallScene {
 '''
 
 models_start = source.index("\tstruct StageModel")
-models_end = source.index("\n\tstd::array<Load3DInfo", models_start)
+models_end = source.index("\n\tstd::array g_loadmodel", models_start)
 actual = source[models_start:models_end] + "\n" + "\n".join(block(marker) for marker in (
     "void drawStageModel(", "void drawRockWall(",
     "void WallScene::drawStageWalls(", "void WallScene::drawStagePuzzles("))
