@@ -317,7 +317,7 @@ namespace {
 
 	const StageModel TEXTURED_WALL_MODEL{ "floor-textured-wall.obj", { 0, 0, 0 }, { 1, 1, 1 } };
 
-	std::array<Load3DInfo, 15> g_loadmodel =
+	std::array g_loadmodel =
 	{
 			Load3DInfo("normal_beetle.obj", "assets/model/normal_beetle.obj", "assets/model/"),
 			Load3DInfo(
