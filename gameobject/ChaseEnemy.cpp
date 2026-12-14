@@ -27,9 +27,9 @@ namespace
         { 20, 25, 30 }, // chaseSeconds: 出現ごとに選ぶ追跡時間（秒）
         5000,          // hiddenMinMilliseconds: 消えてから再出現までの最短待機（ミリ秒）
         10000,         // hiddenMaxMilliseconds: 最長待機（ミリ秒）
-        800,           // ascendMilliseconds: 飛び去る時間（ミリ秒）
-        1000,          // descendMilliseconds: 落下する時間（ミリ秒）
-        400.0f         // flightHeight: 飛び去る高さ・落下開始の高さ（地面から）
+        800,           // burrowMilliseconds: 潜る時間（ミリ秒）
+        1000,          // emergeMilliseconds: 掘り出る時間（ミリ秒）
+        11.0f          // burrowDepth: モデル単位。頭頂まで約9.51
     };
 
     uint64_t millisecondsToMicroseconds(uint64_t milliseconds)
@@ -74,7 +74,7 @@ void ChaseEnemy::enterPhase(Phase phase)
 {
     const auto& settings = getCycleSettings();
     m_phase = phase;
-    // 上昇・再出現をまたいで攻撃の待ち時間を持ち越さない。
+    // 潜行・再出現をまたいで攻撃の待ち時間を持ち越さない。
     updateFollowerAttack(0, {}, {}, {});
     m_phaseElapsedMicroseconds = 0;
     m_chaseRoute.reset();
@@ -85,27 +85,27 @@ void ChaseEnemy::enterPhase(Phase phase)
     case Phase::Chasing:
         m_hasLandingWarning = false;
         m_landingWarningElapsedMicroseconds = 0;
-        m_flightOffset = 0.0f;
+        m_groundOffset = 0.0f;
         m_phaseDurationMicroseconds = std::clamp<uint64_t>(settings.chaseSeconds[
             std::uniform_int_distribution<size_t>(0, settings.chaseSeconds.size() - 1)(m_random)], 1, 86400) * 1000000;
         break;
-    case Phase::Ascending:
-        m_flightOffset = 0.0f;
-        m_phaseDurationMicroseconds = millisecondsToMicroseconds(settings.ascendMilliseconds);
+    case Phase::Burrowing:
+        m_groundOffset = 0.0f;
+        m_phaseDurationMicroseconds = millisecondsToMicroseconds(settings.burrowMilliseconds);
         break;
     case Phase::Hidden:
-        m_flightOffset = 0.0f;
+        m_groundOffset = 0.0f;
         m_phaseDurationMicroseconds = std::uniform_int_distribution<uint64_t>(
             millisecondsToMicroseconds(std::min(settings.hiddenMinMilliseconds, settings.hiddenMaxMilliseconds)),
             millisecondsToMicroseconds(std::max(settings.hiddenMinMilliseconds, settings.hiddenMaxMilliseconds)))(m_random);
         if (m_phaseDurationMicroseconds <= LANDING_WARNING_LEAD_MICROSECONDS)
             beginLandingWarning();
         break;
-    case Phase::Descending:
+    case Phase::Emerging:
         m_appearanceElapsedMicroseconds = 0;
         m_srt.pos = m_landingWarningPosition;
-        m_flightOffset = std::max(settings.flightHeight, 0.0f);
-        m_phaseDurationMicroseconds = millisecondsToMicroseconds(settings.descendMilliseconds);
+        m_groundOffset = -settings.burrowDepth * m_srt.scale.y;
+        m_phaseDurationMicroseconds = millisecondsToMicroseconds(settings.emergeMilliseconds);
         break;
     }
 }
@@ -134,17 +134,21 @@ void ChaseEnemy::advanceCycle(uint64_t deltaMicroseconds)
             beginLandingWarning();
         const float progress = static_cast<float>(m_phaseElapsedMicroseconds) /
             static_cast<float>(m_phaseDurationMicroseconds);
-        const float height = std::max(getCycleSettings().flightHeight, 0.0f);
-        if (m_phase == Phase::Ascending) m_flightOffset = height * progress * progress;
-        if (m_phase == Phase::Descending) m_flightOffset = height * (1.0f - progress * progress);
+        if (isDigging())
+        {
+            // 地表付近でゆっくり動かし、前足が土をかく時間を確保する。
+            const float t = m_phase == Phase::Burrowing ? progress : 1.0f - progress;
+            m_groundOffset = -getCycleSettings().burrowDepth * m_srt.scale.y * t * t * t;
+            m_walkGait.dig(progress);
+        }
         if (m_phaseElapsedMicroseconds == m_phaseDurationMicroseconds)
         {
             switch (m_phase)
             {
-            case Phase::Chasing: enterPhase(Phase::Ascending); break;
-            case Phase::Ascending: enterPhase(Phase::Hidden); break;
-            case Phase::Hidden: enterPhase(Phase::Descending); break;
-            case Phase::Descending: enterPhase(Phase::Chasing); break;
+            case Phase::Chasing: enterPhase(Phase::Burrowing); break;
+            case Phase::Burrowing: enterPhase(Phase::Hidden); break;
+            case Phase::Hidden: enterPhase(Phase::Emerging); break;
+            case Phase::Emerging: enterPhase(Phase::Chasing); break;
             }
         }
     }
@@ -181,6 +185,13 @@ void ChaseEnemy::init()
     m_appearanceElapsedMicroseconds = 0;
     m_landingWarningPosition = Vector3(0.0f, 0.0f, 0.0f);
     enterPhase(Phase::Chasing);
+}
+
+void ChaseEnemy::emergeAtSpawn()
+{
+    m_landingWarningPosition = m_srt.pos;
+    enterPhase(Phase::Emerging);
+    m_srt.pos.y += groundOffset();
 }
 
 void ChaseEnemy::update(uint64_t delta)

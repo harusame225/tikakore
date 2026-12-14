@@ -13,6 +13,7 @@ void forEachMoleDrawPose(const SRT& root, const MoleWalk::Gait& gait, Visit&& vi
         const auto limb = MoleWalk::limbPose(i, gait);
         SRT pose = root;
         pose.rot.x += limb.pitch;
+        pose.rot.y += limb.yaw;
         const float x = part.x * root.scale.x, z = part.z * root.scale.z;
         pose.pos = root.pos + Vector3(x * c + z * s,
             (part.y + limb.lift) * root.scale.y, -x * s + z * c);

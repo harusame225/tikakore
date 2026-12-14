@@ -1,0 +1,27 @@
+newmtl Tunnel
+Ka .038 .018 .009
+Kd .038 .018 .009
+Ks 0 0 0
+d 1
+illum 1
+
+newmtl Clay
+Ka .23 .105 .047
+Kd .23 .105 .047
+Ks 0 0 0
+d 1
+illum 1
+
+newmtl Loam
+Ka .155 .066 .026
+Kd .155 .066 .026
+Ks 0 0 0
+d 1
+illum 1
+
+newmtl Clod
+Ka .31 .158 .075
+Kd .31 .158 .075
+Ks 0 0 0
+d 1
+illum 1

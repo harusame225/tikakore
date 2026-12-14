@@ -86,6 +86,17 @@ int main()
     pool.emitTrail(&player, {}, {10, 0, 0}, 10, Dust::PLAYER, 40000);
     assert(count(pool) == 0);
 
+    Dust::Pool digging;
+    digging.emitDig({0, 10, 0}, 30, 0, 0, 0);
+    assert(count(digging) == 0);
+    digging.emitDig({0, 10, 0}, 30, 0, 0, 4);
+    digging.emitDig({0, 10, 0}, 30, 0, 4, 8);
+    assert(count(digging) == 8);
+    assert(digging.particles()[0].velocity.x < 0 && digging.particles()[4].velocity.x > 0);
+    assert(digging.particles()[0].position.y > 10);
+    digging.update(900000);
+    assert(count(digging) == 0);
+
     Dust::Pool small, large;
     small.emitTrail(&player, {}, {10, 0, 0}, 10, Dust::PLAYER, 100000);
     large.emitTrail(&mole, {}, {10, 0, 0}, 10, Dust::MOLE, 100000);

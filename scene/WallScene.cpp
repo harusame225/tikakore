@@ -330,7 +330,8 @@ namespace {
 				"assets/model/follower_ant.obj",	// 車と全長を揃えた黄色いアリ
 				"assets/model/"),					// テクスチャのパス
 
-			Load3DInfo("chase_mole_body.obj", "assets/model/chase_mole_body.obj", "assets/model/"),
+			Load3DInfo("mole_burrow.obj", "assets/model/mole_burrow.obj", "assets/model/"),
+            Load3DInfo("chase_mole_body.obj", "assets/model/chase_mole_body.obj", "assets/model/"),
 			Load3DInfo("chase_mole_fore_l.obj", "assets/model/chase_mole_fore_l.obj", "assets/model/"),
 			Load3DInfo("chase_mole_fore_r.obj", "assets/model/chase_mole_fore_r.obj", "assets/model/"),
 			Load3DInfo("chase_mole_hind_l.obj", "assets/model/chase_mole_hind_l.obj", "assets/model/"),
@@ -1550,14 +1551,20 @@ void WallScene::update(uint64_t deltatime)
     // 被水したフレームより後のゲーム時間だけを数える。ポーズ中は進まない。
     advanceFollowerEscapeTimers(deltatime);
 
-	// ChaseEnemyは地上で追跡し、時間で上昇・非表示・再出現・落下を繰り返す。
+	// ChaseEnemyは地上で追跡し、時間で潜行・地中待機・出現を繰り返す。
 	// 通常敵が標的を読む前に接触車を消し、消えた標的への参照を残さない。
 	const auto chasePlayerSphere = getPlayerFootprint();
 	for (auto& chaseEnemy : m_chaseEnemies)
 	{
         chaseEnemy->advanceCycle(deltatime);
         SRT cycleSrt = chaseEnemy->getSRT();
-        cycleSrt.pos.y = m_field->GetHeight2(cycleSrt.pos) + chaseEnemy->groundOffset();
+        const float ground = m_field->GetHeight2(cycleSrt.pos);
+        cycleSrt.pos.y = ground + chaseEnemy->groundOffset();
+        if (chaseEnemy->isDigging())
+        {
+            m_dustParticles.EmitDig(Vector3(cycleSrt.pos.x, ground, cycleSrt.pos.z),
+                cycleSrt.scale.x * 9.0f, cycleSrt.rot.y, chaseEnemy->digTick(deltatime), chaseEnemy->digTick());
+        }
         chaseEnemy->setSRT(cycleSrt);
         // 再出現前後の地点を結んで接触判定しない。着地後の位置を移動の始点にする。
         if (!chaseEnemy->canTouchFollowers()) continue;
@@ -3654,6 +3661,32 @@ void WallScene::draw(uint64_t deltatime)
 		}
 	}
 
+    // 初期位置と再出現候補に低い土盛りを置く。見た目だけで通行は妨げない。
+    if (!m_chaseEnemies.empty())
+    {
+        ShaderManager::Get<CShader>("Shader3D")->SetGPU();
+        auto* mound = MeshManager::getRenderer<CStaticMeshRenderer>("mole_burrow.obj");
+        const auto drawBurrow = [&](Vector3 point)
+        {
+            SRT pose{};
+            pose.scale = m_chaseEnemies.front()->getSRT().scale;
+            pose.rot = Vector3(0.0f, std::sin(point.x + point.z * 0.7f) * 3.0f, 0.0f);
+            point.y = m_field->GetHeight2(point);
+            pose.pos = point;
+            Matrix4x4 world = pose.GetMatrix();
+            Renderer::SetWorldMatrix(&world);
+            mound->Draw();
+        };
+        const auto& marks = m_stageSettings.chaseRespawnPositions;
+        for (const auto& mark : marks) drawBurrow(mark);
+        for (const auto& start : m_stageSettings.chaseEnemies)
+        {
+            if (std::none_of(marks.begin(), marks.end(), [&](const Vector3& mark)
+                { return mark.x == start.x && mark.z == start.z; }))
+                drawBurrow(start);
+        }
+    }
+
 	// モグラの手足は、影と共通の関節姿勢で描く。
 	for (const auto& chaseEnemy : m_chaseEnemies)
 	{
@@ -5393,6 +5426,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 		chaseEnemy->setSRT(chaseSrt);
         chaseEnemy->setRespawnPositions(stageSettings.chaseRespawnPositions.empty()
             ? stageSettings.chaseEnemies : stageSettings.chaseRespawnPositions);
+		chaseEnemy->emergeAtSpawn();
 		m_chaseEnemies.push_back(std::move(chaseEnemy));
 	}
 
