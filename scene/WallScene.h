@@ -177,7 +177,7 @@ private:
 	void initializeStage4();
 	void initializeStage5();
 	void initializeStage6();
-	void initializeStage(std::unique_ptr<Stage> stage, bool chooseReflection = true);
+	void initializeStage(std::unique_ptr<Stage> stage, bool rerollTreasures = true);
 	void rebuildStageFloor();
     RaisedFloorArea getPressureSwitchSurface(size_t gateIndex) const;
     float getFollowerSupportHeight(const Vector3& position) const;
@@ -222,9 +222,9 @@ private:
 		&WallScene::initializeStage6
 	};
 	std::unique_ptr<Stage> m_stage;
-	// Stageは元の配置。描画・当たり判定・経路探索には反転済みの配置を使う。
+	// マップは常に元の向きで開始し、進行方向に合わせてカメラが回転する。
 	StageSettings m_stageSettings{};
-	StageReflection m_stageReflection{ StageReflection::Original };
+	static constexpr StageReflection m_stageReflection{ StageReflection::Original };
 	unsigned int m_treasureSeed{}; // ポーズからのやり直しでも入場時のお宝配置を再現する。
 	std::mt19937 m_stageRandom{ std::random_device{}() };
 	int m_stageNumber{ START_STAGE_NUMBER };
