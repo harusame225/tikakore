@@ -9,6 +9,9 @@ namespace
 	// 画面幅の約0.3%を上限に、0.18秒で減衰する被ダメージ演出。
 	constexpr uint64_t DAMAGE_SHAKE_DURATION_MICROSECONDS = 180000;
 	constexpr float DAMAGE_SHAKE_CLIP_AMPLITUDE = 0.050f;
+	// true にすると、三人称・見下ろしの両方で通路に合わせた自動回転を再開する。
+	constexpr bool ENABLE_CORRIDOR_AUTO_ROTATION = false;
+
 	// 通常視点と見下ろし視点の高さ・角度・ホイール感度はここで調整する。
 	// 見下ろし角度は90度に近いほど真上、数値を下げるほど斜めになる。
 
@@ -247,7 +250,7 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 		m_outsideSeconds = 0.0f;
 		m_followDistanceFraction = 1.0f;
 	}
-	else
+	else if (ENABLE_CORRIDOR_AUTO_ROTATION)
 	{
 		updateFollowHeading(playerPosition, seconds, walls);
 	}
