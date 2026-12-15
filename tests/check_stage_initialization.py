@@ -149,10 +149,12 @@ class field : public gameobject {
 public:
     using gameobject::gameobject;
     std::vector<uint8_t> sealedFloor;
+    int maskUpdates{};
     void setsize(float, float) {}
     void setRaisedFloorAreas(std::span<const RaisedFloorArea>) {}
     float GetHeight2(Vector3) const { return 0; }
     bool setSealedFloorMask(std::span<const uint8_t> texels, uint32_t width, uint32_t height) {
+        ++maskUpdates;
         assert(texels.empty() || texels.size() == static_cast<size_t>(width) * height);
         sealedFloor.assign(texels.begin(), texels.end());
         return true;
@@ -271,7 +273,8 @@ COLLECTIBLE_TIMER_UPDATE
     void initializeStage3();
     void initializeStage4();
     void initializeStage(std::unique_ptr<Stage>, bool rerollTreasures=true);
-    void rebuildStageFloor();
+    void rebuildStageFloor(bool refreshGrass=true);
+    void stepBridgeFollowers(float frameScale=1.0f);
     RaisedFloorArea getPressureSwitchSurface(size_t) const;
     float getFollowerSupportHeight(const Vector3&) const;
     void updatePressureGates();
@@ -1562,7 +1565,64 @@ void checkTreasureGroups(int floor, const std::vector<Vector3>& spots) {
     assert(orders.size()==(floor==4?120:24));
 }
 
+void checkBridgeCompletionReturn() {
+    for (int floor : {0, 4, 5})
+      for (int puzzleIndex=0;puzzleIndex<(floor==0 ? 2 : 3);++puzzleIndex) {
+        WallScene scene;
+        assert(scene.startStage(floor));
+        scene.m_carLocalSphere={{},10.0f};
+        scene.drawStageGrass();
+        const int grassBuilds=GrassBatch::builds;
+        const auto bridge=scene.m_stageSettings.bridgePuzzles[puzzleIndex];
+        const int total=int(bridge.bridgeTiles.size())*bridge.boardsPerTile;
+        scene.m_bridgeDeliveredBoards[puzzleIndex]=total-3;
+        scene.m_bridgeReservedBoards[puzzleIndex]=3;
+        scene.rebuildStageFloor(false);
+        for (size_t i=0;i<4;++i) {
+            auto pose=scene.m_followerCars[i]->getSRT();
+            pose.pos=bridge.deliveryPosition;
+            scene.m_followerCars[i]->setSRT(pose);
+            auto& state=scene.m_followerCarStates[i];
+            state.isWaitingForRecall=false;
+            if(i<3) state.carryingBoardPuzzleIndex=puzzleIndex;
+            else state.returningBoardPuzzleIndex=puzzleIndex;
+        }
+        const int updates=scene.m_field->maskUpdates;
+        scene.stepBridgeFollowers();
+        assert(scene.m_bridgeDeliveredBoards[puzzleIndex]==total && scene.m_bridgeReservedBoards[puzzleIndex]==0);
+        assert(scene.m_field->maskUpdates==updates+1);
+        scene.drawStageGrass();
+        assert(GrassBatch::builds==grassBuilds);
+        for(size_t i=0;i<4;++i) {
+            const auto& state=scene.m_followerCarStates[i];
+            assert(state.carryingBoardPuzzleIndex==-1 && state.returningBoardPuzzleIndex==puzzleIndex);
+            assert(!state.isWaitingForRecall);
+        }
+        bool arrived=false;
+        for(int frame=0;frame<10000;++frame) {
+            scene.stepBridgeFollowers();
+            arrived=true;
+            for(size_t i=0;i<4;++i) {
+                assert(scene.m_followerCars[i]);
+                arrived &= scene.m_followerCarStates[i].isWaitingForRecall;
+            }
+            if(arrived) break;
+        }
+        assert(arrived);
+        for(size_t i=0;i<4;++i) {
+            assert(scene.m_followerCarStates[i].returningBoardPuzzleIndex==-1);
+            assert(lengthXZ(scene.m_followerCars[i]->getSRT().pos-bridge.boardPilePosition)<=10.01f);
+        }
+        scene.stepBridgeFollowers();
+        assert(scene.m_field->maskUpdates==updates+1);
+        scene.drawStageGrass();
+        assert(GrassBatch::builds==grassBuilds);
+    }
+    std::cout<<"Bridge completion passed: grouped floor update, cached grass, final carrier and returning workers return to their pile on stages 0, 4 and 5.\n";
+}
+
 int main() {
+    checkBridgeCompletionReturn();
     checkTreasureGroups(2,Stage2().getSettings().collectibles);
     checkTreasureGroups(3,Stage3().getSettings().collectibles);
     checkTreasureGroups(4,Stage4().getSettings().collectibles);
@@ -2068,6 +2128,25 @@ std::vector<TransportNavigation::Wall> WallScene::transportWallsForTest() const 
     update.index("std::vector<TransportNavigation::Wall> transportWalls;"):
     update.index("m_collectibleTransportRoutes.resize(m_collectibleItems.size());")
 ] + "\nreturn transportWalls;\n}\n"
+methods += r'''
+void WallScene::stepBridgeFollowers(float frameScale) {
+    auto walldatas=getActiveWalls();
+    const auto transportWalls=transportWallsForTest();
+    const auto enemyNavigationWalls=transportWalls;
+    const auto& followerSettings=FollowerCar::getSettings();
+    bool bridgeFloorChanged=false;
+    m_boardRoutes.resize(m_followerCars.size());
+    for(size_t followerIndex=0;followerIndex<m_followerCars.size();++followerIndex) {
+        auto& follower=m_followerCars[followerIndex];
+        if(!follower) continue;
+        auto& followerState=m_followerCarStates[followerIndex];
+        auto followerSrt=follower->getSRT();
+        const auto followerSphere=transformBSphere(m_carLocalSphere,followerSrt);
+''' + block(update, 'if (followerState.carryingBoardPuzzleIndex >= 0 ||') + r'''
+    }
+''' + next(line for line in update.splitlines() if 'if (bridgeFloorChanged)' in line) + r'''
+}
+'''
 methods += r'''
 void WallScene::connectWaitingFollowers(std::vector<WallData>& walldatas,
     const std::vector<TransportNavigation::Wall>& enemyNavigationWalls) {
