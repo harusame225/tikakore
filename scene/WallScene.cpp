@@ -3162,8 +3162,16 @@ GM31::GE::Collision::BoundingSphere WallScene::getPlayerFootprint() const
 
 bool WallScene::isStageExitUnlocked() const
 {
-	return m_totalCollectibleItemCount > 0 &&
-		getDeliveredItemCount() >= m_totalCollectibleItemCount;
+	// 撃破した敵の回収は任意。お宝のないテストステージでは出口を開かない。
+	bool hasTreasure = false;
+	for (const auto& item : m_collectibleItems)
+	{
+		if (!item || item->getVisualType() == CollectibleItem::VisualType::DefeatedEnemy)
+			continue;
+		hasTreasure = true;
+		if (!item->isDelivered()) return false;
+	}
+	return hasTreasure;
 }
 
 bool WallScene::isPlayerTouchingStageExit() const
