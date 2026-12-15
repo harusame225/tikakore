@@ -44,7 +44,7 @@ reset_total = re.search(r"m_totalCollectibleItemCount = m_collectibleItems\.size
 progress_methods = block(scene, "size_t WallScene::getDeliveredItemCount()")
 progress_methods += "\n" + block(scene, "bool WallScene::tryFinishGame(")
 progress_methods += "\n" + block(scene, "size_t WallScene::getLivingFollowerCount()")
-for marker in ("bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(",
+for marker in ("std::pair<size_t, size_t> WallScene::treasureProgress()", "bool WallScene::isStageExitUnlocked()", "bool WallScene::isPlayerTouchingStageExit()", "bool WallScene::startStage(",
                "void WallScene::onEnter()", "void WallScene::startFloorIntroAndTimer()", "void WallScene::finishGame(",
                "void WallScene::respondToStageExitConfirmation(", "bool WallScene::updatePauseMenu()", "void WallScene::restartCurrentStage()"):
     progress_methods += "\n" + block(scene, marker)
@@ -211,6 +211,7 @@ DECLARATIONS
     HumanActor m_playerModel;
     GM31::GE::Collision::BoundingCapsule getPlayerCollisionCapsule(const Vector3&, float) const;
     Sphere getPlayerFootprint() const;
+    std::pair<size_t, size_t> treasureProgress() const;
     bool isStageExitUnlocked() const;
     bool isPlayerTouchingStageExit() const;
     bool startStage(int stageNumber, bool carryFollowers = false);
@@ -788,6 +789,8 @@ int main() {
             for(size_t i=0;i<itemCounts[floor-1];++i) {
                 auto& cargo=*nextStage.m_collectibleItems[i];attachMinimum(cargo);nextStage.deliver(cargo,{-100,0,0});
             }
+            const auto treasures = nextStage.treasureProgress();
+            assert(treasures.first == itemCounts[floor-1] && treasures.second == treasures.first);
             assert(nextStage.isStageExitUnlocked()); // 敵が生きていても出口は開く。
             for(size_t i=0;i<enemyCounts[floor-1];++i) {
                 nextStage.m_enemies[i].reset();nextStage.addCargo(enemyRequired);
@@ -797,6 +800,7 @@ int main() {
             living=std::min(static_cast<size_t>(WallScene::FOLLOWER_CAR_MAX_COUNT),
                 living+itemCounts[floor-1]*normalRequired+enemyCounts[floor-1]*enemyRequired);
             addedTotal+=living-livingBeforeDeliveries;
+            assert(nextStage.treasureProgress() == treasures);
             assert(nextStage.getLivingFollowerCount()==living && nextStage.isStageExitUnlocked());
             assert(nextStage.m_totalFollowersAdded==addedTotal);
             assert(nextStage.m_gameTimer.getRemainingMilliseconds()==300000+
@@ -1094,7 +1098,7 @@ enemy_source = (root / "gameobject/enemy.cpp").read_text(encoding="utf-8-sig")
 enemy_required = re.search(r"(\d+),\s*// defeatedCollectibleRequiredFollowerCount:", enemy_source)[1]
 harness = harness.replace("ENEMY_REQUIRED", enemy_required)
 state_declarations = "\n".join(declaration(name) for name in
-    ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "REWARD_LAUNCH_DURATION_MICROSECONDS",
+    ("BREAKABLE_WALL_COUNT", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "s_selectedStage", "REWARD_LAUNCH_DURATION_MICROSECONDS",
      "m_stage", "m_stageSettings", "m_abyssTransportWalls", "m_bridgeDeliveredBoards", "m_bridgeReservedBoards",
      "m_pressureGateCounts", "m_boardRoutes", "m_stageReflection", "m_grassReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY", "m_pendingCameraWheelSteps", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_followerCars", "m_enemies",
      "m_throwingFollowerIndex", "m_heldFollowerPosition", "m_committedThrowAim",

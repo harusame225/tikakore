@@ -3160,18 +3160,24 @@ GM31::GE::Collision::BoundingSphere WallScene::getPlayerFootprint() const
 	return { (capsule.startpoint + capsule.endpoint) * 0.5f, capsule.radius };
 }
 
-bool WallScene::isStageExitUnlocked() const
+std::pair<size_t, size_t> WallScene::treasureProgress() const
 {
-	// 撃破した敵の回収は任意。お宝のないテストステージでは出口を開かない。
-	bool hasTreasure = false;
+	// 撃破した敵はリザルトと報酬だけに含める。
+	size_t delivered = 0, total = 0;
 	for (const auto& item : m_collectibleItems)
 	{
 		if (!item || item->getVisualType() == CollectibleItem::VisualType::DefeatedEnemy)
 			continue;
-		hasTreasure = true;
-		if (!item->isDelivered()) return false;
+		++total;
+		if (item->isDelivered()) ++delivered;
 	}
-	return hasTreasure;
+	return { delivered, total };
+}
+
+bool WallScene::isStageExitUnlocked() const
+{
+	const auto [delivered, total] = treasureProgress();
+	return total > 0 && delivered == total;
 }
 
 bool WallScene::isPlayerTouchingStageExit() const
@@ -4920,11 +4926,12 @@ void WallScene::drawCollectionProgress()
 {
 	if (!m_collectionProgressTextRenderer) return;
 	const TimerSettings& settings = Timer::getSettings();
+	const auto [delivered, total] = treasureProgress();
 	m_collectionProgressTextRenderer->DrawString(
 		"地下" + std::to_string(m_stageNumber) + "階  " +
-			std::to_string(getDeliveredItemCount()) + "/" +
-			std::to_string(m_totalCollectibleItemCount) +
-			(isStageExitUnlocked() ? "    青いサークルに向かう" : ""),
+			"お宝 " + std::to_string(delivered) + "/" +
+			std::to_string(total) +
+			(total > 0 && delivered == total ? "    青いサークルに向かう" : ""),
 		D2D1::RectF(settings.left, settings.top,
 			static_cast<float>(Application::GetWidth()) - settings.left,
 			static_cast<float>(Application::GetHeight()) - settings.top),
@@ -5134,11 +5141,18 @@ void WallScene::onExit()
     CInputManager::GetInstance().SetMouseLookEnabled(false);
 }
 
+void WallScene::selectStartStage(int number)
+{
+	if (number >= START_STAGE_NUMBER && number <= FINAL_STAGE_NUMBER)
+		s_selectedStage = number;
+}
+
 void WallScene::onEnter()
 {
 	applySceneLighting(false);
 	Renderer::SetClearColor(SCENE_LIGHTING_SETTINGS.backgroundColor);
-	startStage(START_STAGE_NUMBER);
+	startStage(s_selectedStage);
+	s_selectedStage = START_STAGE_NUMBER;
 }
 
 void WallScene::drawDebugUI()

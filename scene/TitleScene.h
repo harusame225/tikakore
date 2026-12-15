@@ -29,10 +29,13 @@ public:
 	void dispose() override;
 
 private:
-	enum class StartState { Idle, WaitingForDraw, Loading };
+	enum class StartState { Idle, Selecting, WaitingForDraw, Loading };
 	static constexpr std::size_t CROSSING_ROUTE_COUNT = 8;
 
 	void updateMouseMenu();
+	void updateStageSelect();
+	int m_stageCursor{};
+	int m_lastMouseX{}, m_lastMouseY{};
 	void updateCrossing(float seconds);
 	void updateCarrierGaits(uint64_t deltaMicroseconds);
 	void drawCrossing(float viewWidth, float viewHeight);
