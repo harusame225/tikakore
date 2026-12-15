@@ -162,6 +162,9 @@ struct ChaseEnemy : enemy {
     Attack attackSettings() const override { return {60.0f}; }
 };
 struct CollectibleItem : Object {
+    struct Treasure { float height, hitRadius, connectionRadius; };
+    const Treasure* settings{};
+    const Treasure* treasure() const { return settings; }
     enum class VisualType { Humanoid, DefeatedEnemy };
     VisualType visualType{};
     bool locked{}, delivered{}, full{};
@@ -455,6 +458,11 @@ int main() {
     click(scene, "収集アイテム/0/object/当たり判定");
     drawOverlays(scene);
     assert(Segment::draws.size() == 30 && spheres.size() == 1 && spheres[0].radius == 5);
+    const CollectibleItem::Treasure treasure{8.f, 7.f, 46.f};
+    scene.m_collectibleItems[0]->settings = &treasure;
+    drawOverlays(scene);
+    assert(spheres.size() == 1 && near(spheres[0].radius, 7.f));
+    assert(Segment::draws.size() == 30 && near(Segment::draws.front().from.x, 550.f + 46.f));
     scene.m_collectibleItems[0]->full = true;
     drawOverlays(scene);
     assert(Segment::draws.empty() && spheres.size() == 1);
@@ -542,7 +550,7 @@ settings = '\n'.join(block(header, 'struct ' + name) + ';' for name in
 methods = '\n'.join(block(scene, signature) for signature in (
     'int getBreakableWallSlot(', 'bool isActiveWall(', 'WallData makeWallData(', 'float wallTopY(', 'void drawRockWall(',
     'TransportNavigation::Wall wallFootprint(', 'float calculateExpandingRecallRadius(',
-    'const GM31::GE::Collision::BoundingSphere& getCollectibleLocalSphere(',
+    'GM31::GE::Collision::BoundingSphere getCollectibleLocalSphere(',
     'void drawGroundOutline(', 'void drawCollisionSphere(',
     'void WallScene::drawChaseLandingWarnings(',
     'void WallScene::drawDebugOverlays(', 'void WallScene::drawDebugOverlaySettings('))
