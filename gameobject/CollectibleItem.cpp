@@ -22,11 +22,9 @@ namespace
 	constexpr TreasureSettings CLAM   { "hamaguri_v2.glb",   3, 23.f, .646f,  .749f, 25.f, .708f, .549f, 4.5f, true }; // ハマグリ
 
 	// ===== お宝の調整（ステージ4）=====
-	// 重さは必要なアリの数。倍率を変えると見た目・判定半径・接続位置が連動する。
-	// 高さ・判定半径・半幅・半奥行はモデル単位。自動接続距離と縁からアリまでの余白はゲーム内の距離。
 	//                                    モデル名          重さ, 倍率, 高さ, 判定半径, 自動接続, 半幅, 半奥行, 余白, 丸型
 	constexpr TreasureSettings CARROT { "carrot.glb",         5, 22.f, .508f, 1.052f, 30.f, 1.038f, .320f, 4.5f, false }; // 人参
-	constexpr TreasureSettings DAIKON { "daikon.glb",        10, 26.f, .626f, 1.228f, 39.f, 1.225f, .446f, 4.5f, false }; // 大根
+	constexpr TreasureSettings DAIKON { "daikon.glb",        10, 30.f, .626f, 1.228f, 39.f, 1.225f, .446f, 4.5f, false }; // 大根
 	constexpr TreasureSettings TOMATO { "cherry_tomato.glb",  2, 15.f, 1.063f, .512f, 17.f, .500f, .499f, 4.5f, true }; // プチトマト
 	constexpr TreasureSettings PEPPER { "green_pepper.glb",   3, 24.f, 1.571f, .541f, 23.f, .496f, .494f, 4.5f, true }; // ピーマン
 	constexpr TreasureSettings CORN   { "corn_slice.glb",     3, 26.f, .654f,  .521f, 24.f, .511f, .511f, 4.5f, true }; // トウモロコシの輪切り
