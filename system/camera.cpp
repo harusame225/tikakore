@@ -10,7 +10,7 @@ namespace
 	constexpr uint64_t DAMAGE_SHAKE_DURATION_MICROSECONDS = 180000;
 	constexpr float DAMAGE_SHAKE_CLIP_AMPLITUDE = 0.050f;
 	// trueで自動回転　falseで自動回転OFF
-	constexpr bool ENABLE_CORRIDOR_AUTO_ROTATION = false;
+	constexpr bool ENABLE_CORRIDOR_AUTO_ROTATION = true;
 
 	// 通常視点と見下ろし視点の高さ・角度・ホイール感度はここで調整する。
 	// 見下ろし角度は90度に近いほど真上、数値を下げるほど斜めになる。
