@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include <memory>
+#include <utility>
 #include <random>
 #include <array>
 #include <cstdint>
@@ -41,6 +42,7 @@ class GrassBatch;
 class WallScene : public IScene
 {
 public:
+	static void selectStartStage(int number);
 	static constexpr int BOUNDARY_WALL_COUNT = 4;
 	static constexpr int FIXED_INTERIOR_WALL_COUNT = 38;
 	static constexpr int BREAKABLE_WALL_COUNT = 12;
@@ -200,6 +202,7 @@ private:
     std::optional<bool> m_spotReady;
     bool drawDomeFloor(const Vector3& light, uint64_t deltatime);
 	bool startStage(int stageNumber, bool carryFollowers = false);
+	std::pair<size_t, size_t> treasureProgress() const;
 	bool isStageExitUnlocked() const;
 	bool isPlayerTouchingStageExit() const;
 	void drawStageExit();
@@ -210,6 +213,7 @@ private:
 	// 地下1階から6階の順に進む。
 	static constexpr int START_STAGE_NUMBER = 1;
 	static constexpr int FINAL_STAGE_NUMBER = 6;
+	inline static int s_selectedStage = START_STAGE_NUMBER;
 	using StageInitializer = void (WallScene::*)();
 	std::array<StageInitializer, FINAL_STAGE_NUMBER + 1> m_stageInitializers
 	{

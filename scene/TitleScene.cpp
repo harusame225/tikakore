@@ -1,4 +1,5 @@
 ﻿#include "TitleScene.h"
+#include "WallScene.h"
 #include "TitleShadows.h"
 #include "../system/GrassBatch.h"
 #include "../system/DirectWrite.h"
@@ -261,6 +262,17 @@ namespace
 		return MenuAction::None;
 	}
 
+	constexpr std::array<const char8_t*, 7> STAGE_LABELS{
+		u8"地下1階", u8"地下2階", u8"地下3階", u8"地下4階", u8"地下5階", u8"地下6階", u8"もどる"
+	};
+	constexpr int BACK_INDEX = static_cast<int>(STAGE_LABELS.size()) - 1;
+
+	D2D1_RECT_F stageRect(const Layout& layout, int index)
+	{
+		if (index == BACK_INDEX) return layout.rect(layout.point({960, 895}), 360, 110);
+		return layout.rect(layout.point({480.f + 480.f * (index % 3), 400.f + 220.f * (index / 3)}), 400, 142);
+	}
+
 	FontData titleFont(float size)
 	{
 		FontData font;
@@ -351,6 +363,11 @@ void TitleScene::onEnter()
 
 void TitleScene::update(uint64_t deltatime)
 {
+	if (m_startState == StartState::Selecting)
+	{
+		updateStageSelect();
+		return;
+	}
 	m_dustParticles->Update(deltatime);
 	const float seconds = static_cast<float>(deltatime) * 0.000001f;
 	const float crossingSeconds = seconds - (INTRO_SECONDS - m_introSeconds);
@@ -369,9 +386,66 @@ void TitleScene::update(uint64_t deltatime)
 		return;
 	}
 	if (!ImGui::GetIO().WantCaptureKeyboard && CInputManager::GetInstance().IsKeyTriggered(DIK_RETURN))
-		m_startState = StartState::WaitingForDraw;
+		m_startState = StartState::Selecting;
 	else
 		updateMouseMenu();
+	if (m_startState == StartState::Selecting)
+	{
+		m_stageCursor = 0;
+		m_lastMouseX = CInputManager::GetInstance().GetMouseX();
+		m_lastMouseY = CInputManager::GetInstance().GetMouseY();
+	}
+}
+
+void TitleScene::updateStageSelect()
+{
+	const auto& input = CInputManager::GetInstance();
+	const int x = input.GetMouseX(), y = input.GetMouseY();
+	const bool moved = x != m_lastMouseX || y != m_lastMouseY;
+	m_lastMouseX = x;
+	m_lastMouseY = y;
+	bool confirm = false;
+	if (!ImGui::GetIO().WantCaptureMouse)
+	{
+		const bool click = input.IsMouseTriggered(CInputManager::MOUSE_LEFT);
+		const Layout layout(static_cast<float>(Application::GetWidth()), static_cast<float>(Application::GetHeight()));
+		for (int i = 0; i <= BACK_INDEX && (moved || click); ++i)
+		{
+			const auto r = stageRect(layout, i);
+			if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+			m_stageCursor = i;
+			confirm = click;
+			break;
+		}
+	}
+	if (!confirm && !ImGui::GetIO().WantCaptureKeyboard)
+	{
+		const auto key = [&](int code) { return input.IsKeyTriggered(code); };
+		if (key(DIK_ESCAPE))
+		{
+			m_startState = StartState::Idle;
+			return;
+		}
+		if (key(DIK_UP) || key(DIK_W))
+			m_stageCursor = m_stageCursor == BACK_INDEX ? 4 : (m_stageCursor < 3 ? BACK_INDEX : m_stageCursor - 3);
+		else if (key(DIK_DOWN) || key(DIK_S))
+			m_stageCursor = m_stageCursor == BACK_INDEX ? 1 : (m_stageCursor < 3 ? m_stageCursor + 3 : BACK_INDEX);
+		else if (m_stageCursor != BACK_INDEX)
+		{
+			const int row = m_stageCursor / 3 * 3;
+			if (key(DIK_LEFT) || key(DIK_A)) m_stageCursor = row + (m_stageCursor + 2) % 3;
+			if (key(DIK_RIGHT) || key(DIK_D)) m_stageCursor = row + (m_stageCursor + 1) % 3;
+		}
+		confirm = key(DIK_RETURN);
+	}
+	if (!confirm) return;
+	if (m_stageCursor == BACK_INDEX)
+	{
+		m_startState = StartState::Idle;
+		return;
+	}
+	WallScene::selectStartStage(m_stageCursor + 1);
+	m_startState = StartState::WaitingForDraw;
 }
 
 void TitleScene::updateMouseMenu()
@@ -381,7 +455,7 @@ void TitleScene::updateMouseMenu()
 	const Layout layout(static_cast<float>(Application::GetWidth()), static_cast<float>(Application::GetHeight()));
 	switch (hoveredAction(layout, input))
 	{
-	case MenuAction::Start: m_startState = StartState::WaitingForDraw; break;
+	case MenuAction::Start: m_startState = StartState::Selecting; break;
 	case MenuAction::Quit: PostQuitMessage(0); break;
 	case MenuAction::None: break;
 	}
@@ -501,6 +575,39 @@ void TitleScene::draw(uint64_t deltatime)
 	Renderer::SetViewMatrix(&view);
 	Renderer::SetProjectionMatrix(&projection);
 	const Layout layout(width, height);
+	if (m_textScale != layout.scale)
+	{
+		m_textScale = layout.scale;
+		if (m_titleText) m_titleText->SetFont(titleFont(TITLE_FONT_SIZE * m_textScale));
+		if (m_menuText) m_menuText->SetFont(titleFont(MENU_FONT_SIZE * m_textScale));
+		if (m_loadingText) m_loadingText->SetFont(loadingFont(m_textScale));
+	}
+	if (m_startState != StartState::Idle)
+	{
+		// 選択中とロード中はタイトルの土の床だけを背景にする。
+		setOverheadLight(0.32f, 0.0f);
+		m_floor->draw(deltatime);
+		if (m_menuText)
+		{
+			m_menuText->DrawString("ステージセレクト", layout.rect(layout.point({960, 155}), 1100, 128),
+				D2D1_DRAW_TEXT_OPTIONS_NONE, false, 0.f);
+			for (int i = 0; i <= BACK_INDEX; ++i)
+			{
+				const auto rect = stageRect(layout, i);
+				m_menuText->DrawFadedOverlay(reinterpret_cast<const char*>(STAGE_LABELS[i]), rect,
+					1.f, i == m_stageCursor ? 0.60f : 0.16f);
+			}
+		}
+		if (m_startState != StartState::Selecting && m_loadingText)
+			m_loadingText->DrawString("ローディング…", layout.rect(layout.point({1680, 1000}), 380, 72),
+				D2D1_DRAW_TEXT_OPTIONS_NONE, false, 0.f);
+		if (m_startState == StartState::WaitingForDraw)
+		{
+			m_loadingMicroseconds = 0;
+			m_startState = StartState::Loading;
+		}
+		return;
+	}
 	const float worldPerPixel = viewHeight / height;
 	std::array<LetterMotion, TITLE_LETTERS.size()> letters{};
 	std::array<Vector2, TITLE_LETTERS.size()> carrierDirections{};
@@ -533,13 +640,6 @@ void TitleScene::draw(uint64_t deltatime)
 		if (m_introSeconds >= INTRO_SECONDS) drawCrossing(viewWidth, viewHeight);
 	};
 
-	if (m_textScale != layout.scale)
-	{
-		m_textScale = layout.scale;
-		if (m_titleText) m_titleText->SetFont(titleFont(TITLE_FONT_SIZE * m_textScale));
-		if (m_menuText) m_menuText->SetFont(titleFont(MENU_FONT_SIZE * m_textScale));
-		if (m_loadingText) m_loadingText->SetFont(loadingFont(m_textScale));
-	}
 	// 表示文字と影の輪郭で、共通の配置情報を使う。
 	TitleTextRuns text{};
 	static_assert(std::tuple_size_v<TitleTextRuns> == TITLE_LETTERS.size() + MENU_BUTTONS.size() + 1);
@@ -554,14 +654,6 @@ void TitleScene::draw(uint64_t deltatime)
 		const auto& button = MENU_BUTTONS[i];
 		text[TITLE_LETTERS.size() + i] = {m_menuText.get(), button.text, buttonRect(layout, button),
 			0.0f, 3.0f, button.action == hovered};
-	}
-	if (m_startState != StartState::Idle)
-	{
-		const float right = width - 44.0f * layout.scale;
-		const float bottom = height - 34.0f * layout.scale;
-		text.back() = {m_loadingText.get(), u8"ローディング…",
-			D2D1::RectF(right - 270.0f * layout.scale, bottom - 58.0f * layout.scale, right, bottom),
-			0.0f, 2.0f};
 	}
 
 	if (m_shadows) m_shadows->prepareText(text, layout.scale);
@@ -592,12 +684,6 @@ void TitleScene::draw(uint64_t deltatime)
 		if (run.hovered) run.font->DrawFadedOverlay("", run.rect, 0.0f, 0.32f);
 		run.font->DrawString(reinterpret_cast<const char*>(run.text), run.rect,
 			D2D1_DRAW_TEXT_OPTIONS_NONE, false, run.tilt);
-	}
-	if (m_startState == StartState::WaitingForDraw)
-	{
-		// 描画されたフレームが表示されてから、次の更新でロード時間を数える。
-		m_loadingMicroseconds = 0;
-		m_startState = StartState::Loading;
 	}
 }
 
