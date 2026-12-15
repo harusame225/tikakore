@@ -310,6 +310,8 @@ namespace {
 
 	// AssimpがZ軸を反転し、ゲームの左手座標系へ変換した後のOBJの範囲。
 	const StageModel SWITCH_MODEL{ "button-floor-square.obj", { 0, 0.0875f, 0 }, { 1, 0.175f, 1 } };
+	// 押下時も外枠は共通で、中央のボタンだけオレンジの領域を参照する。
+	const StageModel PRESSED_SWITCH_MODEL{ "button-floor-square-pressed.obj", SWITCH_MODEL.center, SWITCH_MODEL.size };
 	// テクスチャ付きの壁。単位形状の範囲は当たり判定の中心と奥行き全体に合わせる。
 	const StageModel SHUTTER_MODEL{ "shutter-wall.obj", { 0, 0, 0 }, { 1, 1, 1 } };
 	const StageModel ROCK_WALL_MODEL{ "template-wall-top.obj", { 0, 2.25f, 0.563623f }, { 4, 4.5f, 1.127246f } };
@@ -374,6 +376,7 @@ namespace {
 
 			Load3DInfo(TEXTURED_WALL_MODEL.id, std::string(CAVE_MODEL_DIRECTORY) + "/" + TEXTURED_WALL_MODEL.id, CAVE_MODEL_DIRECTORY),
 			Load3DInfo(SWITCH_MODEL.id, std::string(FACTORY_MODEL_DIRECTORY) + "/" + SWITCH_MODEL.id, FACTORY_MODEL_DIRECTORY),
+			Load3DInfo(PRESSED_SWITCH_MODEL.id, std::string(FACTORY_MODEL_DIRECTORY) + "/" + PRESSED_SWITCH_MODEL.id, FACTORY_MODEL_DIRECTORY),
 			Load3DInfo(SHUTTER_MODEL.id, std::string(FACTORY_MODEL_DIRECTORY) + "/" + SHUTTER_MODEL.id, FACTORY_MODEL_DIRECTORY),
 			Load3DInfo(ROCK_WALL_MODEL.id, std::string(CAVE_MODEL_DIRECTORY) + "/" + ROCK_WALL_MODEL.id, CAVE_MODEL_DIRECTORY),
 			Load3DInfo(BRIDGE_MODEL.id, std::string(CAVE_MODEL_DIRECTORY) + "/" + BRIDGE_MODEL.id, CAVE_MODEL_DIRECTORY),
@@ -5057,11 +5060,6 @@ void WallScene::init()
 	wallMaterial.TextureEnable = TRUE;
 	m_wallModelMaterial.Create(wallMaterial);
 
-	// 必要数に達したスイッチは元のテクスチャを使わず、オレンジ色で描画する。
-	MATERIAL pressedSwitch{};
-	pressedSwitch.Diffuse = { 1.0f, 0.45f, 0.0f, 1.0f };
-	pressedSwitch.TextureEnable = FALSE;
-	m_pressedSwitchMaterial.Create(pressedSwitch);
 
 	// メッシュを生成
 	for (int cnt = 0; cnt < g_loadmodel.size(); ++cnt)
@@ -5821,7 +5819,7 @@ void WallScene::drawStagePuzzles(bool depthOnly)
         pad.height = surface.height - surface.center.y;
         pad.pos.y += pad.height * 0.5f;
         const bool pressed = m_pressureGateCounts[i] >= m_stageSettings.pressureGates[i].requiredFollowers;
-        drawStageModel(SWITCH_MODEL, pad, pressed ? &m_pressedSwitchMaterial : nullptr, depthOnly);
+        drawStageModel(pressed ? PRESSED_SWITCH_MODEL : SWITCH_MODEL, pad, nullptr, depthOnly);
     }
 }
 
