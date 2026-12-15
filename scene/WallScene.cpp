@@ -319,6 +319,19 @@ namespace {
 
 	std::array g_loadmodel =
 	{
+			Load3DInfo("steak.glb", "assets/model/steak.glb", "assets/model/"),
+			Load3DInfo("negima.glb", "assets/model/negima.glb", "assets/model/"),
+			Load3DInfo("octopus_wiener.glb", "assets/model/octopus_wiener.glb", "assets/model/"),
+			Load3DInfo("bacon.glb", "assets/model/bacon.glb", "assets/model/"),
+			Load3DInfo("fried_chicken.glb", "assets/model/fried_chicken.glb", "assets/model/"),
+			Load3DInfo("hamburg.glb", "assets/model/hamburg.glb", "assets/model/"),
+			Load3DInfo("apple.glb", "assets/model/apple.glb", "assets/model/"),
+			Load3DInfo("strawberry.glb", "assets/model/strawberry.glb", "assets/model/"),
+			Load3DInfo("banana.glb", "assets/model/banana.glb", "assets/model/"),
+			Load3DInfo("watermelon.glb", "assets/model/watermelon.glb", "assets/model/"),
+			Load3DInfo("grapes.glb", "assets/model/grapes.glb", "assets/model/"),
+			Load3DInfo("peach.glb", "assets/model/peach.glb", "assets/model/"),
+			Load3DInfo("cherries.glb", "assets/model/cherries.glb", "assets/model/"),
 			Load3DInfo("carrot.glb", "assets/model/carrot.glb", "assets/model/"),
 			Load3DInfo("daikon.glb", "assets/model/daikon.glb", "assets/model/"),
 			Load3DInfo("cherry_tomato.glb", "assets/model/cherry_tomato.glb", "assets/model/"),
@@ -5440,8 +5453,8 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool rerollTreasur
 	// 各マップの黄色い星位置へ収集アイテムを配置する。
 	m_collectibleItems.clear();
 	m_collectibleTransportRoutes.clear();
-	// ステージ2～4への入場時だけ新しく抽選し、ポーズからのやり直しは同じ配置で再開する。
-	if (rerollTreasures && stageSettings.number >= 2 && stageSettings.number <= 4) m_treasureSeed = m_stageRandom();
+	// ステージ2～6への入場時だけ新しく抽選し、ポーズからのやり直しは同じ配置で再開する。
+	if (rerollTreasures && stageSettings.number >= 2 && stageSettings.number <= 6) m_treasureSeed = m_stageRandom();
 	std::mt19937 treasureRandom(m_treasureSeed);
 	const auto spawns = makeTreasureSpawns(stageSettings.number, stageSettings.collectibles, treasureRandom);
 	const size_t collectibleCount = spawns.size();

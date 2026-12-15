@@ -29,6 +29,27 @@ namespace
 	constexpr TreasureSettings PEPPER { "green_pepper.glb",   3, 24.f, 1.571f, .541f, 23.f, .496f, .494f, 4.5f, true }; // ピーマン
 	constexpr TreasureSettings CORN   { "corn_slice.glb",     3, 26.f, .654f,  .521f, 24.f, .511f, .511f, 4.5f, true }; // トウモロコシの輪切り
 
+	// ===== お宝の調整（ステージ5・6）=====
+	// 重さ＝運搬開始に必要なアリの数。倍率に合わせて見た目、直撃判定、アリの接続位置が変わる。
+	// 高さ・判定半径・半幅・半奥行はモデル単位。自動接続距離と縁からアリの中心までの余白はゲーム内の距離。
+	// ステージ5                           モデル名             重さ, 倍率, 高さ, 判定半径, 自動接続, 半幅, 半奥行, 余白, 丸型
+	constexpr TreasureSettings STEAK   { "steak.glb",           5, 32.f, .291f,  .994f, 39.f,  .946f, .572f, 4.5f, true  }; // ステーキ
+	constexpr TreasureSettings NEGIMA  { "negima.glb",          3, 19.f, .460f, 1.524f, 36.f, 1.522f, .307f, 4.5f, false }; // 焼き鳥
+	constexpr TreasureSettings WIENER  { "octopus_wiener.glb",  2, 18.f, 1.005f, .830f, 22.f, .716f, .741f, 4.5f, true  }; // ウインナー
+	constexpr TreasureSettings BACON   { "bacon.glb",           3, 22.f, .249f, 1.128f, 31.f, 1.035f, .446f, 4.5f, false }; // ベーコン
+	constexpr TreasureSettings CHICKEN { "fried_chicken.glb",   4, 25.f, .983f, 1.013f, 32.f,  .993f, .477f, 4.5f, true  }; // フライドチキン
+	constexpr TreasureSettings HAMBURG { "hamburg.glb",         5, 34.f, .516f,  .766f, 33.f,  .756f, .608f, 4.5f, true  }; // ハンバーグ
+
+	// ステージ6                           モデル名       重さ, 倍率, 高さ, 判定半径, 自動接続, 半幅, 半奥行, 余白, 丸型
+	constexpr TreasureSettings APPLE      { "apple.glb",       5, 43.f, 1.055f, .537f, 30.f, .518f, .516f, 4.5f, true }; // リンゴ
+	constexpr TreasureSettings STRAWBERRY { "strawberry.glb",  2, 24.f,  .918f, .536f, 20.f, .499f, .432f, 4.5f, true }; // イチゴ
+	constexpr TreasureSettings BANANA     { "banana.glb",      4, 23.f,  .838f, 1.159f, 33.f, 1.002f, .649f, 4.5f, true }; // バナナ
+	// スイカの運搬半径は 0.508 × 倍率 + 余白 + アリ半径（約4.47）。外壁までの49未満に収める。
+	constexpr TreasureSettings WATERMELON { "watermelon.glb", 10, 78.f, 1.218f, .508f, 46.f, .508f, .508f, 4.5f, true }; // スイカ
+	constexpr TreasureSettings GRAPES     { "grapes.glb",      5, 28.f, 1.059f, .885f, 32.f, .883f, .497f, 4.5f, true }; // ブドウ
+	constexpr TreasureSettings PEACH      { "peach.glb",       4, 37.f,  .943f, .535f, 27.f, .516f, .488f, 4.5f, true }; // モモ
+	constexpr TreasureSettings CHERRIES   { "cherries.glb",    1, 15.f, 1.551f, .647f, 17.f, .646f, .326f, 4.5f, true }; // サクランボ
+
 	// 同じスポットに置く中心間隔。自動接続半径の2倍より広くすると接続範囲が重ならない。
 	constexpr float SUGAR_SPACING = 42.f;
 	constexpr float MARSHMALLOW_SPACING = 40.f;
@@ -51,7 +72,7 @@ namespace
 	constexpr float TWO_PI = 6.28318530718f;
 }
 
-// スポットの中心座標は scene/Stage1.cpp ～ Stage3.cpp の COLLECTIBLE_START_POSITIONS、
+// スポットの中心座標は scene/Stage1.cpp ～ Stage3.cpp、Stage5.cpp、Stage6.cpp の COLLECTIBLE_START_POSITIONS、
 // ステージ4は scene/Stage4.cpp の m_settings.collectibles で調整。
 std::vector<TreasureSpawn> makeTreasureSpawns(
 	int stage, const std::vector<Vector3>& spots, std::mt19937& random)
@@ -69,13 +90,15 @@ std::vector<TreasureSpawn> makeTreasureSpawns(
 		}
 	}
 	else if (((stage == 2 || stage == 3) && spots.size() == 4) ||
-		(stage == 4 && spots.size() == 5))
+		(stage >= 4 && stage <= 6 && spots.size() == static_cast<size_t>(stage + 1)))
 	{
 		// 種類ごとに抽選し、同じ組の2個は抽選後に分ける。高台の高さは両方に引き継ぐ。
 		std::vector<const TreasureSettings*> groups;
 		if (stage == 2) groups = { &BISCUIT, &CHOCOLATE, &COOKIE, &MARSHMALLOW };
 		if (stage == 3) groups = { &TUNA, &SALMON, &SHRIMP, &CLAM };
 		if (stage == 4) groups = { &CARROT, &DAIKON, &TOMATO, &PEPPER, &CORN };
+		if (stage == 5) groups = { &STEAK, &NEGIMA, &WIENER, &BACON, &CHICKEN, &HAMBURG };
+		if (stage == 6) groups = { &APPLE, &STRAWBERRY, &BANANA, &WATERMELON, &GRAPES, &PEACH, &CHERRIES };
 		std::shuffle(groups.begin(), groups.end(), random);
 		for (size_t i = 0; i < groups.size(); ++i)
 		{
@@ -337,7 +360,8 @@ Vector3 CollectibleItem::getAttachmentPosition(
 		// 細長いお宝では等角度だと中央に密集するため、両側の長辺に等間隔で配置。
 		// 大根は長辺を片側7匹までとし、残りを両端に分散する。
 		if (m_treasure == &TUNA || m_treasure == &SALMON ||
-			m_treasure == &CARROT || m_treasure == &DAIKON)
+			m_treasure == &CARROT || m_treasure == &DAIKON ||
+			m_treasure == &NEGIMA || m_treasure == &BACON)
 		{
 			const float width = m_treasure->halfWidth * m_srt.scale.x;
 			const float depth = m_treasure->halfDepth * m_srt.scale.z;

@@ -99,6 +99,8 @@ stubs = r'''
 #include <memory>
 #include <random>
 #include <span>
+#include <set>
+#include <map>
 #include <utility>
 #include "gameobject/gameobject.h"
 struct Renderer { static void SetClearColor(Color) {} };
@@ -365,7 +367,23 @@ void checkOriginalInitialization(const WallScene& scene) {
     };
     checkWalls(original.fixedWalls,config.fixedWalls,WallScene::BOUNDARY_WALL_COUNT,true);
     checkWalls(original.breakableWalls,config.breakableWalls,WallScene::BREAKABLE_WALL_FIRST_INDEX,false);
-    if(config.number>=1 && config.number<=4) {
+    if(config.number==5 || config.number==6) {
+        std::map<std::string,int> expected;
+        if(config.number==5) expected={{"steak.glb",5},{"negima.glb",3},{"octopus_wiener.glb",2},
+            {"bacon.glb",3},{"fried_chicken.glb",4},{"hamburg.glb",5}};
+        else expected={{"apple.glb",5},{"strawberry.glb",2},{"banana.glb",4},{"watermelon.glb",10},
+            {"grapes.glb",5},{"peach.glb",4},{"cherries.glb",1}};
+        assert(scene.m_collectibleItems.size()==expected.size() && config.collectibles.size()==expected.size());
+        for(size_t i=0;i<config.collectibles.size();++i) {
+            const auto& item=*scene.m_collectibleItems[i];
+            assert(item.treasure() && expected.at(item.meshId())==item.getRequiredFollowerCount());
+            expected.erase(item.meshId());
+            sameXZ(item.getSRT().pos,config.collectibles[i]);
+            assert(item.getSRT().pos.y==config.collectibles[i].y);
+            assert(item.getSRT().scale.x==item.treasure()->scale);
+        }
+        assert(expected.empty());
+    } else if(config.number>=1 && config.number<=4) {
         std::vector<std::string> names;
         size_t index=0;
         for(const auto& spot:config.collectibles) {
@@ -936,6 +954,26 @@ void checkStage4Map() {
     std::cout<<"Stage 4 passed: exact map, fixed orientation, six treasures at five spots, three independent bridges, two gates and Chase marks.\n";
 }
 
+// 開通後の全スポットに全種類を置き、アリを含む半径で納品地点まで経路を確認する。
+void checkFoodRoutes(WallScene& scene) {
+    const auto& stage=scene.m_stageSettings;
+    const auto& home=stage.playerStartPosition;
+    for(const auto& spot:stage.collectibles) {
+        auto walls=scene.transportWallsForTest();
+        for(const auto& area:stage.raisedFloorAreas) if(area.contains(spot) && spot.y>=area.height-1)
+            std::erase_if(walls,[&](const auto& w){return area.matchesFootprint(w.center.x,w.center.z,w.width,w.depth);});
+        for(const auto& item:scene.m_collectibleItems) {
+            const auto& t=*item->treasure();
+            const float extent=t.round?std::max(t.halfWidth,t.halfDepth):std::hypot(t.halfWidth,t.halfDepth);
+            const float radius=std::max(t.hitRadius*t.scale,extent*t.scale+t.antGap+
+                (scene.m_carLocalSphere.radius+lengthXZ(scene.m_carLocalSphere.center))*FollowerCar::getSettings().followerScale);
+            TransportNavigation::Point start{spot.x,spot.z},goal{home.x,home.z};
+            assert(TransportNavigation::isClear(start,start,radius,walls));
+            assert(!TransportNavigation::Route::plan(start,goal,radius,walls).empty());
+        }
+    }
+}
+
 void checkReorderedPuzzles() {
     for(int seed=0;seed<4;++seed) {
         WallScene scene;scene.m_stageRandom.seed(seed);assert(scene.startStage(5));
@@ -964,6 +1002,7 @@ void checkReorderedPuzzles() {
             for(float radius:{25.0f,40.0f})
                 assert(!TransportNavigation::Route::plan({item.x,item.z},{home.x,home.z},radius,walls).empty());
         }
+        if(seed==0) checkFoodRoutes(scene);
         scene.m_stageRandom.seed(seed);assert(scene.startStage(6));
         const auto& config=scene.m_stageSettings;
         assert(config.fixedWalls.size()==38 && config.breakableWalls.size()==9);
@@ -998,6 +1037,18 @@ void checkReorderedPuzzles() {
             scene.updatePressureGates();
             for(const auto& gate:config.pressureGates)
                 assert(scene.m_walls[WallScene::BOUNDARY_WALL_COUNT+gate.fixedWallSlot]->getheight()>0);
+        }
+        if(seed==0) {
+            for(size_t i=0;i<config.breakableWalls.size();++i) scene.damageBreakableWall(i,1000);
+            for(size_t i=0;i<config.pressureGates.size();++i) for(size_t j=0;j<5;++j) {
+                const auto index=5*i+j;
+                auto pose=scene.m_followerCars[index]->getSRT();
+                pose.pos=config.pressureGates[i].switchPosition;
+                scene.m_followerCars[index]->setSRT(pose);
+                scene.m_followerCarStates[index].isWaitingForRecall=true;
+            }
+            scene.updatePressureGates();
+            checkFoodRoutes(scene);
         }
     }
     std::cout<<"Reordered puzzles passed: three 16-board bridges, transport, three switches, paired shutters and fixed orientation.\n";
@@ -1534,14 +1585,17 @@ void checkWaterEscapeLifecycle() {
 
 void checkTreasureGroups(int floor, const std::vector<Vector3>& spots) {
     std::mt19937 rng(42);
-    std::vector<std::string> orders;
-    for(int n=0;n<(floor==4?2048:256);++n) {
+    std::set<std::string> orders;
+    size_t permutations=1;
+    for(size_t i=2;i<=spots.size();++i) permutations*=i;
+    for(size_t n=0;n<permutations*24 && orders.size()<permutations;++n) {
         auto spawns=makeTreasureSpawns(floor,spots,rng);
-        assert(spawns.size()==(floor==4?6:5));
+        assert(spawns.size()==spots.size()+(floor<=4?1:0));
         std::string order;
         for(const auto& spawn:spawns) {
             const auto& t=*spawn.settings;
             order+=t.mesh;
+            if(n>0) continue; // 接続間隔は各モデルにつき一度確認する。
             CollectibleItem item(nullptr,t);
             item.init();
             auto pose=item.getSRT();
@@ -1560,9 +1614,9 @@ void checkTreasureGroups(int floor, const std::vector<Vector3>& spots) {
             auto pos=item.getAttachmentPosition(0,0);
             assert(std::abs(pos.x)<.001f && std::abs(pos.z+t.halfWidth*t.scale+t.antGap)<.001f);
         }
-        if(std::find(orders.begin(),orders.end(),order)==orders.end()) orders.push_back(order);
+        orders.insert(order);
     }
-    assert(orders.size()==(floor==4?120:24));
+    assert(orders.size()==permutations);
 }
 
 void checkBridgeCompletionReturn() {
@@ -1626,6 +1680,8 @@ int main() {
     checkTreasureGroups(2,Stage2().getSettings().collectibles);
     checkTreasureGroups(3,Stage3().getSettings().collectibles);
     checkTreasureGroups(4,Stage4().getSettings().collectibles);
+    checkTreasureGroups(5,Stage5().getSettings().collectibles);
+    checkTreasureGroups(6,Stage6().getSettings().collectibles);
     // 実際の草配置処理を全ステージ・複数の乱数シードで実行し、生成とキャッシュ更新を確認する。
     for (int seed=0;seed<4;++seed) {
         WallScene scene;
