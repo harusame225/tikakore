@@ -371,7 +371,33 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
     };
     checkWalls(original.fixedWalls,config.fixedWalls,WallScene::BOUNDARY_WALL_COUNT,true);
     checkWalls(original.breakableWalls,config.breakableWalls,WallScene::BREAKABLE_WALL_FIRST_INDEX,false);
-    for(size_t i=0;i<config.collectibles.size();++i)
+    if(config.number==1 || config.number==2) {
+        std::vector<std::string> names;
+        size_t index=0;
+        for(const auto& spot:config.collectibles) {
+            const auto& first=*scene.m_collectibleItems.at(index);
+            const std::string mesh=first.meshId();
+            const int count=config.number==1?3:(mesh=="marshmallow.glb"?2:1);
+            const int weight=count>1?1:(mesh=="chocolate.glb"?3:2);
+            Vector3 center{};
+            for(int k=0;k<count;++k) {
+                const auto& item=*scene.m_collectibleItems.at(index++);
+                assert(item.treasure() && item.meshId()==mesh && item.getRequiredFollowerCount()==weight);
+                assert(item.getSRT().scale.x==item.treasure()->scale);
+                center=center+item.getSRT().pos*(1.f/count);
+                for(int j=1;j<=k;++j) {
+                    auto diff=item.getSRT().pos-scene.m_collectibleItems[index-j-1]->getSRT().pos;
+                    assert(std::hypot(diff.x,diff.z)>2*item.treasure()->connectionRadius);
+                }
+            }
+            sameXZ(center,spot);
+            names.push_back(mesh);
+        }
+        assert(index==scene.m_collectibleItems.size());
+        std::sort(names.begin(),names.end());
+        if(config.number==1) assert(names.size()==1 && names.front()=="sugar_cube.glb");
+        else assert((names==std::vector<std::string>{"biscuit.glb","chocolate.glb","cookie.glb","marshmallow.glb"}));
+    } else for(size_t i=0;i<config.collectibles.size();++i)
         sameXZ(scene.m_collectibleItems[i]->getSRT().pos,config.collectibles[i]);
     for(size_t i=0;i<scene.m_enemies.size();++i)
         sameXZ(scene.m_enemies[i]->getSRT().pos,i<config.enemies.size()?config.enemies[i]:
@@ -396,11 +422,18 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
     };
     // 仕掛けを配置した階では、橋とゲートを開通するまで経路が塞がる。
     if(config.playableFloorAreas.empty()) for(float radius:{25.0f,40.0f}) {
-        for(const auto& item:scene.m_collectibleItems)
-            checkRoute(item->getSRT().pos,config.playerStartPosition,radius);
+        // 元のスポットは大型の荷物でも通れることを引き続き確認する。
+        for(const auto& spot:config.collectibles)
+            checkRoute(spot,config.playerStartPosition,radius);
         for(const auto& enemy:scene.m_enemies)
             checkRoute(enemy->getSRT().pos,config.playerStartPosition,radius);
     }
+    // 分散配置した各個体は、アリを含む外周に余裕を持たせた半径で検証する。
+    for(const auto& item:scene.m_collectibleItems)
+        if(const auto* t=item->treasure()) {
+            float extent=t->round?std::max(t->halfWidth,t->halfDepth):std::hypot(t->halfWidth,t->halfDepth);
+            checkRoute(item->getSRT().pos,config.playerStartPosition,extent*t->scale+t->antGap+6.f);
+        }
     if(config.playableFloorAreas.empty())
         checkRoute(config.playerStartPosition,config.exitPosition,scene.getPlayerFootprint().radius);
     // 反転なしの初期配置とIDごとに比較し、ランダム化でフォロワーが壁に入らないことを確認する。
@@ -562,6 +595,9 @@ void checkFollowerDisband() {
     scene.damageBreakableWall(0, gateHealth);
     assert(states[1].isWaitingForRecall && states[1].wasDisbanded() && states[1].attachedBreakableWallSlot < 0);
 
+    // 角砂糖の定員は2匹。壁を除く前に1枠を空け、14番の接続を検証する。
+    assert(item.hasMaximumFollowerCount() && item.detachFollower(7));
+    states[7].attachedCollectibleIndex = -1;
     navigationWalls.erase(navigationWalls.begin() + 1, navigationWalls.end());
     scene.connectWaitingFollowers(walls, navigationWalls);
     assert(states[13].attachedEnemyIndex == 0 && states[14].attachedCollectibleIndex == 0);
@@ -1071,7 +1107,7 @@ void checkDefeatTransportDelay() {
             assert(first.isAcceptingFollowers() && second.isTransportLocked());
             scene.advanceCollectibleTimers(delay/2);assert(second.isAcceptingFollowers());
         }
-        scene.onEnter();assert(scene.m_collectibleItems.size()==1 && !scene.m_collectibleItems[0]->isTransportLocked());
+        scene.onEnter();assert(scene.m_collectibleItems.size()==3 && !scene.m_collectibleItems[0]->isTransportLocked());
     }
     for(uint64_t configured:{0ULL,2500000ULL}) {
         CollectibleItem custom(nullptr,3,CollectibleItem::VisualType::DefeatedEnemy,configured);
@@ -1484,7 +1520,37 @@ void checkWaterEscapeLifecycle() {
     std::cout<<"BreathEnemy scene integration: Stage0 spawn, seven carriers, frog corpse, detach, timed death, blue-circle rescue, HUD loss and resets passed.\n";
 }
 
+void checkTreasureGroups() {
+    std::mt19937 rng(42);
+    std::vector<std::string> orders;
+    for(int n=0;n<256;++n) {
+        auto spawns=makeTreasureSpawns(2,Stage2().getSettings().collectibles,rng);
+        assert(spawns.size()==5);
+        std::string order;
+        for(const auto& spawn:spawns) {
+            const auto& t=*spawn.settings;
+            order+=t.mesh;
+            CollectibleItem item(nullptr,t);
+            item.init();
+            auto pose=item.getSRT();
+            pose.scale={t.scale,t.scale,t.scale};
+            pose.rot.y=1.57079633f;
+            item.setSRT(pose);
+            for(int k=0;k<2*t.weight;++k) {
+                assert(item.tryAttachFollower(k));
+                assert(item.isTransporting()==(k+1>=t.weight));
+            }
+            assert(!item.tryAttachFollower(99));
+            auto pos=item.getAttachmentPosition(0,0);
+            assert(std::abs(pos.x)<.001f && std::abs(pos.z+t.halfWidth*t.scale+t.antGap)<.001f);
+        }
+        if(std::find(orders.begin(),orders.end(),order)==orders.end()) orders.push_back(order);
+    }
+    assert(orders.size()==24);
+}
+
 int main() {
+    checkTreasureGroups();
     // 実際の草配置処理を全ステージ・全反転で実行し、生成とキャッシュ更新を確認する。
     for (int reflection=0;reflection<4;++reflection) {
         WallScene scene;
@@ -1566,7 +1632,11 @@ int main() {
         retry.m_followerCars[0].reset();
         const auto position=retry.m_playerRespawnPosition;
         const auto random=retry.m_stageRandom;
+        std::vector<std::string> meshes;
+        for(const auto& item:retry.m_collectibleItems) meshes.push_back(item->meshId());
         retry.restartCurrentStage();
+        assert(meshes.size()==retry.m_collectibleItems.size());
+        for(size_t i=0;i<meshes.size();++i) assert(meshes[i]==retry.m_collectibleItems[i]->meshId());
         assert(retry.m_stageNumber==floor && !retry.m_isPaused);
         assert(retry.m_stageReflection==static_cast<StageReflection>(floor==0?0:pattern) && retry.m_stageRandom==random);
         sameXZ(position,retry.m_playerRespawnPosition);
@@ -1626,12 +1696,12 @@ int main() {
         checkMirroredInitialization(scene,cycle);
         assert(scene.m_stageNumber == 1 && scene.m_floorIntro.isActive());
         assert(dynamic_cast<Stage1*>(scene.m_stage.get()));
-        assert(scene.getLivingFollowerCount() == 20 && scene.m_totalCollectibleItemCount == 2);
+        assert(scene.getLivingFollowerCount() == 20 && scene.m_totalCollectibleItemCount == 4);
         checkPosition(scene,scene.m_playerRespawnPosition,{-200,0,250});
         checkPosition(scene,scene.m_stageExitPosition,{150,0,-250});
         assert(scene.m_enemies.size() == 1 && scene.m_chaseEnemies.empty());
         checkPosition(scene,scene.m_enemies[0]->getSRT().pos,{150,0,-50});
-        checkPosition(scene,scene.m_collectibleItems[0]->getSRT().pos,{150,0,250});
+        checkPosition(scene,scene.m_stageSettings.collectibles[0],{150,0,250});
         assert(scene.m_bossEnemyHealth[0] == enemy::getSettings().maxHealth);
         int solid=0, gates=0;
         for (int i=WallScene::BOUNDARY_WALL_COUNT; i<WallScene::WALLNUM; ++i) {
@@ -1651,8 +1721,8 @@ int main() {
         chooseNextReflection(scene,cycle);assert(scene.startStage(2,true));
         checkMirroredInitialization(scene,cycle);
         assert(dynamic_cast<Stage2*>(scene.m_stage.get()));
-        assert(scene.m_stageNumber==2 && scene.m_totalCollectibleItemCount==4);
-        assert(scene.m_enemies.empty() && scene.m_collectibleItems.size()==4 && scene.m_chaseEnemies.size()==1);
+        assert(scene.m_stageNumber==2 && scene.m_totalCollectibleItemCount==5);
+        assert(scene.m_enemies.empty() && scene.m_collectibleItems.size()==5 && scene.m_chaseEnemies.size()==1);
         checkPosition(scene,scene.m_chaseEnemies[0]->getSRT().pos,{450,0,-50});
         assert(scene.getLivingFollowerCount()==18 && scene.m_gameTimer.getRemainingMilliseconds()==300000);
         checkPosition(scene,scene.m_playerRespawnPosition,{0,0,400});
@@ -1893,7 +1963,7 @@ int main() {
 '''
 names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COUNT",
          "BREAKABLE_WALL_FIRST_INDEX", "WALLNUM", "FOLLOWER_CAR_INITIAL_COUNT", "FOLLOWER_CAR_MAX_COUNT", "COLLECTIBLE_ITEM_COUNT",
-         "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY",
+         "START_STAGE_NUMBER", "FINAL_STAGE_NUMBER", "m_stage", "m_stageSettings", "m_stageReflection", "m_stageRandom", "m_treasureSeed", "m_stageNumber", "m_stageStartingFollowerCount", "m_stageStartingFollowersAdded", "m_isPaused", "m_pauseMenuSelection", "m_pauseMouseX", "m_pauseMouseY",
          "m_grass", "m_grassReflection", "m_stageExitPosition", "m_stageExitRadius", "m_exitConfirmationOpen", "m_exitConfirmationDismissed", "m_exitConfirmationProceed", "m_exitConfirmationMouseX", "m_exitConfirmationMouseY", "m_gameTimer", "m_deliveryRewardNotice", "m_floorIntro",
          "m_totalCollectibleItemCount", "m_totalFollowersAdded", "m_isTopDownCamera",
          "m_pendingCameraWheelSteps", "m_topDownCameraAngleDegrees", "m_playerRespawnPosition",
@@ -1991,7 +2061,7 @@ void WallScene::connectWaitingFollowers(std::vector<WallData>& walldatas,
     const float collectibleAttachmentRadius = m_carLocalSphere.radius * collectibleSettings.attachmentRadiusMultiplier;
     const float collectibleConnectionRadius = m_carLocalSphere.radius * collectibleSettings.connectionRadiusMultiplier;
 ''' + block(update, "auto getCollectibleAttachmentRadius =") + ";\n" + update[
-    update.index("\tconst float collectibleConnectionRadiusSquared"):
+    update.index("\tfor (size_t collectibleIndex", update.index("// 黄色サークル内")):
     update.index("\n\t// 指定した中心と範囲内で待機している車をまとめて追従状態へ戻す。")
 ] + "\n}\n"
 methods += r'''

@@ -1,12 +1,31 @@
 #include "CollectibleItem.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 
 namespace
 {
-	// 収集アイテムの必要台数・大きさ・接続範囲・運搬速度倍率はここで調整する。
+	// ===== お宝の調整（ステージ1・2）=====
+	// 各行の左から順に設定。重さは運搬に必要なアリの数。最大数は getMaximumFollowerCount で重さの2倍。
+	// 倍率を大きくすると、見た目・直撃判定・アリが接する外周が一緒に大きくなる。
+	// 高さと判定半径は倍率を掛ける前のモデル単位。判定球の中心は高さの半分。
+	// 判定半径は投げたアリの直撃と呼び戻しに使用。自動接続は待機中のアリを拾う中心からの距離。
+	// 半幅・半奥行はモデル原点から縁までの距離。丸型は楕円、角型は長方形として接続位置を求める。
+	// 縁の余白は縁からアリの中心までの距離。埋まる場合は増やす。自動接続と余白はゲーム内の距離で指定。
+	//                              モデル名       重さ  倍率   高さ   判定半径 自動接続 半幅  半奥行 余白  丸型
+	constexpr TreasureSettings SUGAR{ "sugar_cube.glb", 1, 12.f, 1.00f, .69f, 20.5f, .50f, .50f, 4.5f, false }; // 角砂糖
+	constexpr TreasureSettings BISCUIT{ "biscuit.glb", 2, 25.f, .136f, .50f, 23.f, .50f, .50f, 4.5f, true }; // ビスケット
+	constexpr TreasureSettings CHOCOLATE{ "chocolate.glb", 3, 30.f, .213f, .64f, 27.f, .36f, .56f, 4.5f, false }; // チョコレート
+	constexpr TreasureSettings COOKIE{ "cookie.glb", 2, 23.f, .295f, .65f, 24.f, .50f, .50f, 4.5f, false }; // クッキー
+	constexpr TreasureSettings MARSHMALLOW{ "marshmallow.glb", 1, 12.f, .95f, .73f, 19.f, .59f, .50f, 4.5f, false }; // マシュマロ
+
+	// 同じスポットに置く中心間隔。自動接続半径の2倍より広くすると接続範囲が重ならない。
+	constexpr float SUGAR_SPACING = 42.f;
+	constexpr float MARSHMALLOW_SPACING = 40.f;
+
+	// 以下の必要数・サイズ・接続倍率は従来の収集物用。速度・納品距離・表示位置は共通。
 	const CollectibleItemSettings COLLECTIBLE_ITEM_SETTINGS
 	{
 		3,		// requiredFollowerCount: 運搬開始に必要な車の台数
@@ -20,6 +39,45 @@ namespace
 	};
 
 	constexpr float TWO_PI = 6.28318530718f;
+}
+
+// スポットの中心座標は scene/Stage1.cpp と Stage2.cpp の COLLECTIBLE_START_POSITIONS で調整。
+std::vector<TreasureSpawn> makeTreasureSpawns(
+	int stage, const std::vector<Vector3>& spots, std::mt19937& random)
+{
+	std::vector<TreasureSpawn> result;
+	if (stage == 1 && spots.size() == 1)
+	{
+		// 1スポットに角砂糖3個。正三角形の重心をスポットに合わせる。
+		const float radius = SUGAR_SPACING / std::sqrt(3.f);
+		for (int i = 0; i < 3; ++i)
+		{
+			const float angle = TWO_PI * i / 3.f;
+			result.push_back({ spots.front() + Vector3(
+				radius * std::sin(angle), 0.f, radius * std::cos(angle)), &SUGAR });
+		}
+	}
+	else if (stage == 2 && spots.size() == 4)
+	{
+		// 種類単位で抽選し、マシュマロだけ同じスポットに2個置く。
+		std::array<const TreasureSettings*, 4> groups{ &BISCUIT, &CHOCOLATE, &COOKIE, &MARSHMALLOW };
+		std::shuffle(groups.begin(), groups.end(), random);
+		for (size_t i = 0; i < groups.size(); ++i)
+		{
+			if (groups[i] == &MARSHMALLOW)
+			{
+				const Vector3 offset(0.f, 0.f, MARSHMALLOW_SPACING * .5f);
+				result.push_back({ spots[i] - offset, groups[i] });
+				result.push_back({ spots[i] + offset, groups[i] });
+			}
+			else result.push_back({ spots[i], groups[i] });
+		}
+	}
+	else
+	{
+		for (const auto& spot : spots) result.push_back({ spot, nullptr });
+	}
+	return result;
 }
 
 const CollectibleItemSettings& CollectibleItem::getSettings()
@@ -255,6 +313,19 @@ Vector3 CollectibleItem::getAttachmentPosition(
 	const float angle =
 		TWO_PI *
 		(static_cast<float>(slot) / static_cast<float>(slotCount));
+
+	if (m_treasure)
+	{
+		// モデルの向きに合わせて接続点も回す。角型は最初に交差する辺まで進める。
+		const float x = std::abs(std::cos(angle)) / m_treasure->halfWidth;
+		const float z = std::abs(std::sin(angle)) / m_treasure->halfDepth;
+		const float edge = m_srt.scale.x / (m_treasure->round
+			? std::sqrt(x * x + z * z) : std::max(x, z));
+		const float distance = edge + m_treasure->antGap;
+		const float worldAngle = angle - m_srt.rot.y;
+		return m_srt.pos + Vector3(std::cos(worldAngle) * distance,
+			0.f, std::sin(worldAngle) * distance);
+	}
 
 	return
 		m_srt.pos +

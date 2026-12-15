@@ -319,6 +319,11 @@ namespace {
 
 	std::array g_loadmodel =
 	{
+			Load3DInfo("sugar_cube.glb", "assets/model/sugar_cube.glb", "assets/model/"),
+			Load3DInfo("biscuit.glb", "assets/model/biscuit.glb", "assets/model/"),
+			Load3DInfo("chocolate.glb", "assets/model/chocolate.glb", "assets/model/"),
+			Load3DInfo("cookie.glb", "assets/model/cookie.glb", "assets/model/"),
+			Load3DInfo("marshmallow.glb", "assets/model/marshmallow.glb", "assets/model/"),
 			Load3DInfo("normal_beetle.obj", "assets/model/normal_beetle.obj", "assets/model/"),
 			Load3DInfo(
 				"car000.x",
@@ -1266,12 +1271,14 @@ namespace {
 		return worldSphere;
 	}
 
-	// 人型アイテムと倒した敵アイテムで、描画モデルに対応した境界球を選ぶ。
-	const GM31::GE::Collision::BoundingSphere& getCollectibleLocalSphere(
+	// お宝・人型・倒した敵の描画モデルに対応した境界球を選ぶ。
+	GM31::GE::Collision::BoundingSphere getCollectibleLocalSphere(
 		const CollectibleItem& collectible,
 		const GM31::GE::Collision::BoundingSphere& humanoidSphere,
 		const GM31::GE::Collision::BoundingSphere& playerCarSphere)
 	{
+		if (const auto* treasure = collectible.treasure())
+			return { Vector3(0.f, treasure->height * .5f, 0.f), treasure->hitRadius };
 		return
 			(collectible.getVisualType() ==
 				CollectibleItem::VisualType::DefeatedEnemy)
@@ -1324,6 +1331,13 @@ void WallScene::update(uint64_t deltatime)
 	auto getCollectibleAttachmentRadius =
 		[&](const CollectibleItem& collectible)
 	{
+		// 経路探索には全接続点を含む半径を使い、運搬時に角が壁へ入るのを防ぐ。
+		if (const auto* t = collectible.treasure())
+		{
+			const float extent = t->round ? std::max(t->halfWidth, t->halfDepth)
+				: std::sqrt(t->halfWidth * t->halfWidth + t->halfDepth * t->halfDepth);
+			return extent * t->scale + t->antGap;
+		}
 		if (collectible.getVisualType() !=
 			CollectibleItem::VisualType::DefeatedEnemy)
 		{
@@ -1963,8 +1977,6 @@ void WallScene::update(uint64_t deltatime)
 
 	// 黄色サークル内へ入った待機車を、投擲の直撃なしでもアイテムへ接続する。
 	// プレイヤーの赤・青サークルより先に判定し、重なった場合はアイテム接続を優先する。
-	const float collectibleConnectionRadiusSquared =
-		collectibleConnectionRadius * collectibleConnectionRadius;
 	for (size_t collectibleIndex = 0;
 		collectibleIndex < m_collectibleItems.size();
 		++collectibleIndex)
@@ -1975,6 +1987,9 @@ void WallScene::update(uint64_t deltatime)
 			continue;
 		}
 
+		const float connectionRadius = collectible->treasure()
+			? collectible->treasure()->connectionRadius : collectibleConnectionRadius;
+		const float collectibleConnectionRadiusSquared = connectionRadius * connectionRadius;
 		const Vector3 collectiblePosition = collectible->getSRT().pos;
 		for (size_t followerIndex = 0;
 			followerIndex < m_followerCars.size();
@@ -3373,7 +3388,9 @@ void WallScene::drawStageGrass()
             const auto away=[&](Vector3 c,float r)
             { return (p.x-c.x)*(p.x-c.x)+(p.z-c.z)*(p.z-c.z)>r*r; };
             if (!away(m_playerRespawnPosition,38) || !away(m_stageExitPosition,m_stageExitRadius+10)) return false;
-            for (const auto& item : m_stageSettings.collectibles) if (!away(item,22)) return false;
+            // 複数置いたお宝も、個々の位置を基準に草を避ける。
+            for (const auto& item : m_collectibleItems)
+                if (item && !away(item->getSRT().pos,22)) return false;
             // 板置き場・橋の建設場所・スイッチを草で隠さない。
             for (const auto& bridge : m_stageSettings.bridgePuzzles)
             {
@@ -3437,9 +3454,7 @@ void WallScene::forEachStaticShadowCaster(const std::function<void(const char*, 
     for (const auto& item : m_collectibleItems)
     {
         if (!item || !item->getDrawSRT(pose)) continue;
-        const char* id = item->getVisualType() == CollectibleItem::VisualType::DefeatedEnemy
-            ? item->getDefeatedEnemyMeshId() : "man.fbx";
-        visit(id, pose);
+        visit(item->meshId(), pose);
     }
 }
 
@@ -3709,11 +3724,7 @@ void WallScene::draw(uint64_t deltatime)
 		Matrix4x4 collectibleWorldMtx = collectibleSrt.GetMatrix();
 		Renderer::SetWorldMatrix(&collectibleWorldMtx);
 		ShaderManager::Get<CShader>("Shader3D")->SetGPU();
-		const char* collectibleMeshId =
-			(collectible->getVisualType() ==
-				CollectibleItem::VisualType::DefeatedEnemy)
-			? collectible->getDefeatedEnemyMeshId()
-			: "man.fbx";
+		const char* collectibleMeshId = collectible->meshId();
 		MeshManager::getRenderer<CStaticMeshRenderer>(
 			collectibleMeshId)->Draw();
 	}
@@ -4019,7 +4030,8 @@ void WallScene::drawDebugOverlays()
 				pose), Color(1.0f, 0.9f, 0.0f, 0.5f));
 		if (overlays.connection && item->isAcceptingFollowers())
 			drawGroundOutline(*m_field, m_stageSettings, pose.pos,
-				m_carLocalSphere.radius * CollectibleItem::getSettings().connectionRadiusMultiplier,
+				item->treasure() ? item->treasure()->connectionRadius :
+					m_carLocalSphere.radius * CollectibleItem::getSettings().connectionRadiusMultiplier,
 				Color(1.0f, 0.9f, 0.0f, 0.95f));
 	}
 
@@ -5433,7 +5445,11 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	// 各マップの黄色い星位置へ収集アイテムを配置する。
 	m_collectibleItems.clear();
 	m_collectibleTransportRoutes.clear();
-	const size_t collectibleCount = stageSettings.collectibles.size();
+	// ステージ2への入場時だけ新しく抽選し、ポーズからのやり直しは同じ配置で再開する。
+	if (chooseReflection && stageSettings.number == 2) m_treasureSeed = m_stageRandom();
+	std::mt19937 treasureRandom(m_treasureSeed);
+	const auto spawns = makeTreasureSpawns(stageSettings.number, stageSettings.collectibles, treasureRandom);
+	const size_t collectibleCount = spawns.size();
 	m_collectibleItems.reserve(collectibleCount + enemyCount);
 	const CollectibleItemSettings& collectibleSettings =
 		CollectibleItem::getSettings();
@@ -5444,22 +5460,19 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 			m_localbscollectible.radius
 		: 1.0f;
 
-	for (size_t collectibleIndex = 0;
-		collectibleIndex < collectibleCount;
-		++collectibleIndex)
+	for (const auto& spawn : spawns)
 	{
-		Vector3 spawnPosition = stageSettings.collectibles[collectibleIndex];
-        // ステージ0では、高所の収集物に配置データのY座標を使う。
-        spawnPosition.y = std::max(spawnPosition.y, m_field->GetHeight2(spawnPosition));
-		auto collectible =
-			std::make_unique<CollectibleItem>(this);
+		Vector3 spawnPosition = spawn.position;
+		// 複数配置時もそれぞれの足元で高さを取得。高台では指定した高さを保つ。
+		spawnPosition.y = std::max(spawnPosition.y, m_field->GetHeight2(spawnPosition));
+		auto collectible = spawn.settings
+			? std::make_unique<CollectibleItem>(this, *spawn.settings)
+			: std::make_unique<CollectibleItem>(this);
 		collectible->init();
 		SRT collectibleSrt = collectible->getSRT();
 		collectibleSrt.pos = spawnPosition;
-		collectibleSrt.scale = Vector3(
-			collectibleScale,
-			collectibleScale,
-			collectibleScale);
+		const float scale = spawn.settings ? spawn.settings->scale : collectibleScale;
+		collectibleSrt.scale = Vector3(scale, scale, scale);
 		collectible->setSRT(collectibleSrt);
 		m_collectibleItems.push_back(std::move(collectible));
 	}

@@ -225,6 +225,7 @@ private:
 	// Stageは元の配置。描画・当たり判定・経路探索には反転済みの配置を使う。
 	StageSettings m_stageSettings{};
 	StageReflection m_stageReflection{ StageReflection::Original };
+	unsigned int m_treasureSeed{}; // ポーズからのやり直しでも入場時のお宝配置を再現する。
 	std::mt19937 m_stageRandom{ std::random_device{}() };
 	int m_stageNumber{ START_STAGE_NUMBER };
 	int m_stageStartingFollowerCount{ FOLLOWER_CAR_INITIAL_COUNT };
