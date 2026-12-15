@@ -133,7 +133,7 @@ struct RaisedFloorArea {
         return x==center.x && z==center.z && w==width && d==depth;
     }
 };
-struct PressureGateSettings { int fixedWallSlot{}; };
+struct PressureGateSettings { int fixedWallSlot{}; int requiredFollowers{5}; };
 struct Bridge { std::vector<Vector3> bridgeTiles; Vector3 boardPilePosition; };
 struct Settings { std::vector<PressureGateSettings> pressureGates; std::vector<RaisedFloorArea> raisedFloorAreas; std::vector<Bridge> bridgePuzzles; };
 constexpr int WALLNUM=6, BREAKABLE_WALL_FIRST_INDEX=4, BOUNDARY_WALL_COUNT=1;
@@ -146,6 +146,7 @@ struct WallScene {
     std::array<bool,WALLNUM> m_playerWallCollisionStates{};
     struct { Overlay fixedWalls; } m_debugOverlays;
     Settings m_stageSettings;
+    std::vector<int> m_pressureGateCounts;
     StageFloorMask m_stageFloor;
     Vector3 m_playerRespawnPosition;
     CMaterial m_wallModelMaterial;
@@ -180,6 +181,7 @@ int main() {
     scene.m_walls[4]->width=240; // 両方の描画パスで、3区間の岩の向きを揃える。
     scene.m_walls[5]->width=0;
     scene.m_stageSettings.pressureGates.push_back({1});
+    scene.m_pressureGateCounts={4};
     scene.m_stageSettings.raisedFloorAreas.push_back({{300,20,0},60,20,40});
     scene.m_stageSettings.bridgePuzzles.push_back({{{0,0,50},{0,0,100}},{-50,0,0}});
     scene.m_bridgeDeliveredBoards={3}; scene.m_bridgeReservedBoards={1};
@@ -204,6 +206,11 @@ int main() {
     };
     const auto initial=sameGeometry();
     assert(initial.size()==15); // 固定壁2個、シャッター1個、岩3区間、板8枚、スイッチ1個。
+    assert(initial.back().id==SWITCH_MODEL.id);
+    scene.m_pressureGateCounts[0]=5;
+    const auto pressed=sameGeometry();
+    assert(pressed.back().id==PRESSED_SWITCH_MODEL.id);
+    assert(pressed.back().world==initial.back().world);
     scene.m_breakableWallHealth[0]=0;
     const auto broken=sameGeometry();
     assert(broken.size()==initial.size()-3);

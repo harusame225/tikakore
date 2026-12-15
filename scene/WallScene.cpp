@@ -1361,7 +1361,7 @@ void WallScene::update(uint64_t deltatime)
 		{
 			const float extent = t->round ? std::max(t->halfWidth, t->halfDepth)
 				: std::sqrt(t->halfWidth * t->halfWidth + t->halfDepth * t->halfDepth);
-			return extent * t->scale + t->antGap;
+			return extent * t->scale + t->antGap + collectible.getOuterRingOffset();
 		}
 		if (collectible.getVisualType() !=
 			CollectibleItem::VisualType::DefeatedEnemy)

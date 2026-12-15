@@ -371,7 +371,7 @@ void checkOriginalInitialization(const WallScene& scene) {
         std::map<std::string,int> expected;
         if(config.number==5) expected={{"steak.glb",5},{"negima.glb",3},{"octopus_wiener.glb",2},
             {"bacon.glb",3},{"fried_chicken.glb",4},{"hamburg.glb",5}};
-        else expected={{"apple.glb",5},{"strawberry.glb",2},{"banana.glb",4},{"watermelon.glb",10},
+        else expected={{"apple.glb",5},{"strawberry.glb",2},{"banana.glb",4},{"watermelon.glb",20},
             {"grapes.glb",5},{"peach.glb",4},{"cherries.glb",1}};
         assert(scene.m_collectibleItems.size()==expected.size() && config.collectibles.size()==expected.size());
         for(size_t i=0;i<config.collectibles.size();++i) {
@@ -1605,6 +1605,16 @@ void checkTreasureGroups(int floor, const std::vector<Vector3>& spots) {
             for(int k=0;k<2*t.weight;++k) {
                 assert(item.tryAttachFollower(k));
                 assert(item.isTransporting()==(k+1>=t.weight));
+                if(std::string(t.mesh)=="watermelon.glb") {
+                    assert(t.scale==78.f && t.weight==20);
+                    const float inner=t.halfWidth*t.scale+t.antGap;
+                    const float offset=item.getOuterRingOffset();
+                    assert((offset>0.f)==(k>=30));
+                    for(int i=0;i<=k;++i) {
+                        const float radius=lengthXZ(item.getAttachmentPosition(i,0)-pose.pos);
+                        assert(std::abs(radius-inner-(i>=30?offset:0.f))<.001f);
+                    }
+                }
                 if(floor>=3) for(int a=0;a<=k;++a) for(int b=0;b<a;++b) {
                     auto diff=item.getAttachmentPosition(a,0)-item.getAttachmentPosition(b,0);
                     assert(lengthXZ(diff)>2*11.1733f*FollowerCar::getSettings().followerScale);

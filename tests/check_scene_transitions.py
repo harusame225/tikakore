@@ -297,7 +297,8 @@ struct TitleShadows {
 struct PlayerDepthShadow { static void unbindFloor() {} };
 '''.replace('PLAYER_MODEL_SCALE_DECLARATION', player_model_scale_declaration())
 
-test = r'''
+wall_stub = r'''
+#pragma once
 #include "rendering.h"
 #include "dinput.h"
 #include "system/Inputmanager.h"
@@ -311,6 +312,8 @@ test = r'''
 class WallScene : public IScene {
 public:
     static inline int loads{}, entries{}, updates{}, draws{}, debugDraws{}, disposals{};
+    static inline int selectedStage{};
+    static void selectStartStage(int stage) { selectedStage = stage; }
     int elapsed{};
     void init() override {
         assert(DirectWrite::loadingDraws > 0);
@@ -329,6 +332,10 @@ public:
     void drawDebugUI() override { ++debugDraws; }
     void dispose() override { ++disposals; }
 };
+'''
+
+test = r'''
+#include "scene/WallScene.h"
 REGISTER_CLASS(WallScene)
 
 void setInput(bool enter, int x, int y, bool click) {
@@ -349,10 +356,20 @@ void frame(bool enter, int x = 0, int y = 0, bool click = false, uint64_t elapse
     TitleShadows::glyphs.clear();
     CStaticMeshRenderer::cars.clear();
     HumanActor::players.clear();
+    const int grassBefore = GrassBatch::draws, floorBefore = field::draws;
     SceneManager::Update(elapsed);
     SceneManager::Draw(elapsed);
     if (dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene())) {
-        assert(GrassBatch::loads == 1 && GrassBatch::draws == field::draws);
+        assert(GrassBatch::loads == 1 && field::draws == floorBefore + 1);
+        // ステージ選択とロード中は土の床と選択肢だけを描画する。
+        if (!DirectWrite::lines.empty() && DirectWrite::lines.front() == "ステージセレクト") {
+            assert(GrassBatch::draws == grassBefore && TitleShadows::glyphs.empty());
+            assert(DirectWrite::lines.size() == 8 || DirectWrite::lines.size() == 9);
+            for (int i=1; i<=6; ++i) assert(DirectWrite::lines[i] == "ステージ" + std::to_string(i));
+            assert(DirectWrite::lines[7] == "もどる" && DirectWrite::hovered.size() == 7);
+            return;
+        }
+        assert(GrassBatch::draws == grassBefore + 1);
         assert(CStaticMeshRenderer::cars.size() == CStaticMeshRenderer::shadows.size());
         const auto& legs = CStaticMeshRenderer::antLegs;
         const auto& legShadows = CStaticMeshRenderer::antLegShadows;
@@ -578,7 +595,7 @@ void checkCrossings(unsigned width, unsigned height) {
 
 void checkLoading() {
     assert(dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene()));
-    assert(DirectWrite::lines.back() == "ローディング…" && DirectWrite::hovered.empty());
+    assert(DirectWrite::lines.back() == "ローディング…" && DirectWrite::hovered.size() == 7);
     const auto& loading = DirectWrite::draws.back();
     assert(loading.alignment == DWRITE_TEXT_ALIGNMENT_TRAILING);
     assert(loading.rect.left > Application::width / 2 && loading.rect.right < Application::width);
@@ -616,6 +633,9 @@ int main() {
     ImGui::GetIO().WantCaptureKeyboard = false;
     frame(false);
 
+    frame(true);
+    assert(DirectWrite::lines.front()=="ステージセレクト" && WallScene::selectedStage==0);
+    frame(false);
     // 描画していない場合は、更新が再度来ても読み込み画面からゲームへ進まない。
     setInput(true, 0, 0, false);
     SceneManager::Update(1000000);
@@ -623,6 +643,7 @@ int main() {
     SceneManager::Update(1000000);
     assert(dynamic_cast<TitleScene*>(SceneManager::GetCurrentScene()) && WallScene::loads == 0);
     frame(true);
+    assert(WallScene::selectedStage==1);
     checkLoading();
     frame(true, 640, 633, true, 100000);
     checkLoading();
@@ -672,6 +693,10 @@ int main() {
     assert(DirectWrite::draws.size() == 3 && DirectWrite::draws[1].text == "はじめる");
     assert(DirectWrite::hovered.size() == 1 && DirectWrite::draws[1].fontSize == 36.0f);
     frame(false, 480, 492, true);
+    assert(DirectWrite::lines.front()=="ステージセレクト");
+    frame(false, 720, 400);
+    frame(false, 720, 400, true);
+    assert(WallScene::selectedStage==6);
     checkLoading();
     assert(WallScene::entries == 1);
     frame(false, 480, 492, true, 300000);
@@ -724,12 +749,14 @@ namespace ImGui {
     (directory / 'rendering.h').write_text(rendering)
     (directory / 'system/noncopyable.h').write_text('struct NonCopyable {};\n')
     (directory / 'dinput.h').write_text('''#pragma once
-constexpr int DIK_RETURN = 28;
+constexpr int DIK_RETURN = 28, DIK_ESCAPE = 1, DIK_UP = 200, DIK_DOWN = 208,
+    DIK_LEFT = 203, DIK_RIGHT = 205, DIK_W = 17, DIK_A = 30, DIK_S = 31, DIK_D = 32;
 inline int quitCount{};
 inline void PostQuitMessage(int code) { assert(code == 0); ++quitCount; }
 ''')
     (directory / 'system/Inputmanager.h').write_text(r'''
 #pragma once
+#include "dinput.h"
 class CInputManager {
     bool down{}, triggered{};
     int mouseX{}, mouseY{};
@@ -738,7 +765,7 @@ public:
     enum MouseButton { MOUSE_LEFT };
     static CInputManager& GetInstance() { static CInputManager instance; return instance; }
     void setEnter(bool pressed) { triggered = pressed && !down; down = pressed; }
-    bool IsKeyTriggered(int) const { return triggered; }
+    bool IsKeyTriggered(int key) const { return key == DIK_RETURN && triggered; }
     void setMouse(int x, int y, bool pressed) {
         mouseX = x; mouseY = y; mouseTriggered = pressed && !mouseDown; mouseDown = pressed;
     }
@@ -747,6 +774,7 @@ public:
     bool IsMouseTriggered(MouseButton) const { return mouseTriggered; }
 };
 ''')
+    (directory / 'scene/WallScene.h').write_text(wall_stub)
     (directory / 'check.cpp').write_text(test)
     executable = directory / 'check'
     subprocess.run(['g++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-I', tmp,
