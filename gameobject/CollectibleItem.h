@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include <random>
 
 #include "gameobject.h"
 
@@ -18,6 +19,30 @@ struct CollectibleItemSettings
 	float labelHeightOffset;
 };
 
+// 数値の調整は CollectibleItem.cpp の「お宝の調整」で行う。
+struct TreasureSettings
+{
+	const char* mesh;
+	int weight;
+	float scale;
+	float height;
+	float hitRadius;
+	float connectionRadius;
+	float halfWidth;
+	float halfDepth;
+	float antGap;
+	bool round;
+};
+
+struct TreasureSpawn
+{
+	Vector3 position;
+	const TreasureSettings* settings;
+};
+
+std::vector<TreasureSpawn> makeTreasureSpawns(
+	int stage, const std::vector<Vector3>& spots, std::mt19937& random);
+
 class CollectibleItem final : public gameobject
 {
 public:
@@ -31,6 +56,7 @@ public:
 	enum class VisualType
 	{
 		Humanoid,
+		Treasure,
 		DefeatedEnemy
 	};
 
@@ -47,6 +73,19 @@ public:
 		, m_visualType(visualType)
 		, m_initialTransportDelayMicroseconds(transportDelayMicroseconds)
 	{
+	}
+
+	CollectibleItem(IScene* scene, const TreasureSettings& treasure)
+		: CollectibleItem(scene, treasure.weight, VisualType::Treasure)
+	{
+		m_treasure = &treasure;
+	}
+
+	const TreasureSettings* treasure() const { return m_treasure; }
+	const char* meshId() const
+	{
+		if (m_treasure) return m_treasure->mesh;
+		return m_visualType == VisualType::DefeatedEnemy ? m_defeatedEnemyMeshId : "man.fbx";
 	}
 
 	void update(uint64_t delta) override;
@@ -91,6 +130,7 @@ public:
 private:
 	void completeDelivery(const Vector3& targetPosition);
 
+	const TreasureSettings* m_treasure{};
 	State m_state{ State::WaitingForFollowers };
 	int m_requiredFollowerCount{ 0 };
 	VisualType m_visualType{ VisualType::Humanoid };
