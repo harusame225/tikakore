@@ -319,6 +319,11 @@ namespace {
 
 	std::array g_loadmodel =
 	{
+			Load3DInfo("carrot.glb", "assets/model/carrot.glb", "assets/model/"),
+			Load3DInfo("daikon.glb", "assets/model/daikon.glb", "assets/model/"),
+			Load3DInfo("cherry_tomato.glb", "assets/model/cherry_tomato.glb", "assets/model/"),
+			Load3DInfo("green_pepper.glb", "assets/model/green_pepper.glb", "assets/model/"),
+			Load3DInfo("corn_slice.glb", "assets/model/corn_slice.glb", "assets/model/"),
 			Load3DInfo("tuna_nigiri.glb", "assets/model/tuna_nigiri.glb", "assets/model/"),
 			Load3DInfo("salmon_cut.glb", "assets/model/salmon_cut.glb", "assets/model/"),
 			Load3DInfo("curled_shrimp.glb", "assets/model/curled_shrimp.glb", "assets/model/"),
@@ -5449,8 +5454,8 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	// 各マップの黄色い星位置へ収集アイテムを配置する。
 	m_collectibleItems.clear();
 	m_collectibleTransportRoutes.clear();
-	// ステージ2・3への入場時だけ新しく抽選し、ポーズからのやり直しは同じ配置で再開する。
-	if (chooseReflection && (stageSettings.number == 2 || stageSettings.number == 3)) m_treasureSeed = m_stageRandom();
+	// ステージ2～4への入場時だけ新しく抽選し、ポーズからのやり直しは同じ配置で再開する。
+	if (chooseReflection && stageSettings.number >= 2 && stageSettings.number <= 4) m_treasureSeed = m_stageRandom();
 	std::mt19937 treasureRandom(m_treasureSeed);
 	const auto spawns = makeTreasureSpawns(stageSettings.number, stageSettings.collectibles, treasureRandom);
 	const size_t collectibleCount = spawns.size();

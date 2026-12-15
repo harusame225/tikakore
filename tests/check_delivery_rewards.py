@@ -226,10 +226,10 @@ DECLARATIONS
     void restartCurrentStage();
     void initializeStage(std::unique_ptr<Stage> stage,bool chooseReflection=true) {
         const int number=stage->getSettings().number;
-        const size_t items[]{0,3,5,5,5,6,7}, enemies[]{1,1,0,6,2,6,5};
+        const size_t items[]{0,3,5,5,6,6,7}, enemies[]{1,1,0,6,2,6,5};
         resetProgress(items[number],enemies[number],number,chooseReflection);
     }
-    void initializeStage4() { resetProgress(5, 2, 4); }
+    void initializeStage4() { resetProgress(6, 2, 4); }
     void initializeStage5() { resetProgress(6, 6, 5); }
     void initializeStage6() { resetProgress(7, 5, 6); }
     // 描画をスタブ化し、実際の初期化・終了処理と各階のオブジェクト数を確認する。
@@ -768,7 +768,7 @@ int main() {
     WallScene nextStage;
     assert(!nextStage.startStage(-1) && !nextStage.startStage(WallScene::FINAL_STAGE_NUMBER+1));
     auto& controls=CInputManager::GetInstance();
-    const size_t itemCounts[]{3,5,5,5,6,7}, enemyCounts[]{1,0,6,2,6,5};
+    const size_t itemCounts[]{3,5,5,6,6,7}, enemyCounts[]{1,0,6,2,6,5};
     for(const int casualties:{0,2}) {
         nextStage.onEnter();
         size_t living=20, addedTotal=0;

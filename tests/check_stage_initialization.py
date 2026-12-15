@@ -371,14 +371,16 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
     };
     checkWalls(original.fixedWalls,config.fixedWalls,WallScene::BOUNDARY_WALL_COUNT,true);
     checkWalls(original.breakableWalls,config.breakableWalls,WallScene::BREAKABLE_WALL_FIRST_INDEX,false);
-    if(config.number>=1 && config.number<=3) {
+    if(config.number>=1 && config.number<=4) {
         std::vector<std::string> names;
         size_t index=0;
         for(const auto& spot:config.collectibles) {
             const auto& first=*scene.m_collectibleItems.at(index);
             const std::string mesh=first.meshId();
-            const int count=config.number==1?3:((mesh=="marshmallow.glb" || mesh=="tuna_nigiri.glb")?2:1);
-            const int weight=config.number==3
+            const int count=config.number==1?3:((mesh=="cherry_tomato.glb" || mesh=="marshmallow.glb" || mesh=="tuna_nigiri.glb")?2:1);
+            const int weight=config.number==4
+                ? (mesh=="daikon.glb"?10:mesh=="carrot.glb"?5:mesh=="cherry_tomato.glb"?2:3)
+                : config.number==3
                 ? (mesh=="salmon_cut.glb"?5:(mesh=="curled_shrimp.glb"?2:3))
                 : (count>1?1:(mesh=="chocolate.glb"?4:2));
             Vector3 center{};
@@ -386,6 +388,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
                 const auto& item=*scene.m_collectibleItems.at(index++);
                 assert(item.treasure() && item.meshId()==mesh && item.getRequiredFollowerCount()==weight);
                 assert(item.getSRT().scale.x==item.treasure()->scale);
+                if(config.number==4) assert(item.getSRT().pos.y==std::max(spot.y,scene.m_field->GetHeight2(item.getSRT().pos)));
                 center=center+item.getSRT().pos*(1.f/count);
                 for(int j=1;j<=k;++j) {
                     auto diff=item.getSRT().pos-scene.m_collectibleItems[index-j-1]->getSRT().pos;
@@ -398,6 +401,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         assert(index==scene.m_collectibleItems.size());
         std::sort(names.begin(),names.end());
         if(config.number==1) assert(names.size()==1 && names.front()=="sugar_cube.glb");
+        else if(config.number==4) assert((names==std::vector<std::string>{"carrot.glb","cherry_tomato.glb","corn_slice.glb","daikon.glb","green_pepper.glb"}));
         else if(config.number==3) assert((names==std::vector<std::string>{"curled_shrimp.glb","hamaguri_v2.glb","salmon_cut.glb","tuna_nigiri.glb"}));
         else assert((names==std::vector<std::string>{"biscuit.glb","chocolate.glb","cookie.glb","marshmallow.glb"}));
     } else for(size_t i=0;i<config.collectibles.size();++i)
@@ -432,7 +436,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
             checkRoute(enemy->getSRT().pos,config.playerStartPosition,radius);
     }
     // 分散配置した各個体は、ゲームと同じアリを含む運搬半径で検証する。
-    for(const auto& item:scene.m_collectibleItems)
+    if(config.playableFloorAreas.empty()) for(const auto& item:scene.m_collectibleItems)
         if(const auto* t=item->treasure()) {
             float extent=t->round?std::max(t->halfWidth,t->halfDepth):std::hypot(t->halfWidth,t->halfDepth);
             checkRoute(item->getSRT().pos,config.playerStartPosition,std::max(t->hitRadius*t->scale,extent*t->scale+t->antGap+
@@ -815,7 +819,7 @@ void checkStage4Map() {
         assert(config.fixedWalls.size()==37 && config.breakableWalls.size()==3);
         assert(config.raisedFloorAreas.size()==4 && config.bridgePuzzles.size()==3);
         assert(config.pressureGates.size()==2 && config.collectibles.size()==5);
-        assert(scene.m_totalCollectibleItemCount==7 && scene.m_chaseEnemies.size()==1);
+        assert(scene.m_totalCollectibleItemCount==8 && scene.m_chaseEnemies.size()==1);
         assert(scene.m_enemies.size()==2 && scene.m_floorIntro.isActive());
         checkPosition(scene,scene.m_playerRespawnPosition,{250,0,400});
         checkPosition(scene,scene.m_stageExitPosition,{440,0,-445});
@@ -913,7 +917,7 @@ void checkStage4Map() {
         const auto playerRadius=scene.getPlayerFootprint().radius;
         assert(TransportNavigation::isClear({base.x,base.z},{eastTurn.x,eastTurn.z},playerRadius,exitWallGeometry));
         assert(TransportNavigation::isClear({eastTurn.x,eastTurn.z},{exit.x,exit.z},playerRadius,exitWallGeometry));
-        for(const auto& collectible:config.collectibles) for(float radius:{25.0f,40.0f}) {
+        const auto checkCargo=[&](Vector3 collectible,float radius) {
             const auto& transportSrtPosition=collectible;
             auto itemWalls=scene.transportWallsForTest();
             for(const auto& area:config.raisedFloorAreas)
@@ -922,9 +926,20 @@ void checkStage4Map() {
                         return area.matchesFootprint(wall.center.x,wall.center.z,wall.width,wall.depth);
                     });
             checkRoute(collectible,config.playerStartPosition,radius,itemWalls);
+        };
+        for(const auto& spot:config.collectibles) for(float radius:{25.0f,40.0f}) checkCargo(spot,radius);
+        // 橋完成・ゲート開放後、全スポットで全種類を運搬可能か調べる。トマトは左右両方を確認。
+        for(const auto& spot:config.collectibles) for(const auto& item:scene.m_collectibleItems) {
+            const auto& t=*item->treasure();
+            const float extent=t.round?std::max(t.halfWidth,t.halfDepth):std::hypot(t.halfWidth,t.halfDepth);
+            const float radius=std::max(t.hitRadius*t.scale,extent*t.scale+t.antGap+
+                (scene.m_carLocalSphere.radius+lengthXZ(scene.m_carLocalSphere.center))*FollowerCar::getSettings().followerScale);
+            if(std::string(t.mesh)=="cherry_tomato.glb") {
+                for(float dx:{-18.f,18.f}) checkCargo(spot+Vector3(dx,0,0),radius);
+            } else checkCargo(spot,radius);
         }
     }
-    std::cout<<"Stage 4 passed: exact map, reflections, five collectibles, three independent bridges, two gates and Chase marks.\n";
+    std::cout<<"Stage 4 passed: exact map, reflections, six treasures at five spots, three independent bridges, two gates and Chase marks.\n";
 }
 
 void checkReorderedPuzzles() {
@@ -1527,9 +1542,9 @@ void checkWaterEscapeLifecycle() {
 void checkTreasureGroups(int floor, const std::vector<Vector3>& spots) {
     std::mt19937 rng(42);
     std::vector<std::string> orders;
-    for(int n=0;n<256;++n) {
+    for(int n=0;n<(floor==4?2048:256);++n) {
         auto spawns=makeTreasureSpawns(floor,spots,rng);
-        assert(spawns.size()==5);
+        assert(spawns.size()==(floor==4?6:5));
         std::string order;
         for(const auto& spawn:spawns) {
             const auto& t=*spawn.settings;
@@ -1543,7 +1558,7 @@ void checkTreasureGroups(int floor, const std::vector<Vector3>& spots) {
             for(int k=0;k<2*t.weight;++k) {
                 assert(item.tryAttachFollower(k));
                 assert(item.isTransporting()==(k+1>=t.weight));
-                if(floor==3) for(int a=0;a<=k;++a) for(int b=0;b<a;++b) {
+                if(floor>=3) for(int a=0;a<=k;++a) for(int b=0;b<a;++b) {
                     auto diff=item.getAttachmentPosition(a,0)-item.getAttachmentPosition(b,0);
                     assert(lengthXZ(diff)>2*11.1733f*FollowerCar::getSettings().followerScale);
                 }
@@ -1554,12 +1569,13 @@ void checkTreasureGroups(int floor, const std::vector<Vector3>& spots) {
         }
         if(std::find(orders.begin(),orders.end(),order)==orders.end()) orders.push_back(order);
     }
-    assert(orders.size()==24);
+    assert(orders.size()==(floor==4?120:24));
 }
 
 int main() {
     checkTreasureGroups(2,Stage2().getSettings().collectibles);
     checkTreasureGroups(3,Stage3().getSettings().collectibles);
+    checkTreasureGroups(4,Stage4().getSettings().collectibles);
     // 実際の草配置処理を全ステージ・全反転で実行し、生成とキャッシュ更新を確認する。
     for (int reflection=0;reflection<4;++reflection) {
         WallScene scene;

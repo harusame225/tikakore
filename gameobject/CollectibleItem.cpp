@@ -1,7 +1,6 @@
 #include "CollectibleItem.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <iterator>
 
@@ -22,9 +21,20 @@ namespace
 	constexpr TreasureSettings SHRIMP { "curled_shrimp.glb", 2, 20.f, .375f, 1.056f, 22.f, .855f, .621f, 4.5f, true }; // ボイルエビ
 	constexpr TreasureSettings CLAM   { "hamaguri_v2.glb",   3, 23.f, .646f,  .749f, 25.f, .708f, .549f, 4.5f, true }; // ハマグリ
 
+	// ===== お宝の調整（ステージ4）=====
+	// 重さは必要なアリの数。倍率を変えると見た目・判定半径・接続位置が連動する。
+	// 高さ・判定半径・半幅・半奥行はモデル単位。自動接続距離と縁からアリまでの余白はゲーム内の距離。
+	//                                    モデル名          重さ, 倍率, 高さ, 判定半径, 自動接続, 半幅, 半奥行, 余白, 丸型
+	constexpr TreasureSettings CARROT { "carrot.glb",         5, 22.f, .508f, 1.052f, 30.f, 1.038f, .320f, 4.5f, false }; // 人参
+	constexpr TreasureSettings DAIKON { "daikon.glb",        10, 26.f, .626f, 1.228f, 39.f, 1.225f, .446f, 4.5f, false }; // 大根
+	constexpr TreasureSettings TOMATO { "cherry_tomato.glb",  2, 15.f, 1.063f, .512f, 17.f, .500f, .499f, 4.5f, true }; // プチトマト
+	constexpr TreasureSettings PEPPER { "green_pepper.glb",   3, 24.f, 1.571f, .541f, 23.f, .496f, .494f, 4.5f, true }; // ピーマン
+	constexpr TreasureSettings CORN   { "corn_slice.glb",     3, 26.f, .654f,  .521f, 24.f, .511f, .511f, 4.5f, true }; // トウモロコシの輪切り
+
 	// 同じスポットに置く中心間隔。自動接続半径の2倍より広くすると接続範囲が重ならない。
 	constexpr float SUGAR_SPACING = 42.f;
 	constexpr float MARSHMALLOW_SPACING = 40.f;
+	constexpr float TOMATO_SPACING = 36.f; // プチトマトの左右の間隔。高台の幅にも注意。
 	constexpr float TUNA_SPACING = 44.f; // マグロ寿司2個の中心間隔。壁までの距離にも注意。
 
 	// 以下の必要数・サイズ・接続倍率は従来の収集物用。速度・納品距離・表示位置は共通。
@@ -43,7 +53,8 @@ namespace
 	constexpr float TWO_PI = 6.28318530718f;
 }
 
-// スポットの中心座標は scene/Stage1.cpp ～ Stage3.cpp の COLLECTIBLE_START_POSITIONS で調整。
+// スポットの中心座標は scene/Stage1.cpp ～ Stage3.cpp の COLLECTIBLE_START_POSITIONS、
+// ステージ4は scene/Stage4.cpp の m_settings.collectibles で調整。
 std::vector<TreasureSpawn> makeTreasureSpawns(
 	int stage, const std::vector<Vector3>& spots, std::mt19937& random)
 {
@@ -59,24 +70,27 @@ std::vector<TreasureSpawn> makeTreasureSpawns(
 				radius * std::sin(angle), 0.f, radius * std::cos(angle)), &SUGAR });
 		}
 	}
-	else if ((stage == 2 || stage == 3) && spots.size() == 4)
+	else if (((stage == 2 || stage == 3) && spots.size() == 4) ||
+		(stage == 4 && spots.size() == 5))
 	{
-		// スポット単位で抽選し、同じ組の2個は抽選後に前後へ分ける。
-		using Group = std::array<const TreasureSettings*, 4>;
-		auto groups = stage == 2
-			? Group{ &BISCUIT, &CHOCOLATE, &COOKIE, &MARSHMALLOW }
-			: Group{ &TUNA, &SALMON, &SHRIMP, &CLAM };
+		// 種類ごとに抽選し、同じ組の2個は抽選後に分ける。高台の高さは両方に引き継ぐ。
+		std::vector<const TreasureSettings*> groups;
+		if (stage == 2) groups = { &BISCUIT, &CHOCOLATE, &COOKIE, &MARSHMALLOW };
+		if (stage == 3) groups = { &TUNA, &SALMON, &SHRIMP, &CLAM };
+		if (stage == 4) groups = { &CARROT, &DAIKON, &TOMATO, &PEPPER, &CORN };
 		std::shuffle(groups.begin(), groups.end(), random);
 		for (size_t i = 0; i < groups.size(); ++i)
 		{
-			if (groups[i] == &MARSHMALLOW || groups[i] == &TUNA)
+			const auto* item = groups[i];
+			if (item == &MARSHMALLOW || item == &TUNA || item == &TOMATO)
 			{
-				const float spacing = groups[i] == &TUNA ? TUNA_SPACING : MARSHMALLOW_SPACING;
-				const Vector3 offset(0.f, 0.f, spacing * .5f);
-				result.push_back({ spots[i] - offset, groups[i] });
-				result.push_back({ spots[i] + offset, groups[i] });
+				const Vector3 offset = item == &TOMATO
+					? Vector3(TOMATO_SPACING * .5f, 0.f, 0.f)
+					: Vector3(0.f, 0.f, (item == &TUNA ? TUNA_SPACING : MARSHMALLOW_SPACING) * .5f);
+				result.push_back({ spots[i] - offset, item });
+				result.push_back({ spots[i] + offset, item });
 			}
-			else result.push_back({ spots[i], groups[i] });
+			else result.push_back({ spots[i], item });
 		}
 	}
 	else
@@ -322,17 +336,27 @@ Vector3 CollectibleItem::getAttachmentPosition(
 
 	if (m_treasure)
 	{
-		// 細長い寿司と切り身では等角度だと中央に密集するため、両側の長辺に等間隔で配置。
-		// 奇数匹のときは端に1匹、偶数匹のときは両端に1匹ずつ置く。
-		if (m_treasure == &TUNA || m_treasure == &SALMON)
+		// 細長いお宝では等角度だと中央に密集するため、両側の長辺に等間隔で配置。
+		// 大根は長辺を片側7匹までとし、残りを両端に分散する。
+		if (m_treasure == &TUNA || m_treasure == &SALMON ||
+			m_treasure == &CARROT || m_treasure == &DAIKON)
 		{
 			const float width = m_treasure->halfWidth * m_srt.scale.x;
 			const float depth = m_treasure->halfDepth * m_srt.scale.z;
 			const float gap = m_treasure->antGap;
-			const int ends = slotCount % 2 == 0 ? 2 : 1;
+			const int minimumEnds = slotCount % 2 == 0 ? 2 : 1;
+			const int ends = m_treasure == &DAIKON ? std::max(minimumEnds, slotCount - 14) : minimumEnds;
 			float x = slot == 0 ? width + gap : -width - gap;
 			float z = 0.f;
-			if (slot >= ends)
+			if (slot < ends && ends > 2)
+			{
+				const int count = (ends + 1 - slot % 2) / 2;
+				x = slot % 2 == 0 ? width + gap : -width - gap;
+				const int row = slot / 2;
+				if (count == 2) z = (row == 0 ? 1.f : -1.f) * depth * .5f;
+				if (count == 3 && row > 0) z = (row == 1 ? 1.f : -1.f) * depth * .82f;
+			}
+			else if (slot >= ends)
 			{
 				const int sideIndex = slot - ends;
 				const int perSide = (slotCount - ends) / 2;
