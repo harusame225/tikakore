@@ -257,7 +257,7 @@ void checkRearCamera() {
     for(int frame=0;frame<180;++frame) camera.FollowPlayer(pos,0,false,angle,16667);
     assert(near(camera.GetPosition().y,focus.y+h));
 
-    // X方向の通路へ入ると速度制限付きで切り替え、広場へ出てもその向きを保つ。
+    // X方向の通路で設定に応じた向きになり、広場へ出てもその向きを保つ。
     pos=focus;
     const std::array<CameraWall,2> crossCorridor{{
         {{pos.x,pos.y,pos.z-55},0,2000,100,10},
@@ -272,16 +272,17 @@ void checkRearCamera() {
         assert(std::abs(currentYaw-lastYaw)<=DirectX::XMConvertToRadians(settings.followMaxTurnDegreesPerSecond)*.016667f+.0001f);
         lastYaw=currentYaw;
     }
-    assert(std::abs(lastYaw+PI*.5f)<.01f);
+    const float expectedYaw=ENABLE_CORRIDOR_AUTO_ROTATION ? -PI*.5f : 0.f;
+    assert(std::abs(lastYaw-expectedYaw)<.01f);
     for(int frame=0;frame<180;++frame){
         pos.z+=1;
         camera.FollowPlayer(pos,0,false,angle,16667);
     }
-    assert(std::abs(yaw(pos)+PI*.5f)<.01f);
+    assert(std::abs(yaw(pos)-expectedYaw)<.01f);
     // 見下ろしから戻しても、体の向きで固定方向をリセットしない。
     camera.FollowPlayer(pos,0,true,angle,16667);
     camera.FollowPlayer(pos,0,false,angle,16667);
-    assert(std::abs(yaw(pos)+PI*.5f)<.01f);
+    assert(std::abs(yaw(pos)-expectedYaw)<.01f);
 
     // ステージ初期化後も、見下ろしから戻した時に壁の判定を行う。
     camera.FollowPlayer(focus,0,false,angle,0,{},true);
@@ -337,7 +338,8 @@ void checkCorridorEntry() {
         }
         pos.x=sign*25;
         camera.FollowPlayer(pos,0,topDown,angle,16667,view);
-        assert(offsetX()*sign<-.001f);
+        if (ENABLE_CORRIDOR_AUTO_ROTATION) assert(offsetX()*sign<-.001f);
+        else assert(near(offsetX(),0));
     }
 }
 void checkTopDownCorridors() {
@@ -366,7 +368,7 @@ void checkTopDownCorridors() {
                 DirectX::XMConvertToRadians(settings.followMaxTurnDegreesPerSecond)*.016667f+.0001f);
             previous=current;
         }
-        const float expected=alongX ? -sign*PI*.5f : (sign>0 ? PI : 0.0f);
+        const float expected=!ENABLE_CORRIDOR_AUTO_ROTATION ? PI : alongX ? -sign*PI*.5f : (sign>0 ? PI : 0.0f);
         assert(std::abs(std::remainder(yaw()-expected,2*PI))<.01f);
         // 停止・後退中も通路方向を保つ。
         for(int frame=0;frame<100;++frame) {
@@ -502,7 +504,7 @@ int main() {
     state.init();
     assert(state.m_bossEnemyHealth.size() == count);
     assert(enemy::getSettings().maxHealth > 0 && enemy::getVisionRange() > 0);
-    std::cout << "Gameplay settings and camera checks passed: wall clearance, recovery, smooth turning, adjustable heights, camera modes (enemies: " << count << ")\n";
+    std::cout << "Gameplay settings and camera checks passed: wall clearance, recovery, corridor rotation=" << ENABLE_CORRIDOR_AUTO_ROTATION << ", adjustable heights, camera modes (enemies: " << count << ")\n";
 }
 '''.replace("ACCESS_CHECKS", access_checks)
 
@@ -512,6 +514,8 @@ with tempfile.TemporaryDirectory(prefix="gameplay-settings-") as temporary:
         changed_enemy = enemy_code
         changed_camera = camera
         if count is not None:
+            if count == 3:
+                changed_camera = changed_camera.replace("ENABLE_CORRIDOR_AUTO_ROTATION = false", "ENABLE_CORRIDOR_AUTO_ROTATION = true")
             positions = block(changed_enemy, "const std::vector<Vector3> ENEMY_START_POSITIONS")
             replacement = "const std::vector<Vector3> ENEMY_START_POSITIONS {" + ",".join(
                 f"Vector3({i * 100}.0f, 0.0f, 0.0f)" for i in range(count)) + "}"
