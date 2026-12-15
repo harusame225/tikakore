@@ -7,19 +7,13 @@
 
 namespace
 {
-	// ===== お宝の調整（ステージ1・2）=====
-	// 各行の左から順に設定。重さは運搬に必要なアリの数。最大数は getMaximumFollowerCount で重さの2倍。
-	// 倍率を大きくすると、見た目・直撃判定・アリが接する外周が一緒に大きくなる。
-	// 高さと判定半径は倍率を掛ける前のモデル単位。判定球の中心は高さの半分。
-	// 判定半径は投げたアリの直撃と呼び戻しに使用。自動接続は待機中のアリを拾う中心からの距離。
-	// 半幅・半奥行はモデル原点から縁までの距離。丸型は楕円、角型は長方形として接続位置を求める。
-	// 縁の余白は縁からアリの中心までの距離。埋まる場合は増やす。自動接続と余白はゲーム内の距離で指定。
-	//                              モデル名       重さ  倍率   高さ   判定半径 自動接続 半幅  半奥行 余白  丸型
-	constexpr TreasureSettings SUGAR{ "sugar_cube.glb", 1, 12.f, 1.00f, .69f, 20.5f, .50f, .50f, 4.5f, false }; // 角砂糖
-	constexpr TreasureSettings BISCUIT{ "biscuit.glb", 2, 25.f, .136f, .50f, 23.f, .50f, .50f, 4.5f, true }; // ビスケット
-	constexpr TreasureSettings CHOCOLATE{ "chocolate.glb", 3, 30.f, .213f, .64f, 27.f, .36f, .56f, 4.5f, false }; // チョコレート
-	constexpr TreasureSettings COOKIE{ "cookie.glb", 2, 23.f, .295f, .65f, 24.f, .50f, .50f, 4.5f, false }; // クッキー
-	constexpr TreasureSettings MARSHMALLOW{ "marshmallow.glb", 1, 12.f, .95f, .73f, 19.f, .59f, .50f, 4.5f, false }; // マシュマロ
+	// ===== お宝の調整（ステージ1・2）=====。
+	//                                          モデル名     重さ,倍率,高さ,判定半径,自動接続,半幅,半奥行,余白,丸型
+	constexpr TreasureSettings SUGAR	   { "sugar_cube.glb" , 1, 12.f, 1.00f, .69f, 20.5f, .50f, .50f, 4.5f, false }; // 角砂糖
+	constexpr TreasureSettings BISCUIT	   { "biscuit.glb"	  , 2, 25.f, .136f, .50f,  23.f, .50f, .50f, 4.5f, true };  // ビスケット
+	constexpr TreasureSettings CHOCOLATE   { "chocolate.glb"  , 4, 60.f, .213f, .64f,  27.f, .36f, .56f, 4.5f, false }; // チョコレート
+	constexpr TreasureSettings COOKIE      { "cookie.glb"     , 2, 23.f, .295f, .65f,  24.f, .50f, .50f, 4.5f, false }; // クッキー
+	constexpr TreasureSettings MARSHMALLOW { "marshmallow.glb", 1, 12.f,  .95f, .73f,  19.f, .59f, .50f, 4.5f, false }; // マシュマロ
 
 	// 同じスポットに置く中心間隔。自動接続半径の2倍より広くすると接続範囲が重ならない。
 	constexpr float SUGAR_SPACING = 42.f;
