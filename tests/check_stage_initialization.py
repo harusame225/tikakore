@@ -371,14 +371,16 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
     };
     checkWalls(original.fixedWalls,config.fixedWalls,WallScene::BOUNDARY_WALL_COUNT,true);
     checkWalls(original.breakableWalls,config.breakableWalls,WallScene::BREAKABLE_WALL_FIRST_INDEX,false);
-    if(config.number==1 || config.number==2) {
+    if(config.number>=1 && config.number<=3) {
         std::vector<std::string> names;
         size_t index=0;
         for(const auto& spot:config.collectibles) {
             const auto& first=*scene.m_collectibleItems.at(index);
             const std::string mesh=first.meshId();
-            const int count=config.number==1?3:(mesh=="marshmallow.glb"?2:1);
-            const int weight=count>1?1:(mesh=="chocolate.glb"?3:2);
+            const int count=config.number==1?3:((mesh=="marshmallow.glb" || mesh=="tuna_nigiri.glb")?2:1);
+            const int weight=config.number==3
+                ? (mesh=="salmon_cut.glb"?5:(mesh=="curled_shrimp.glb"?2:3))
+                : (count>1?1:(mesh=="chocolate.glb"?4:2));
             Vector3 center{};
             for(int k=0;k<count;++k) {
                 const auto& item=*scene.m_collectibleItems.at(index++);
@@ -396,6 +398,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         assert(index==scene.m_collectibleItems.size());
         std::sort(names.begin(),names.end());
         if(config.number==1) assert(names.size()==1 && names.front()=="sugar_cube.glb");
+        else if(config.number==3) assert((names==std::vector<std::string>{"curled_shrimp.glb","hamaguri_v2.glb","salmon_cut.glb","tuna_nigiri.glb"}));
         else assert((names==std::vector<std::string>{"biscuit.glb","chocolate.glb","cookie.glb","marshmallow.glb"}));
     } else for(size_t i=0;i<config.collectibles.size();++i)
         sameXZ(scene.m_collectibleItems[i]->getSRT().pos,config.collectibles[i]);
@@ -428,11 +431,12 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         for(const auto& enemy:scene.m_enemies)
             checkRoute(enemy->getSRT().pos,config.playerStartPosition,radius);
     }
-    // 分散配置した各個体は、アリを含む外周に余裕を持たせた半径で検証する。
+    // 分散配置した各個体は、ゲームと同じアリを含む運搬半径で検証する。
     for(const auto& item:scene.m_collectibleItems)
         if(const auto* t=item->treasure()) {
             float extent=t->round?std::max(t->halfWidth,t->halfDepth):std::hypot(t->halfWidth,t->halfDepth);
-            checkRoute(item->getSRT().pos,config.playerStartPosition,extent*t->scale+t->antGap+6.f);
+            checkRoute(item->getSRT().pos,config.playerStartPosition,std::max(t->hitRadius*t->scale,extent*t->scale+t->antGap+
+                (scene.m_carLocalSphere.radius+lengthXZ(scene.m_carLocalSphere.center))*FollowerCar::getSettings().followerScale));
         }
     if(config.playableFloorAreas.empty())
         checkRoute(config.playerStartPosition,config.exitPosition,scene.getPlayerFootprint().radius);
@@ -1520,11 +1524,11 @@ void checkWaterEscapeLifecycle() {
     std::cout<<"BreathEnemy scene integration: Stage0 spawn, seven carriers, frog corpse, detach, timed death, blue-circle rescue, HUD loss and resets passed.\n";
 }
 
-void checkTreasureGroups() {
+void checkTreasureGroups(int floor, const std::vector<Vector3>& spots) {
     std::mt19937 rng(42);
     std::vector<std::string> orders;
     for(int n=0;n<256;++n) {
-        auto spawns=makeTreasureSpawns(2,Stage2().getSettings().collectibles,rng);
+        auto spawns=makeTreasureSpawns(floor,spots,rng);
         assert(spawns.size()==5);
         std::string order;
         for(const auto& spawn:spawns) {
@@ -1539,6 +1543,10 @@ void checkTreasureGroups() {
             for(int k=0;k<2*t.weight;++k) {
                 assert(item.tryAttachFollower(k));
                 assert(item.isTransporting()==(k+1>=t.weight));
+                if(floor==3) for(int a=0;a<=k;++a) for(int b=0;b<a;++b) {
+                    auto diff=item.getAttachmentPosition(a,0)-item.getAttachmentPosition(b,0);
+                    assert(lengthXZ(diff)>2*11.1733f*FollowerCar::getSettings().followerScale);
+                }
             }
             assert(!item.tryAttachFollower(99));
             auto pos=item.getAttachmentPosition(0,0);
@@ -1550,7 +1558,8 @@ void checkTreasureGroups() {
 }
 
 int main() {
-    checkTreasureGroups();
+    checkTreasureGroups(2,Stage2().getSettings().collectibles);
+    checkTreasureGroups(3,Stage3().getSettings().collectibles);
     // 実際の草配置処理を全ステージ・全反転で実行し、生成とキャッシュ更新を確認する。
     for (int reflection=0;reflection<4;++reflection) {
         WallScene scene;
@@ -1791,9 +1800,9 @@ int main() {
         chooseNextReflection(scene,cycle);assert(scene.startStage(3,true));
         checkMirroredInitialization(scene,cycle);
         assert(dynamic_cast<Stage3*>(scene.m_stage.get()));
-        assert(scene.m_stageNumber==3 && scene.m_totalCollectibleItemCount==10);
+        assert(scene.m_stageNumber==3 && scene.m_totalCollectibleItemCount==11);
         assert(scene.getLivingFollowerCount()==16 && scene.m_gameTimer.getRemainingMilliseconds()==300000);
-        assert(scene.m_enemies.size()==6 && scene.m_collectibleItems.size()==4 && scene.m_chaseEnemies.size()==1);
+        assert(scene.m_enemies.size()==6 && scene.m_collectibleItems.size()==5 && scene.m_chaseEnemies.size()==1);
         assert(scene.m_stageSettings.fixedWalls.size()==18 && scene.m_stageSettings.breakableWalls.size()==7);
         checkPosition(scene,scene.m_playerRespawnPosition,{0,0,0});
         checkPosition(scene,scene.m_stageExitPosition,{-350,0,-450});
@@ -1842,10 +1851,10 @@ int main() {
                 }
             }
         }
-        // 敵6体をすべて倒すと収集物が6個増えるが、総数の10個は変わらない。
+        // 敵6体をすべて倒すと収集物が6個増えるが、総数の11個は変わらない。
         for(size_t i=0;i<scene.m_enemies.size();++i) scene.damageEnemy(i,1000);
-        assert(scene.m_collectibleItems.size()==10 && scene.m_totalCollectibleItemCount==10);
-        for(size_t i=6;i<10;++i) {
+        assert(scene.m_collectibleItems.size()==11 && scene.m_totalCollectibleItemCount==11);
+        for(size_t i=7;i<11;++i) {
             assert(scene.m_collectibleItems[i]->getRequiredFollowerCount()==7);
             assert(std::string(scene.m_collectibleItems[i]->getDefeatedEnemyMeshId())=="breath_frog.obj");
             assert(scene.m_collectibleItems[i]->isTransportLocked());

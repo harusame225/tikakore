@@ -226,7 +226,7 @@ DECLARATIONS
     void restartCurrentStage();
     void initializeStage(std::unique_ptr<Stage> stage,bool chooseReflection=true) {
         const int number=stage->getSettings().number;
-        const size_t items[]{0,1,4,4,5,6,7}, enemies[]{1,1,0,6,2,6,5};
+        const size_t items[]{0,3,5,5,5,6,7}, enemies[]{1,1,0,6,2,6,5};
         resetProgress(items[number],enemies[number],number,chooseReflection);
     }
     void initializeStage4() { resetProgress(5, 2, 4); }
@@ -234,9 +234,9 @@ DECLARATIONS
     void initializeStage6() { resetProgress(7, 5, 6); }
     // 描画をスタブ化し、実際の初期化・終了処理と各階のオブジェクト数を確認する。
     void initializeStage0() { resetProgress(0, 1, 0); }
-    void initializeStage1() { resetProgress(1, 1, 1); }
-    void initializeStage2() { resetProgress(4, 0, 2); }
-    void initializeStage3() { resetProgress(4, 6, 3); }
+    void initializeStage1() { resetProgress(3, 1, 1); }
+    void initializeStage2() { resetProgress(5, 0, 2); }
+    void initializeStage3() { resetProgress(5, 6, 3); }
     void gameplayUpdate(uint64_t deltatime) {
 GAME_INPUT
     }
@@ -768,7 +768,7 @@ int main() {
     WallScene nextStage;
     assert(!nextStage.startStage(-1) && !nextStage.startStage(WallScene::FINAL_STAGE_NUMBER+1));
     auto& controls=CInputManager::GetInstance();
-    const size_t itemCounts[]{1,4,4,5,6,7}, enemyCounts[]{1,0,6,2,6,5};
+    const size_t itemCounts[]{3,5,5,5,6,7}, enemyCounts[]{1,0,6,2,6,5};
     for(const int casualties:{0,2}) {
         nextStage.onEnter();
         size_t living=20, addedTotal=0;
@@ -909,7 +909,7 @@ int main() {
     controls.setDigit(-1);
     nextStage.onEnter();
     assert(nextStage.m_stageNumber == 1 && nextStage.getLivingFollowerCount() == 20);
-    assert(nextStage.m_totalCollectibleItemCount == 2 && nextStage.getDeliveredItemCount() == 0);
+    assert(nextStage.m_totalCollectibleItemCount == 4 && nextStage.getDeliveredItemCount() == 0);
     // 全収集後でも、出口への移動中に制限時間が切れたら終了する。
     nextStage.resetProgress(1, 0); nextStage.m_gameTimer.start();
     auto& lateCargo = *nextStage.m_collectibleItems.front();
@@ -1034,7 +1034,7 @@ int main() {
     input.setEnter(true);
     scene.updateControls(16667);
     assert(scene.isResult() && !scene.isClear() && !scene.m_gameTimer.hasExpired());
-    assert(scene.result.collectedItems == 1 && scene.result.totalItems == 2);
+    assert(scene.result.collectedItems == 1 && scene.result.totalItems == 4);
     assert(scene.result.remainingTime == scene.m_gameTimer.getDisplayText());
     assert(scene.result.followersAdded == scene.m_totalFollowersAdded);
     assert(scene.result.outcome==ResultOutcome::Finished);
