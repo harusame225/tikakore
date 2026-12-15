@@ -38,6 +38,7 @@ struct CameraWall
 	float width;
 	float height;
 	float depth;
+	bool fixed{ true }; // 通路の向きは固定壁だけで判定する。
 };
 
 class Camera {
@@ -52,7 +53,8 @@ class Camera {
 	Vector3 m_previousPosition{};
 	CorridorAxis m_corridor{CorridorAxis::None};
 	CorridorAxis m_candidateCorridor{CorridorAxis::None};
-	float m_candidateSeconds{};
+	Vector3 m_corridorEntry{};
+	float m_outsideSeconds{};
 	float m_followDistanceFraction{1.0f};
 	bool m_followActive{};
 	uint64_t m_damageShakeRemaining{};

@@ -3117,7 +3117,7 @@ void WallScene::updateGameplayCamera(uint64_t deltaMicroseconds, bool snap)
 		const float depth = getWallDepth(wallIndex, m_stageSettings);
 		if (width <= 0.0f || height <= 0.0f || depth <= 0.0f) continue;
 		const auto srt = wall->getSRT();
-		walls[wallCount++] = { srt.pos, srt.rot.y, width, height, depth };
+		walls[wallCount++] = { srt.pos, srt.rot.y, width, height, depth, breakableSlot < 0 };
 	}
 	m_camera.FollowPlayer(playerSrt.pos, playerSrt.rot.y, m_isTopDownCamera,
 		m_topDownCameraAngleDegrees, deltaMicroseconds,

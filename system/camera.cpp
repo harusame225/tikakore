@@ -164,6 +164,7 @@ Camera::CorridorAxis Camera::detectCorridor(const Vector3& position, std::span<c
 			float positive = 2.0f, negative = 2.0f;
 			for (const auto& wall : walls)
 			{
+				if (!wall.fixed) continue;
 				float enter{}, leave{};
 				if (clipCameraBoom(position, direction, wall, 0.0f, enter, leave))
 					positive = std::min(positive, enter);
@@ -180,25 +181,36 @@ Camera::CorridorAxis Camera::detectCorridor(const Vector3& position, std::span<c
 
 void Camera::updateFollowHeading(const Vector3& position, float seconds, std::span<const CameraWall> walls)
 {
-	const Vector3 movement = position - m_previousPosition;
-	m_previousPosition = position;
+	// 壊せる壁の中心は通路の入口から半マス。設備の有無や移動速度に左右されない。
+	constexpr float turnDistance = 25.0f;
 	const auto candidate = detectCorridor(position, walls);
 	if (candidate != m_candidateCorridor)
 	{
 		m_candidateCorridor = candidate;
-		m_candidateSeconds = 0.0f;
+		m_corridorEntry = m_previousPosition;
 	}
-	m_candidateSeconds += seconds;
-	if (candidate != m_corridor && m_candidateSeconds >= (candidate == CorridorAxis::None ? 0.35f : 0.18f))
+	m_previousPosition = position;
+	if (candidate == CorridorAxis::None)
 	{
-		m_corridor = candidate;
-		if (m_corridor != CorridorAxis::None)
+		// 入口付近で判定が一瞬途切れても、同じ通路で再旋回させない。
+		m_outsideSeconds += seconds;
+		if (m_outsideSeconds >= 0.35f) m_corridor = CorridorAxis::None;
+	}
+	else
+	{
+		m_outsideSeconds = 0.0f;
+		if (candidate != m_corridor)
 		{
-			const bool alongX = m_corridor == CorridorAxis::X;
-			float travel = alongX ? movement.x : movement.z;
-			if (std::abs(travel) < 0.01f)
-				travel = alongX ? -std::sin(m_followYaw) : -std::cos(m_followYaw);
-			m_targetYaw = alongX ? (travel > 0 ? -PI * 0.5f : PI * 0.5f) : (travel > 0 ? PI : 0.0f);
+			const bool alongX = candidate == CorridorAxis::X;
+			const float travel = alongX ? position.x - m_corridorEntry.x : position.z - m_corridorEntry.z;
+			// 進行方向の半マス後ろも通路なら、入口を十分に通過している。
+			Vector3 behind = position;
+			(alongX ? behind.x : behind.z) -= std::copysign(turnDistance, travel);
+			if (std::abs(travel) > 0.001f && detectCorridor(behind, walls) == candidate)
+			{
+				m_corridor = candidate;
+				m_targetYaw = alongX ? (travel > 0 ? -PI * 0.5f : PI * 0.5f) : (travel > 0 ? PI : 0.0f);
+			}
 		}
 	}
 
@@ -231,7 +243,8 @@ void Camera::FollowPlayer(const Vector3& playerPosition, float playerYaw,
 		m_targetYaw = m_followYaw;
 		m_previousPosition = playerPosition;
 		m_corridor = m_candidateCorridor = CorridorAxis::None;
-		m_candidateSeconds = 0.0f;
+		m_corridorEntry = playerPosition;
+		m_outsideSeconds = 0.0f;
 		m_followDistanceFraction = 1.0f;
 	}
 	else
