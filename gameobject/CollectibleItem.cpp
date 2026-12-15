@@ -42,7 +42,7 @@ namespace
 	constexpr TreasureSettings APPLE      { "apple.glb",       5, 43.f, 1.055f, .537f, 30.f, .518f, .516f, 4.5f, true }; // リンゴ
 	constexpr TreasureSettings STRAWBERRY { "strawberry.glb",  2, 24.f,  .918f, .536f, 20.f, .499f, .432f, 4.5f, true }; // イチゴ
 	constexpr TreasureSettings BANANA     { "banana.glb",      4, 23.f,  .838f, 1.159f, 33.f, 1.002f, .649f, 4.5f, true }; // バナナ
-	constexpr TreasureSettings WATERMELON { "watermelon.glb", 10, 78.f, 1.218f, .508f, 46.f, .508f, .508f, 4.5f, true }; // スイカ
+	constexpr TreasureSettings WATERMELON { "watermelon.glb", 20, 78.f, 1.218f, .508f, 46.f, .508f, .508f, 4.5f, true }; // スイカ
 	constexpr TreasureSettings GRAPES     { "grapes.glb",      5, 28.f, 1.059f, .885f, 32.f, .883f, .497f, 4.5f, true }; // ブドウ
 	constexpr TreasureSettings PEACH      { "peach.glb",       4, 37.f,  .943f, .535f, 27.f, .516f, .488f, 4.5f, true }; // モモ
 	constexpr TreasureSettings CHERRIES   { "cherries.glb",    1, 15.f, 1.551f, .647f, 17.f, .646f, .326f, 4.5f, true }; // サクランボ
