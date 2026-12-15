@@ -136,18 +136,19 @@ checks = r'''
 bool near(float a, float b) { return std::abs(a-b) < 0.001f; }
 void checkWheelHeight() {
     const auto& settings=Camera::getSettings();
-    assert(near(settings.followHeight,250) && near(settings.topDownHeight,250));
-    assert(near(settings.minimumHeight,250) && near(settings.maximumHeight,450));
+    assert(near(settings.followHeight,250) && near(settings.topDownHeight,300));
+    assert(near(settings.minimumHeight,100) && near(settings.maximumHeight,450));
     for(bool topDown:{false,true}){
         Camera camera;
         const Vector3 base{10,7,20};
         const float angle=settings.topDownInitialAngleDegrees;
         auto height=[&](){return topDown ? camera.GetTopDownHeight() : camera.GetFollowHeight();};
         camera.FollowPlayer(base,0,topDown,angle,0,{},true);
-        assert(near(camera.GetPosition().y,257));
-        camera.AdjustHeightWithWheel(-1,topDown);assert(near(height(),250));
-        camera.AdjustHeightWithWheel(1,topDown);assert(near(height(),275));
-        camera.AdjustHeightWithWheel(.5f,topDown);assert(near(height(),287.5f));
+        const float initial=topDown ? settings.topDownHeight : settings.followHeight;
+        assert(near(camera.GetPosition().y,base.y+initial));
+        camera.AdjustHeightWithWheel(-1,topDown);assert(near(height(),initial-25));
+        camera.AdjustHeightWithWheel(1,topDown);assert(near(height(),initial));
+        camera.AdjustHeightWithWheel(.5f,topDown);assert(near(height(),initial+12.5f));
         camera.AdjustHeightWithWheel(100,topDown);assert(near(height(),450));
         camera.AdjustHeightWithWheel(0,topDown);assert(near(height(),450));
         camera.AdjustHeightWithWheel(std::numeric_limits<float>::quiet_NaN(),topDown);
@@ -156,9 +157,9 @@ void checkWheelHeight() {
         assert(near(camera.GetPosition().y,457));
         camera.Init();
         assert(near(height(),450)); // ステージ初期化後も調整値を保つ。
-        camera.AdjustHeightWithWheel(-100,topDown);assert(near(height(),250));
+        camera.AdjustHeightWithWheel(-100,topDown);assert(near(height(),settings.minimumHeight));
         camera.SetFollowHeight(1000);assert(near(camera.GetFollowHeight(),450));
-        camera.SetTopDownHeight(-1000);assert(near(camera.GetTopDownHeight(),250));
+        camera.SetTopDownHeight(-1000);assert(near(camera.GetTopDownHeight(),settings.minimumHeight));
     }
 }
 void checkRearCamera() {
@@ -303,9 +304,41 @@ void checkRearCamera() {
     camera.FollowPlayer(focus,0,true,angle,16667);
     assert(near(camera.GetPosition().y,focus.y+overheadHeight));
     const float overheadDistance=(topDown.z-focus.z)*overheadHeight/settings.topDownHeight;
-    assert(near(camera.GetPosition().z,focus.z+overheadDistance));
+    assert(near(camera.GetPosition().z,focus.z-overheadDistance));
     camera.FollowPlayer(focus,0,false,angle,16667);
     assert(near(camera.GetPosition().y,focus.y+rearHeight));
+}
+void checkCorridorEntry() {
+    const float angle=Camera::getSettings().topDownInitialAngleDegrees;
+    for(bool topDown:{false,true}) for(bool gate:{false,true})
+    for(float sign:{-1.f,1.f}) for(float step:{1.f,8.f}) {
+        Camera camera;
+        Vector3 pos{-sign,0,0};
+        const std::array<CameraWall,3> walls{{
+            {{sign*100,0,-55},0,200,100,10},
+            {{sign*100,0,55},0,200,100,10},
+            {{sign*25,0,0},0,25,100,100,false}
+        }};
+        const std::span<const CameraWall> view(walls.data(),gate?3:2);
+        camera.FollowPlayer(pos,0,topDown,angle,0,view,true);
+        auto offsetX=[&](){return camera.GetPosition().x-pos.x;};
+        // 入口で立ち止まっても、途中で引き返しても回転しない。
+        for(float x:{0.f,16.f,8.f,0.f}) {
+            pos.x=sign*x;
+            for(int i=0;i<60;++i) {
+                camera.FollowPlayer(pos,0,topDown,angle,16667,view);
+                assert(near(offsetX(),0));
+            }
+        }
+        for(float x=step;x<=24;x+=step) {
+            pos.x=sign*x;
+            camera.FollowPlayer(pos,0,topDown,angle,16667,view);
+            assert(near(offsetX(),0));
+        }
+        pos.x=sign*25;
+        camera.FollowPlayer(pos,0,topDown,angle,16667,view);
+        assert(offsetX()*sign<-.001f);
+    }
 }
 void checkTopDownCorridors() {
     const auto& settings=Camera::getSettings();
@@ -356,7 +389,7 @@ void checkTopDownCorridors() {
         assert(std::abs(std::remainder(yaw()-expected,2*PI))<.01f);
         camera.AdjustHeightWithWheel(-100,true);
         camera.FollowPlayer(pos,0,true,angle,16667);
-        assert(near(camera.GetPosition().y-pos.y,250));
+        assert(near(camera.GetPosition().y-pos.y,settings.minimumHeight));
         // Cキーで往復しても水平の向きを引き継ぐ。
         camera.FollowPlayer(pos,0,false,angle,0);
         assert(std::abs(std::remainder(yaw()-expected,2*PI))<.01f);
@@ -416,6 +449,7 @@ void checkDamageShake() {
 int main() {
     ACCESS_CHECKS
     checkDamageShake();
+    checkCorridorEntry();
     checkRearCamera();
     checkTopDownCorridors();
     checkWheelHeight();
@@ -452,7 +486,7 @@ int main() {
     camera.FollowPlayer(base, 0, true, angle, 16667);
     camera.AdjustHeightWithWheel(1,true);
     camera.FollowPlayer(base,0,true,angle,16667);
-    assert(near(camera.GetPosition().y,base.y+275));
+    assert(near(camera.GetPosition().y,base.y+cameraSettings.topDownHeight+cameraSettings.wheelHeightStep));
     const auto wheelOffset=camera.GetPosition()-base;
     assert(near(std::hypot(wheelOffset.x,wheelOffset.z),wheelOffset.y/std::tan(angle*PI/180)));
     assert(Camera::clampTopDownAngle(-1000) >= 1 && Camera::clampTopDownAngle(1000) <= 89);
