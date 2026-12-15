@@ -3301,7 +3301,7 @@ bool WallScene::updatePauseMenu()
 void WallScene::restartCurrentStage()
 {
 	if (!m_stage) return;
-	// 現在の階の報酬・消滅だけを戻し、前の階までの増加数と入場時の台数・反転配置を保つ。
+	// 現在の階の報酬・消滅だけを戻し、前の階までの増加数と入場時の台数・お宝配置を保つ。
 	m_totalFollowersAdded = m_stageStartingFollowersAdded;
 	initializeStage(std::move(m_stage), false);
 	startFloorIntroAndTimer();
@@ -5174,22 +5174,13 @@ void WallScene::initializeStage6()
 }
 
 // 配置はステージ別、タイマー・運搬・戦闘・隊列の初期化は共通。
-void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflection)
+void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool rerollTreasures)
 {
-	// 同じ反転方向で次のステージへ移動した場合も、草を作り直す。
+	// ステージを初期化するたびに草を作り直す。
 	m_grassReflection.reset();
 	m_floorIntro.reset();
 	m_stage = std::move(stage);
-	// 入場・再挑戦・デバッグ移動ごとに一度だけ、各25%で配置を選ぶ。
-	// ポーズからのやり直しは、直前と同じマップの向きで再開する。
-	if (chooseReflection)
-	{
-		m_stageReflection = m_stage->getSettings().number == 0
-            ? StageReflection::Original
-            : static_cast<StageReflection>(
-                std::uniform_int_distribution<int>(0, 3)(m_stageRandom));
-	}
-	m_stageSettings = reflectStageSettings(m_stage->getSettings(), m_stageReflection);
+	m_stageSettings = m_stage->getSettings();
     m_abyssTransportWalls.clear();
     m_bridgeDeliveredBoards.assign(m_stageSettings.bridgePuzzles.size(), 0);
     m_bridgeReservedBoards.assign(m_stageSettings.bridgePuzzles.size(), 0);
@@ -5455,7 +5446,7 @@ void WallScene::initializeStage(std::unique_ptr<Stage> stage, bool chooseReflect
 	m_collectibleItems.clear();
 	m_collectibleTransportRoutes.clear();
 	// ステージ2～4への入場時だけ新しく抽選し、ポーズからのやり直しは同じ配置で再開する。
-	if (chooseReflection && stageSettings.number >= 2 && stageSettings.number <= 4) m_treasureSeed = m_stageRandom();
+	if (rerollTreasures && stageSettings.number >= 2 && stageSettings.number <= 4) m_treasureSeed = m_stageRandom();
 	std::mt19937 treasureRandom(m_treasureSeed);
 	const auto spawns = makeTreasureSpawns(stageSettings.number, stageSettings.collectibles, treasureRandom);
 	const size_t collectibleCount = spawns.size();

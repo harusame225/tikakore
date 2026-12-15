@@ -270,7 +270,7 @@ COLLECTIBLE_TIMER_UPDATE
     void initializeStage6();
     void initializeStage3();
     void initializeStage4();
-    void initializeStage(std::unique_ptr<Stage>, bool chooseReflection=true);
+    void initializeStage(std::unique_ptr<Stage>, bool rerollTreasures=true);
     void rebuildStageFloor();
     RaisedFloorArea getPressureSwitchSurface(size_t) const;
     float getFollowerSupportHeight(const Vector3&) const;
@@ -286,18 +286,9 @@ METHODS
 
 
 // シーンの乱数だけにシードを設定し、実際の初期化処理で各乱数結果を確認する。
-void chooseNextReflection(WallScene& scene, int pattern) {
-    for(unsigned seed=0;seed<1000;++seed) {
-        std::mt19937 probe(seed);
-        if(std::uniform_int_distribution<int>(0,3)(probe)==pattern) {
-            scene.m_stageRandom.seed(seed);return;
-        }
-    }
-    assert(false);
-}
 Vector3 expectedPosition(const WallScene& scene, Vector3 original) {
-    const int pattern=static_cast<int>(scene.m_stageReflection);
-    return {original.x*((pattern&1)?-1:1),original.y,original.z*((pattern&2)?-1:1)};
+    assert(scene.m_stageReflection==StageReflection::Original);
+    return original;
 }
 void sameXZ(Vector3 a,Vector3 b) {
     assert(std::abs(a.x-b.x)<.001f && std::abs(a.z-b.z)<.001f);
@@ -305,8 +296,8 @@ void sameXZ(Vector3 a,Vector3 b) {
 void checkPosition(const WallScene& scene,Vector3 actual,Vector3 original) {
     sameXZ(actual,expectedPosition(scene,original));
 }
-void checkMirroredInitialization(const WallScene& scene,int pattern) {
-    assert(static_cast<int>(scene.m_stageReflection)==pattern);
+void checkOriginalInitialization(const WallScene& scene) {
+    assert(scene.m_stageReflection==StageReflection::Original);
     const auto& original=scene.m_stage->getSettings();
     const auto& config=scene.m_stageSettings;
     const auto checkPositions=[&](const auto& before,const auto& after) {
@@ -356,7 +347,7 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
             assert(getWallDepth(first+static_cast<int>(i),config)==b.depth);
             TransportNavigation::Wall oldWall{{a.position.x,a.position.z},a.rotationY,a.width,a.depth};
             TransportNavigation::Wall newWall{{object.getSRT().pos.x,object.getSRT().pos.z},object.getSRT().rot.y,object.getwidth(),b.depth};
-            // 斜めの壁も含め、反転後のすべての角が実際の当たり判定の長方形と一致することを確認する。
+            // 斜めの壁も含め、初期配置のすべての角が実際の当たり判定の長方形と一致することを確認する。
             for(float x:{-a.width*.5f,a.width*.5f}) for(float z:{-a.depth*.5f,a.depth*.5f}) {
                 const auto oldCorner=TransportNavigation::toWorld({x,z},oldWall);
                 const auto expected=expectedPosition(scene,{oldCorner.x,0,oldCorner.z});
@@ -444,13 +435,13 @@ void checkMirroredInitialization(const WallScene& scene,int pattern) {
         }
     if(config.playableFloorAreas.empty())
         checkRoute(config.playerStartPosition,config.exitPosition,scene.getPlayerFootprint().radius);
-    // 反転なしの初期配置とIDごとに比較し、ランダム化でフォロワーが壁に入らないことを確認する。
+    // 初期配置とIDごとに比較し、フォロワーが壁に入らないことを確認する。
     struct SourceStage : Stage {
         StageSettings settings;
         explicit SourceStage(const StageSettings& source):settings(source){}
         const StageSettings& getSettings() const override {return settings;}
     };
-    WallScene reference;chooseNextReflection(reference,0);
+    WallScene reference;reference.m_stageRandom.seed(0);
     reference.m_stageStartingFollowerCount=static_cast<int>(scene.m_followerCars.size());
     reference.initializeStage(std::make_unique<SourceStage>(original));
     assert(scene.m_followerCars.size()==reference.m_followerCars.size());
@@ -492,7 +483,7 @@ void checkSealedFloorAndCasualties() {
     assert(!mask.isRestricted({50, 0}) && mask.isRestricted({50.001f, 0}));
 
     WallScene scene;
-    chooseNextReflection(scene, 0);
+    scene.m_stageRandom.seed(0);
     assert(scene.startStage(2));
     const auto placeFollower = [&](size_t index, Vector3 position) {
         auto pose = scene.m_followerCars[index]->getSRT();
@@ -529,7 +520,7 @@ void checkSealedFloorAndCasualties() {
 
 void checkFollowerDisband() {
     WallScene scene;
-    chooseNextReflection(scene, 0);
+    scene.m_stageRandom.seed(0);
     assert(scene.startStage(1));
     const auto place = [&](size_t index, Vector3 position) {
         auto pose = scene.m_followerCars[index]->getSRT();
@@ -667,7 +658,7 @@ void checkDisbandRecallRange() {
 
 void checkBreakableWallConnections() {
     WallScene scene;
-    chooseNextReflection(scene, 0);
+    scene.m_stageRandom.seed(0);
     assert(scene.startStage(1));
     const int index = WallScene::BREAKABLE_WALL_FIRST_INDEX;
     auto& gate = *scene.m_walls[index];
@@ -811,10 +802,10 @@ void checkStage4Map() {
         "##GGGGGGGGGGGGGGGGGG",
         ".#PGGG##GGGT#GGGG###"
     }};
-    for(int pattern=0;pattern<4;++pattern) {
-        WallScene scene;chooseNextReflection(scene,pattern);
+    for(int seed=0;seed<4;++seed) {
+        WallScene scene;scene.m_stageRandom.seed(seed);
         assert(scene.startStage(4) && dynamic_cast<Stage4*>(scene.m_stage.get()));
-        checkMirroredInitialization(scene,pattern);
+        checkOriginalInitialization(scene);
         const auto& config=scene.m_stageSettings;
         assert(config.fixedWalls.size()==37 && config.breakableWalls.size()==3);
         assert(config.raisedFloorAreas.size()==4 && config.bridgePuzzles.size()==3);
@@ -939,12 +930,12 @@ void checkStage4Map() {
             } else checkCargo(spot,radius);
         }
     }
-    std::cout<<"Stage 4 passed: exact map, reflections, six treasures at five spots, three independent bridges, two gates and Chase marks.\n";
+    std::cout<<"Stage 4 passed: exact map, fixed orientation, six treasures at five spots, three independent bridges, two gates and Chase marks.\n";
 }
 
 void checkReorderedPuzzles() {
-    for(int pattern=0;pattern<4;++pattern) {
-        WallScene scene;chooseNextReflection(scene,pattern);assert(scene.startStage(5));
+    for(int seed=0;seed<4;++seed) {
+        WallScene scene;scene.m_stageRandom.seed(seed);assert(scene.startStage(5));
         const auto& stage=scene.m_stageSettings;
         assert(stage.bridgePuzzles.size()==3 && stage.raisedFloorAreas.size()==2);
         assert(stage.enemies.size()==2 && stage.wanderRoutes.size()==2 && stage.breathEnemies.size()==2);
@@ -970,7 +961,7 @@ void checkReorderedPuzzles() {
             for(float radius:{25.0f,40.0f})
                 assert(!TransportNavigation::Route::plan({item.x,item.z},{home.x,home.z},radius,walls).empty());
         }
-        chooseNextReflection(scene,pattern);assert(scene.startStage(6));
+        scene.m_stageRandom.seed(seed);assert(scene.startStage(6));
         const auto& config=scene.m_stageSettings;
         assert(config.fixedWalls.size()==38 && config.breakableWalls.size()==9);
         assert(config.pressureGates.size()==3 && config.raisedFloorAreas.size()==4);
@@ -1006,7 +997,7 @@ void checkReorderedPuzzles() {
                 assert(scene.m_walls[WallScene::BOUNDARY_WALL_COUNT+gate.fixedWallSlot]->getheight()>0);
         }
     }
-    std::cout<<"Reordered puzzles passed: three 16-board bridges, transport, three switches, paired shutters and all reflections.\n";
+    std::cout<<"Reordered puzzles passed: three 16-board bridges, transport, three switches, paired shutters and fixed orientation.\n";
 }
 
 void checkFutureLayout() {
@@ -1025,9 +1016,9 @@ void checkFutureLayout() {
         }
         const StageSettings& getSettings() const override {return settings;}
     };
-    for(int pattern=0;pattern<4;++pattern) {
-        WallScene scene;chooseNextReflection(scene,pattern);scene.initializeStage(std::make_unique<Stage7>());
-        checkMirroredInitialization(scene,pattern);
+    for(int seed=0;seed<4;++seed) {
+        WallScene scene;scene.m_stageRandom.seed(seed);scene.initializeStage(std::make_unique<Stage7>());
+        checkOriginalInitialization(scene);
         const auto& original=scene.m_stage->getSettings();
         assert(original.playerStartPosition.x==10 && original.playerStartPosition.z==20);
         checkPosition(scene,scene.m_playerRespawnPosition,original.playerStartPosition);
@@ -1035,8 +1026,7 @@ void checkFutureLayout() {
         const auto& walls=scene.m_stageSettings;
         assert(walls.exitRadius==19 && walls.breakableWalls[0].durability==30 && walls.breakableWalls[0].hitsPerHeightStage==10);
         assert(walls.breakableWalls[0].position.y==5);
-        const float sign=pattern==1 || pattern==2 ? -1.0f:1.0f;
-        assert(walls.fixedWalls[0].rotationY==.37f*sign && walls.breakableWalls[0].rotationY==-.81f*sign);
+        assert(walls.fixedWalls[0].rotationY==.37f && walls.breakableWalls[0].rotationY==-.81f);
         checkPosition(scene,walls.wanderRoutes[0][1],{-100,0,-190});
         checkPosition(scene,walls.chaseRespawnPositions[1],{120,2,-90});
         // 元の配置へ何度適用しても、反転が累積しない。
@@ -1576,11 +1566,11 @@ int main() {
     checkTreasureGroups(2,Stage2().getSettings().collectibles);
     checkTreasureGroups(3,Stage3().getSettings().collectibles);
     checkTreasureGroups(4,Stage4().getSettings().collectibles);
-    // 実際の草配置処理を全ステージ・全反転で実行し、生成とキャッシュ更新を確認する。
-    for (int reflection=0;reflection<4;++reflection) {
+    // 実際の草配置処理を全ステージ・複数の乱数シードで実行し、生成とキャッシュ更新を確認する。
+    for (int seed=0;seed<4;++seed) {
         WallScene scene;
         for (int stage=0;stage<=6;++stage) {
-            if (stage>0) chooseNextReflection(scene,reflection);
+            if (stage>0) scene.m_stageRandom.seed(seed);
             assert(scene.startStage(stage));
             const int before=GrassBatch::builds;
             scene.drawStageGrass();
@@ -1604,7 +1594,7 @@ int main() {
             scene.rebuildStageFloor();
             scene.drawStageGrass();
             assert(GrassBatch::builds==before+2 && scene.m_grass->plants.size()==first.size());
-            std::cout<<"Grass/flower stage "<<stage<<" reflection "<<reflection<<": "
+            std::cout<<"Grass/flower stage "<<stage<<" seed "<<seed<<": "
                 <<first.size()-flowers<<" grass + "<<flowers<<" white flowers\n";
         }
     }
@@ -1641,9 +1631,9 @@ int main() {
             scene.m_stageSettings.fixedWalls.size()+scene.m_stageSettings.breakableWalls.size());
     }
 
-    // すべての階と反転配置で実際の初期化をやり直し、階に入った時点の状態を保持する。
-    for(int floor=0;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) for(int pattern=0;pattern<4;++pattern) {
-        WallScene retry;chooseNextReflection(retry,pattern);assert(retry.startStage(floor));
+    // すべての階と乱数シードで実際の初期化をやり直し、階に入った時点の状態を保持する。
+    for(int floor=0;floor<=WallScene::FINAL_STAGE_NUMBER;++floor) for(int seed=0;seed<4;++seed) {
+        WallScene retry;retry.m_stageRandom.seed(seed);assert(retry.startStage(floor));
         const auto& dome = retry.m_stageSettings.playerShadowDomePosition;
         const auto& authored = retry.m_stage->getSettings();
         assert(dome && authored.playerShadowDomePosition);
@@ -1663,12 +1653,12 @@ int main() {
         assert(meshes.size()==retry.m_collectibleItems.size());
         for(size_t i=0;i<meshes.size();++i) assert(meshes[i]==retry.m_collectibleItems[i]->meshId());
         assert(retry.m_stageNumber==floor && !retry.m_isPaused);
-        assert(retry.m_stageReflection==static_cast<StageReflection>(floor==0?0:pattern) && retry.m_stageRandom==random);
+        assert(retry.m_stageReflection==StageReflection::Original && retry.m_stageRandom==random);
         sameXZ(position,retry.m_playerRespawnPosition);
         assert(retry.getLivingFollowerCount()==(floor==0?20:31));
         assert(retry.m_totalFollowersAdded==11);
         assert(retry.m_floorIntro.isActive()==(floor!=0));
-        checkMirroredInitialization(retry,floor==0?0:pattern);
+        checkOriginalInitialization(retry);
     }
 
     checkWaterEscapeLifecycle();
@@ -1717,8 +1707,8 @@ int main() {
     checkDefeatParticles();
     WallScene scene;
     for (int cycle=0; cycle<4; ++cycle) {
-        chooseNextReflection(scene,cycle);scene.onEnter();
-        checkMirroredInitialization(scene,cycle);
+        scene.m_stageRandom.seed(cycle);scene.onEnter();
+        checkOriginalInitialization(scene);
         assert(scene.m_stageNumber == 1 && scene.m_floorIntro.isActive());
         assert(dynamic_cast<Stage1*>(scene.m_stage.get()));
         assert(scene.getLivingFollowerCount() == 20 && scene.m_totalCollectibleItemCount == 4);
@@ -1743,8 +1733,8 @@ int main() {
         assert(solid==12 && gates==1);
         scene.m_followerCars[2].reset();
         scene.m_followerCars[11].reset();
-        chooseNextReflection(scene,cycle);assert(scene.startStage(2,true));
-        checkMirroredInitialization(scene,cycle);
+        scene.m_stageRandom.seed(cycle);assert(scene.startStage(2,true));
+        checkOriginalInitialization(scene);
         assert(dynamic_cast<Stage2*>(scene.m_stage.get()));
         assert(scene.m_stageNumber==2 && scene.m_totalCollectibleItemCount==5);
         assert(scene.m_enemies.empty() && scene.m_collectibleItems.size()==5 && scene.m_chaseEnemies.size()==1);
@@ -1757,8 +1747,8 @@ int main() {
         checkRespawnMarks(scene,{{450,0,-50},{-100,0,-300},{-450,0,150}});
         for(const auto& wall:stage2.breakableWalls) assert(wall.depth==25 && wall.durability==30);
         for(const auto& state:scene.m_followerCarStates) assert(state.hasDamagedBossThisThrow.empty());
-        chooseNextReflection(scene,cycle);assert(scene.startStage(5,true));
-        checkMirroredInitialization(scene,cycle);
+        scene.m_stageRandom.seed(cycle);assert(scene.startStage(5,true));
+        checkOriginalInitialization(scene);
         assert(dynamic_cast<Stage5*>(scene.m_stage.get()));
         assert(scene.m_stageNumber==5 && scene.m_totalCollectibleItemCount==12);
         assert(scene.m_enemies.size()==6 && scene.m_collectibleItems.size()==6 && scene.m_chaseEnemies.size()==1);
@@ -1785,8 +1775,8 @@ int main() {
         assert(scene.m_totalCollectibleItemCount==12 && scene.m_collectibleItems.size()==7);
         scene.damageEnemy(2,10); assert(scene.m_collectibleItems.size()==7);
         scene.m_followerCars[3].reset();
-        chooseNextReflection(scene,cycle);assert(scene.startStage(6,true));
-        checkMirroredInitialization(scene,cycle);
+        scene.m_stageRandom.seed(cycle);assert(scene.startStage(6,true));
+        checkOriginalInitialization(scene);
         assert(dynamic_cast<Stage6*>(scene.m_stage.get()));
         assert(scene.getLivingFollowerCount()==17 && scene.m_followerCars.size()==17);
         assert(scene.m_stageNumber==6 && scene.m_totalCollectibleItemCount==12);
@@ -1813,8 +1803,8 @@ int main() {
             assert((scene.m_walls[i]->getheight()>0 && scene.m_walls[i]->getwidth()>0)==active);
         }
         scene.m_followerCars[1].reset();
-        chooseNextReflection(scene,cycle);assert(scene.startStage(3,true));
-        checkMirroredInitialization(scene,cycle);
+        scene.m_stageRandom.seed(cycle);assert(scene.startStage(3,true));
+        checkOriginalInitialization(scene);
         assert(dynamic_cast<Stage3*>(scene.m_stage.get()));
         assert(scene.m_stageNumber==3 && scene.m_totalCollectibleItemCount==11);
         assert(scene.getLivingFollowerCount()==16 && scene.m_gameTimer.getRemainingMilliseconds()==300000);
@@ -1830,7 +1820,7 @@ int main() {
         };
         std::vector<TransportNavigation::Wall> patrolWalls;
         for(const auto& wall:scene.getActiveWalls()) patrolWalls.push_back(wallFootprint(wall));
-        // ゴール円を塞がず、開口部全幅の場外への移動を固定壁で遮る（全反転）。
+        // ゴール円を塞がず、開口部全幅の場外への移動を固定壁で遮る（複数の乱数シード）。
         const auto exit=scene.m_stageExitPosition;
         const TransportNavigation::Point goal{exit.x,exit.z};
         assert(TransportNavigation::isClear(goal,goal,scene.m_stageExitRadius,patrolWalls));
@@ -1983,7 +1973,7 @@ int main() {
     assert(FollowerAttack::damageForElapsed(0,remainder,.25f,2,.25f,&hits)==0 && hits==0);
     assert(FollowerAttack::damageForElapsed(1000000,remainder,.25f,0,.25f,&hits)==0 && hits==0);
     std::cout << "Attached attack integration passed.\n";
-    std::cout << "Stage initializers passed: all 24 reflected floor layouts, geometry, routes, spawns, carry-over, future stage and restart.\n";
+    std::cout << "Stage initializers passed: fixed floor layouts across seeds, geometry, routes, spawns, carry-over, future stage and restart.\n";
 }
 '''
 names = ("BOUNDARY_WALL_COUNT", "FIXED_INTERIOR_WALL_COUNT", "BREAKABLE_WALL_COUNT",
