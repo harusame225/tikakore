@@ -117,6 +117,7 @@ public:
 	int getRequiredFollowerCount() const;
 	int getMaximumFollowerCount() const;
 	bool hasMaximumFollowerCount() const;
+	float getOuterRingOffset() const;
 	int getAttachmentSlot(size_t followerIndex) const;
 	Vector3 getAttachmentPosition(
 		size_t followerIndex,

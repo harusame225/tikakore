@@ -335,6 +335,19 @@ int CollectibleItem::getAttachmentSlot(size_t followerIndex) const
 		std::distance(m_attachedFollowerIndices.begin(), found));
 }
 
+namespace
+{
+	// 倍率78のスイカでは、31等分すると隣のアリと当たり判定が重なる。
+	constexpr int WATERMELON_INNER_CAPACITY = 30;
+}
+
+float CollectibleItem::getOuterRingOffset() const
+{
+	// 外周を使う間だけアリ1匹分の幅を経路探索にも加える。
+	return m_treasure == &WATERMELON && getAttachedFollowerCount() > WATERMELON_INNER_CAPACITY
+		? 2.f * WATERMELON.antGap : 0.f;
+}
+
 Vector3 CollectibleItem::getAttachmentPosition(
 	size_t followerIndex,
 	float attachmentRadius) const
@@ -348,9 +361,13 @@ Vector3 CollectibleItem::getAttachmentPosition(
 	const int slotCount = std::max(
 		getAttachedFollowerCount(),
 		getRequiredFollowerCount());
-	const float angle =
-		TWO_PI *
-		(static_cast<float>(slot) / static_cast<float>(slotCount));
+	const float offset = getOuterRingOffset();
+	const bool outer = offset > 0.f && slot >= WATERMELON_INNER_CAPACITY;
+	// 内周の30匹は動かさず、追加分だけを外周に等間隔で配置する。
+	const int ringCount = outer ? slotCount - WATERMELON_INNER_CAPACITY
+		: (offset > 0.f ? WATERMELON_INNER_CAPACITY : slotCount);
+	const int ringSlot = outer ? slot - WATERMELON_INNER_CAPACITY : slot;
+	const float angle = TWO_PI * (static_cast<float>(ringSlot) / static_cast<float>(ringCount));
 
 	if (m_treasure)
 	{
@@ -391,7 +408,7 @@ Vector3 CollectibleItem::getAttachmentPosition(
 		const float z = std::abs(std::sin(angle)) / m_treasure->halfDepth;
 		const float edge = m_srt.scale.x / (m_treasure->round
 			? std::sqrt(x * x + z * z) : std::max(x, z));
-		const float distance = edge + m_treasure->antGap;
+		const float distance = edge + m_treasure->antGap + (outer ? offset : 0.f);
 		const float worldAngle = angle - m_srt.rot.y;
 		return m_srt.pos + Vector3(std::cos(worldAngle) * distance,
 			0.f, std::sin(worldAngle) * distance);
