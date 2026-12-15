@@ -269,6 +269,7 @@ private:
 	std::unique_ptr<DirectWrite> m_collectibleTextRenderer;
 	std::unique_ptr<DirectWrite> m_chaseWarningTextRenderer;
 	CMaterial m_wallModelMaterial;
+	CMaterial m_pressedSwitchMaterial;
 
 	Camera m_camera;									// プレイヤー追従カメラ
 	bool m_isTopDownCamera{};				// Cキーで切り替える見下ろし視点
