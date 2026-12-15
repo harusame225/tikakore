@@ -788,8 +788,10 @@ int main() {
             for(size_t i=0;i<itemCounts[floor-1];++i) {
                 auto& cargo=*nextStage.m_collectibleItems[i];attachMinimum(cargo);nextStage.deliver(cargo,{-100,0,0});
             }
+            assert(nextStage.isStageExitUnlocked()); // 敵が生きていても出口は開く。
             for(size_t i=0;i<enemyCounts[floor-1];++i) {
                 nextStage.m_enemies[i].reset();nextStage.addCargo(enemyRequired);
+                assert(nextStage.isStageExitUnlocked()); // 倒した敵を残しても開いたまま。
                 auto& cargo=*nextStage.m_collectibleItems.back();attachMinimum(cargo);nextStage.deliver(cargo,{-100,0,0});
             }
             living=std::min(static_cast<size_t>(WallScene::FOLLOWER_CAR_MAX_COUNT),
