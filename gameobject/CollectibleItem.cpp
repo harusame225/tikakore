@@ -16,15 +16,11 @@ namespace
 	constexpr TreasureSettings MARSHMALLOW { "marshmallow.glb", 1, 12.f,  .95f, .73f,  19.f, .59f, .50f, 4.5f, false }; // マシュマロ
 
 	// ===== お宝の調整（ステージ3）=====
-	// 重さ＝運搬開始に必要なアリの数。倍率を変えるとモデル・判定球・接続位置が連動する。
-	// 高さ・判定半径・半幅・半奥行は倍率を掛ける前の寸法。直撃判定球は高さの半分が中心。
-	// 自動接続は中心から待機アリを拾う距離、余白は縁からアリの中心までの距離（いずれも倍率に依存しない）。
-	// 丸型は楕円、角型は長方形。寿司と切り身は長辺に沿ってアリを並べる。
-	//                                  モデル名       重さ, 倍率,  高さ, 判定半径, 自動接続, 半幅, 半奥行, 余白, 丸型
-	constexpr TreasureSettings TUNA   { "tuna_nigiri.glb",   3, 18.f, .465f, .774f, 21.f, .746f, .299f, 4.5f, false }; // マグロ寿司
-	constexpr TreasureSettings SALMON { "salmon_cut.glb",    5, 26.f, .461f, .973f, 33.f, .923f, .390f, 4.5f, false }; // サーモンの切り身
-	constexpr TreasureSettings SHRIMP { "curled_shrimp.glb", 2, 15.f, .375f, 1.056f, 22.f, .855f, .621f, 4.5f, true }; // ボイルエビ
-	constexpr TreasureSettings CLAM   { "hamaguri_v2.glb",   3, 23.f, .646f, .749f, 25.f, .708f, .549f, 4.5f, true }; // ハマグリ
+	//                                  モデル名          重さ, 倍率,  高さ, 判定半径, 自動接続, 半幅, 半奥行, 余白, 丸型
+	constexpr TreasureSettings TUNA   { "tuna_nigiri.glb",   3, 18.f, .465f,  .774f, 21.f, .746f, .299f, 4.5f, false }; // マグロ寿司
+	constexpr TreasureSettings SALMON { "salmon_cut.glb",    5, 40.f, .461f,  .973f, 33.f, .923f, .390f, 4.5f, false }; // サーモンの切り身
+	constexpr TreasureSettings SHRIMP { "curled_shrimp.glb", 2, 20.f, .375f, 1.056f, 22.f, .855f, .621f, 4.5f, true }; // ボイルエビ
+	constexpr TreasureSettings CLAM   { "hamaguri_v2.glb",   3, 23.f, .646f,  .749f, 25.f, .708f, .549f, 4.5f, true }; // ハマグリ
 
 	// 同じスポットに置く中心間隔。自動接続半径の2倍より広くすると接続範囲が重ならない。
 	constexpr float SUGAR_SPACING = 42.f;
