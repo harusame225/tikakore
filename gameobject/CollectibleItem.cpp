@@ -30,8 +30,6 @@ namespace
 	constexpr TreasureSettings CORN   { "corn_slice.glb",     3, 26.f, .654f,  .521f, 24.f, .511f, .511f, 4.5f, true }; // トウモロコシの輪切り
 
 	// ===== お宝の調整（ステージ5・6）=====
-	// 重さ＝運搬開始に必要なアリの数。倍率に合わせて見た目、直撃判定、アリの接続位置が変わる。
-	// 高さ・判定半径・半幅・半奥行はモデル単位。自動接続距離と縁からアリの中心までの余白はゲーム内の距離。
 	// ステージ5                           モデル名             重さ, 倍率, 高さ, 判定半径, 自動接続, 半幅, 半奥行, 余白, 丸型
 	constexpr TreasureSettings STEAK   { "steak.glb",           5, 32.f, .291f,  .994f, 39.f,  .946f, .572f, 4.5f, true  }; // ステーキ
 	constexpr TreasureSettings NEGIMA  { "negima.glb",          3, 19.f, .460f, 1.524f, 36.f, 1.522f, .307f, 4.5f, false }; // 焼き鳥
@@ -44,7 +42,6 @@ namespace
 	constexpr TreasureSettings APPLE      { "apple.glb",       5, 43.f, 1.055f, .537f, 30.f, .518f, .516f, 4.5f, true }; // リンゴ
 	constexpr TreasureSettings STRAWBERRY { "strawberry.glb",  2, 24.f,  .918f, .536f, 20.f, .499f, .432f, 4.5f, true }; // イチゴ
 	constexpr TreasureSettings BANANA     { "banana.glb",      4, 23.f,  .838f, 1.159f, 33.f, 1.002f, .649f, 4.5f, true }; // バナナ
-	// スイカの運搬半径は 0.508 × 倍率 + 余白 + アリ半径（約4.47）。外壁までの49未満に収める。
 	constexpr TreasureSettings WATERMELON { "watermelon.glb", 10, 78.f, 1.218f, .508f, 46.f, .508f, .508f, 4.5f, true }; // スイカ
 	constexpr TreasureSettings GRAPES     { "grapes.glb",      5, 28.f, 1.059f, .885f, 32.f, .883f, .497f, 4.5f, true }; // ブドウ
 	constexpr TreasureSettings PEACH      { "peach.glb",       4, 37.f,  .943f, .535f, 27.f, .516f, .488f, 4.5f, true }; // モモ
