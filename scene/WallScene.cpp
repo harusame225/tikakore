@@ -5057,6 +5057,12 @@ void WallScene::init()
 	wallMaterial.TextureEnable = TRUE;
 	m_wallModelMaterial.Create(wallMaterial);
 
+	// 必要数に達したスイッチは元のテクスチャを使わず、オレンジ色で描画する。
+	MATERIAL pressedSwitch{};
+	pressedSwitch.Diffuse = { 1.0f, 0.45f, 0.0f, 1.0f };
+	pressedSwitch.TextureEnable = FALSE;
+	m_pressedSwitchMaterial.Create(pressedSwitch);
+
 	// メッシュを生成
 	for (int cnt = 0; cnt < g_loadmodel.size(); ++cnt)
 	{
@@ -5814,7 +5820,8 @@ void WallScene::drawStagePuzzles(bool depthOnly)
         pad.depth = surface.depth;
         pad.height = surface.height - surface.center.y;
         pad.pos.y += pad.height * 0.5f;
-        drawStageModel(SWITCH_MODEL, pad, nullptr, depthOnly);
+        const bool pressed = m_pressureGateCounts[i] >= m_stageSettings.pressureGates[i].requiredFollowers;
+        drawStageModel(SWITCH_MODEL, pad, pressed ? &m_pressedSwitchMaterial : nullptr, depthOnly);
     }
 }
 
