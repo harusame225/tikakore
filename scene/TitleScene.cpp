@@ -263,7 +263,7 @@ namespace
 	}
 
 	constexpr std::array<const char8_t*, 7> STAGE_LABELS{
-		u8"地下1階", u8"地下2階", u8"地下3階", u8"地下4階", u8"地下5階", u8"地下6階", u8"もどる"
+		u8"ステージ1", u8"ステージ2", u8"ステージ3", u8"ステージ4", u8"ステージ5", u8"ステージ6", u8"もどる"
 	};
 	constexpr int BACK_INDEX = static_cast<int>(STAGE_LABELS.size()) - 1;
 
@@ -594,8 +594,10 @@ void TitleScene::draw(uint64_t deltatime)
 			for (int i = 0; i <= BACK_INDEX; ++i)
 			{
 				const auto rect = stageRect(layout, i);
-				m_menuText->DrawFadedOverlay(reinterpret_cast<const char*>(STAGE_LABELS[i]), rect,
-					1.f, i == m_stageCursor ? 0.60f : 0.16f);
+				// 背景と文字を分け、タイトルと同じ専用フォントで描画する。
+				m_menuText->DrawFadedOverlay("", rect, 0.f, i == m_stageCursor ? 0.60f : 0.16f);
+				m_menuText->DrawString(reinterpret_cast<const char*>(STAGE_LABELS[i]), rect,
+					D2D1_DRAW_TEXT_OPTIONS_NONE, false, 0.f);
 			}
 		}
 		if (m_startState != StartState::Selecting && m_loadingText)
