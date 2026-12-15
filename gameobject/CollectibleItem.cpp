@@ -15,9 +15,21 @@ namespace
 	constexpr TreasureSettings COOKIE      { "cookie.glb"     , 2, 23.f, .295f, .65f,  24.f, .50f, .50f, 4.5f, false }; // クッキー
 	constexpr TreasureSettings MARSHMALLOW { "marshmallow.glb", 1, 12.f,  .95f, .73f,  19.f, .59f, .50f, 4.5f, false }; // マシュマロ
 
+	// ===== お宝の調整（ステージ3）=====
+	// 重さ＝運搬開始に必要なアリの数。倍率を変えるとモデル・判定球・接続位置が連動する。
+	// 高さ・判定半径・半幅・半奥行は倍率を掛ける前の寸法。直撃判定球は高さの半分が中心。
+	// 自動接続は中心から待機アリを拾う距離、余白は縁からアリの中心までの距離（いずれも倍率に依存しない）。
+	// 丸型は楕円、角型は長方形。寿司と切り身は長辺に沿ってアリを並べる。
+	//                                  モデル名       重さ, 倍率,  高さ, 判定半径, 自動接続, 半幅, 半奥行, 余白, 丸型
+	constexpr TreasureSettings TUNA   { "tuna_nigiri.glb",   3, 18.f, .465f, .774f, 21.f, .746f, .299f, 4.5f, false }; // マグロ寿司
+	constexpr TreasureSettings SALMON { "salmon_cut.glb",    5, 26.f, .461f, .973f, 33.f, .923f, .390f, 4.5f, false }; // サーモンの切り身
+	constexpr TreasureSettings SHRIMP { "curled_shrimp.glb", 2, 15.f, .375f, 1.056f, 22.f, .855f, .621f, 4.5f, true }; // ボイルエビ
+	constexpr TreasureSettings CLAM   { "hamaguri_v2.glb",   3, 23.f, .646f, .749f, 25.f, .708f, .549f, 4.5f, true }; // ハマグリ
+
 	// 同じスポットに置く中心間隔。自動接続半径の2倍より広くすると接続範囲が重ならない。
 	constexpr float SUGAR_SPACING = 42.f;
 	constexpr float MARSHMALLOW_SPACING = 40.f;
+	constexpr float TUNA_SPACING = 44.f; // マグロ寿司2個の中心間隔。壁までの距離にも注意。
 
 	// 以下の必要数・サイズ・接続倍率は従来の収集物用。速度・納品距離・表示位置は共通。
 	const CollectibleItemSettings COLLECTIBLE_ITEM_SETTINGS
@@ -35,7 +47,7 @@ namespace
 	constexpr float TWO_PI = 6.28318530718f;
 }
 
-// スポットの中心座標は scene/Stage1.cpp と Stage2.cpp の COLLECTIBLE_START_POSITIONS で調整。
+// スポットの中心座標は scene/Stage1.cpp ～ Stage3.cpp の COLLECTIBLE_START_POSITIONS で調整。
 std::vector<TreasureSpawn> makeTreasureSpawns(
 	int stage, const std::vector<Vector3>& spots, std::mt19937& random)
 {
@@ -51,16 +63,20 @@ std::vector<TreasureSpawn> makeTreasureSpawns(
 				radius * std::sin(angle), 0.f, radius * std::cos(angle)), &SUGAR });
 		}
 	}
-	else if (stage == 2 && spots.size() == 4)
+	else if ((stage == 2 || stage == 3) && spots.size() == 4)
 	{
-		// 種類単位で抽選し、マシュマロだけ同じスポットに2個置く。
-		std::array<const TreasureSettings*, 4> groups{ &BISCUIT, &CHOCOLATE, &COOKIE, &MARSHMALLOW };
+		// スポット単位で抽選し、同じ組の2個は抽選後に前後へ分ける。
+		using Group = std::array<const TreasureSettings*, 4>;
+		auto groups = stage == 2
+			? Group{ &BISCUIT, &CHOCOLATE, &COOKIE, &MARSHMALLOW }
+			: Group{ &TUNA, &SALMON, &SHRIMP, &CLAM };
 		std::shuffle(groups.begin(), groups.end(), random);
 		for (size_t i = 0; i < groups.size(); ++i)
 		{
-			if (groups[i] == &MARSHMALLOW)
+			if (groups[i] == &MARSHMALLOW || groups[i] == &TUNA)
 			{
-				const Vector3 offset(0.f, 0.f, MARSHMALLOW_SPACING * .5f);
+				const float spacing = groups[i] == &TUNA ? TUNA_SPACING : MARSHMALLOW_SPACING;
+				const Vector3 offset(0.f, 0.f, spacing * .5f);
 				result.push_back({ spots[i] - offset, groups[i] });
 				result.push_back({ spots[i] + offset, groups[i] });
 			}
@@ -310,6 +326,27 @@ Vector3 CollectibleItem::getAttachmentPosition(
 
 	if (m_treasure)
 	{
+		// 細長い寿司と切り身では等角度だと中央に密集するため、両側の長辺に等間隔で配置。
+		// 奇数匹のときは端に1匹、偶数匹のときは両端に1匹ずつ置く。
+		if (m_treasure == &TUNA || m_treasure == &SALMON)
+		{
+			const float width = m_treasure->halfWidth * m_srt.scale.x;
+			const float depth = m_treasure->halfDepth * m_srt.scale.z;
+			const float gap = m_treasure->antGap;
+			const int ends = slotCount % 2 == 0 ? 2 : 1;
+			float x = slot == 0 ? width + gap : -width - gap;
+			float z = 0.f;
+			if (slot >= ends)
+			{
+				const int sideIndex = slot - ends;
+				const int perSide = (slotCount - ends) / 2;
+				x = width * ((2.f * (sideIndex / 2) + 1.f) / perSide - 1.f);
+				z = (sideIndex % 2 == 0 ? 1.f : -1.f) * (depth + gap);
+			}
+			const float c = std::cos(m_srt.rot.y), s = std::sin(m_srt.rot.y);
+			return m_srt.pos + Vector3(x * c + z * s, 0.f, z * c - x * s);
+		}
+
 		// モデルの向きに合わせて接続点も回す。角型は最初に交差する辺まで進める。
 		const float x = std::abs(std::cos(angle)) / m_treasure->halfWidth;
 		const float z = std::abs(std::sin(angle)) / m_treasure->halfDepth;
